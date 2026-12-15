@@ -84,6 +84,8 @@ enum class BufferUsage : u8 {
     Indirect,
     /// Arguments built by a compute pass (GPU culling): indirect + compute storage write.
     IndirectWrite,
+    /// A vertex buffer a compute pass fills (compacted instance lists): vertex + compute storage write.
+    VertexWrite,
     /// An index buffer a compute pass fills (compacted Micromesh cuts): index + compute storage write.
     IndexWrite,
     /// Read-only storage buffer for the vertex and fragment stages (instance and cluster data).

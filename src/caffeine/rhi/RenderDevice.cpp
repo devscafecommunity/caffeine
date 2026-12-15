@@ -400,6 +400,8 @@ static SDL_GPUBufferUsageFlags toSDLBufferUsage(BufferUsage usage) {
         case BufferUsage::StorageReadWrite:
             return SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                    SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+        case BufferUsage::VertexWrite:
+            return SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
         case BufferUsage::IndexWrite:
             return SDL_GPU_BUFFERUSAGE_INDEX | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
         case BufferUsage::Indirect: return SDL_GPU_BUFFERUSAGE_INDIRECT;

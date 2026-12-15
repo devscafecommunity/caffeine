@@ -5066,6 +5066,33 @@ CaffeineResult caffeine_session_terrain_vegetation(const CaffeineSession* sessio
     return CAFFEINE_OK;
 }
 
+CaffeineResult caffeine_session_terrain_veg_gpu_stats(const CaffeineSession* session, CaffeineEntity entityId, CaffeineVegGpuStats* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    *out = CaffeineVegGpuStats{};
+#ifdef CF_HAS_SDL3
+    Render::VegetationGpuStats stats;
+    if (!mutableSession.renderDevice || !Render::TerrainVegetationGpu::instance().readStats(mutableSession.renderDevice.get(), entity, stats)) {
+        return CAFFEINE_NOT_FOUND;
+    }
+    out->groups = stats.groups;
+    out->instances_before_culling = stats.instancesBeforeCulling;
+    out->instances_drawn = stats.instancesDrawn;
+    out->triangles_drawn = stats.trianglesDrawn;
+    for (int i = 0; i < 4; ++i) {
+        out->instances_by_level[i] = stats.instancesByLevel[i];
+        out->triangles_by_level[i] = stats.trianglesByLevel[i];
+    }
+    return CAFFEINE_OK;
+#else
+    return CAFFEINE_NOT_FOUND;
+#endif
+}
+
 CaffeineResult caffeine_session_terrain_veg_species(const CaffeineSession* session, CaffeineEntity entityId, uint32_t index, CaffeineVegSpecies* out) {
     using namespace Caffeine;
     if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;

@@ -1,0 +1,110 @@
+#include "catch.hpp"
+
+#include "../src/caffeine/render/VegetationLod.hpp"
+
+#include <cmath>
+#include <set>
+
+using namespace Caffeine;
+using namespace Caffeine::Render;
+
+namespace {
+
+/// A UV sphere of radius 1 in two sub-meshes (the northern and the southern half), with UVs and a colour stream.
+Assets::Mesh3D sphereInTwoSubMeshes(u32 rings, u32 segments) {
+    Assets::Mesh3D mesh;
+    const u32 stride = segments + 1;
+    for (u32 r = 0; r <= rings; ++r) {
+        const f32 v = static_cast<f32>(r) / static_cast<f32>(rings);
+        const f32 phi = v * 3.14159265f;
+        for (u32 s = 0; s <= segments; ++s) {
+            const f32 u = static_cast<f32>(s) / static_cast<f32>(segments);
+            const f32 theta = u * 6.2831853f;
+            Assets::Vertex3D vertex;
+            vertex.position = Vec3(std::sin(phi) * std::cos(theta), std::cos(phi), std::sin(phi) * std::sin(theta));
+            vertex.normal = vertex.position;
+            vertex.texcoord = Vec2(u, v);
+            vertex.tangent = Vec4(1.0f, 0.0f, 0.0f, 1.0f);
+            mesh.vertices.push_back(vertex);
+            mesh.vertexColors.push_back(Vec4(1.0f, 0.5f, 0.25f, 1.0f));
+        }
+    }
+    auto quads = [&](u32 r0, u32 r1, u32 material) {
+        Assets::SubMesh sub;
+        sub.indexOffset = static_cast<u32>(mesh.indices.size());
+        sub.materialIndex = material;
+        for (u32 r = r0; r < r1; ++r) {
+            for (u32 s = 0; s < segments; ++s) {
+                const u32 a = r * stride + s, b = a + 1, c = a + stride + 1, d = a + stride;
+                for (u32 i : {a, c, b, a, d, c}) mesh.indices.push_back(i);
+            }
+        }
+        sub.indexCount = static_cast<u32>(mesh.indices.size()) - sub.indexOffset;
+        mesh.subMeshes.push_back(sub);
+    };
+    quads(0, rings / 2, 0);
+    quads(rings / 2, rings, 1);
+    mesh.materials.resize(2);
+    mesh.bounds.min = Vec3(-1.0f, -1.0f, -1.0f);
+    mesh.bounds.max = Vec3(1.0f, 1.0f, 1.0f);
+    return mesh;
+}
+
+}  // namespace
+
+TEST_CASE("vegetation levels of detail are coarser copies with the same sub-meshes", "[vegetation][lod]") {
+    const Assets::Mesh3D source = sphereInTwoSubMeshes(32, 48);  // 3 072 triangles
+    const VegetationLods& lods = vegetationLods(&source, 3);
+    REQUIRE(lods.levels.size() >= 2);
+    CHECK(lods.levels[0].mesh == nullptr);  // level 0 is the source itself
+    CHECK(lods.levels[0].triangles == 3072);
+    CHECK(lods.levels[0].error == 0.0f);
+
+    u32 previous = lods.levels[0].triangles;
+    f32 previousError = 0.0f;
+    for (usize i = 1; i < lods.levels.size(); ++i) {
+        const VegetationLodLevel& level = lods.levels[i];
+        REQUIRE(level.mesh);
+        // Each level is smaller and less exact than the last.
+        CHECK(level.triangles * 4 <= previous * 3);
+        CHECK(level.error > previousError);
+        previous = level.triangles;
+        previousError = level.error;
+        // The sub-mesh structure and the materials stay: one draw and one material per sub-mesh, as in the source.
+        REQUIRE(level.mesh->subMeshes.size() == 2);
+        CHECK(level.mesh->subMeshes[0].materialIndex == 0);
+        CHECK(level.mesh->subMeshes[1].materialIndex == 1);
+        CHECK(level.mesh->materials.size() == source.materials.size());
+        CHECK(level.mesh->subMeshes[0].indexOffset == 0);
+        CHECK(level.mesh->subMeshes[1].indexOffset == level.mesh->subMeshes[0].indexCount);
+        CHECK(level.mesh->subMeshes[0].indexCount + level.mesh->subMeshes[1].indexCount == level.mesh->indices.size());
+        CHECK(level.mesh->indices.size() / 3 == level.triangles);
+        CHECK(level.mesh->vertexColors.size() == level.mesh->vertices.size());
+        // Nothing points outside the vertices, and the cut stays on the sphere's size.
+        for (const u32 index : level.mesh->indices) REQUIRE(index < level.mesh->vertices.size());
+        for (const Assets::Vertex3D& v : level.mesh->vertices) CHECK(v.position.length() <= 1.05f);
+        CHECK(level.mesh->geometryRevision == 1);
+        CHECK(level.mesh->vertexBuffer == nullptr);
+    }
+}
+
+TEST_CASE("a mesh with nothing to simplify keeps one level, and the cache follows the mesh", "[vegetation][lod]") {
+    Assets::Mesh3D cube;
+    cube.vertices.resize(8);
+    cube.indices = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+    cube.bounds.min = Vec3(0, 0, 0);
+    cube.bounds.max = Vec3(1, 1, 1);
+    CHECK(vegetationLods(&cube).levels.size() == 1);
+    CHECK(vegetationLods(nullptr).levels.size() == 1);
+
+    // The same address, other geometry: the cache must not hand back the old levels.
+    Assets::Mesh3D mesh = sphereInTwoSubMeshes(32, 48);
+    const usize first = vegetationLods(&mesh, 3).levels.size();
+    CHECK(first >= 2);
+    mesh = sphereInTwoSubMeshes(4, 6);  // a coarse one now
+    CHECK(vegetationLods(&mesh, 3).levels.size() == 1);
+    mesh = sphereInTwoSubMeshes(32, 48);
+    CHECK(vegetationLods(&mesh, 3).levels.size() == first);
+    clearVegetationLods();
+    CHECK(vegetationLodMeshes().empty());
+}

@@ -1,0 +1,79 @@
+#version 450
+
+// Terrain vegetation, GPU culling. One workgroup per page of 64 instances: each invocation tests its plant against the
+// frustum and its species' draw distance and, if it survives, appends its matrix to the compacted list of its species
+// variant and counts it in the instance count of that variant's indirect draws. The CPU never reads anything back:
+// `drawIndexedIndirect` takes the counts the GPU just wrote.
+//
+// SDL_GPU compute layout: set 0 read-only storage, set 1 read-write storage, set 2 uniforms.
+// Keep the layouts in sync with render/TerrainVegetationGpu.cpp.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Four vec4 per instance: the columns of the model matrix.
+layout(std430, set = 0, binding = 0) readonly buffer Pool { vec4 pool[]; };
+// One uvec4 per page to cull: x page index in the pool block, y instances in it, z group.
+layout(std430, set = 0, binding = 1) readonly buffer Pages { uvec4 pages[]; };
+// Four vec4 per group row: (centre xyz, radius) of the mesh in its own space; (draw distance, segment base, first args, args count);
+// the error of each level of detail in the mesh's own units; (level count, 0, 0, 0). A species variant has one row per level, in
+// a row run: the pages name the first, which also holds the errors and the count; the other rows hold where their level writes.
+layout(std430, set = 0, binding = 2) readonly buffer Groups { vec4 groups[]; };
+// Five uints per indirect draw (indexCount, instanceCount, firstIndex, vertexOffset, firstInstance).
+layout(std430, set = 1, binding = 0) buffer Args { uint args[]; };
+layout(std430, set = 1, binding = 1) buffer Visible { vec4 visible[]; };
+
+layout(set = 2, binding = 0) uniform CullUBO {
+    vec4 planes[6];  // inside is dot(n, p) + w >= 0
+    vec4 camera;     // xyz position, w error one pixel spans (world units per metre of distance; 0 = always the full mesh)
+    uvec4 params;    // x unused, y first page entry of this dispatch, z flags: 1 frustum
+} u;
+
+void main() {
+    uint entry = u.params.y + gl_WorkGroupID.x;
+    uvec4 page = pages[entry];
+    uint lane = gl_LocalInvocationID.x;
+    if (lane >= page.y) return;
+
+    uint instance = page.x * 64u + lane;
+    vec4 c0 = pool[instance * 4u + 0u];
+    vec4 c1 = pool[instance * 4u + 1u];
+    vec4 c2 = pool[instance * 4u + 2u];
+    vec4 c3 = pool[instance * 4u + 3u];
+
+    vec4 g0 = groups[page.z * 4u + 0u];
+    vec4 g1 = groups[page.z * 4u + 1u];
+    vec3 centre = c0.xyz * g0.x + c1.xyz * g0.y + c2.xyz * g0.z + c3.xyz;
+    float scale = length(c0.xyz);
+    float radius = g0.w * scale;
+
+    float dist = length(centre - u.camera.xyz);
+    if (dist - radius > g1.x) return;
+    if ((u.params.z & 1u) != 0u) {
+        for (int p = 0; p < 6; ++p) {
+            if (dot(u.planes[p].xyz, centre) + u.planes[p].w < -radius) return;
+        }
+    }
+
+    // The coarsest level whose error, as it would look from here, is under a pixel.
+    uint lod = 0u;
+    uint lodCount = floatBitsToUint(groups[page.z * 4u + 3u].x);
+    if (u.camera.w > 0.0 && lodCount > 1u) {
+        vec4 errors = groups[page.z * 4u + 2u];
+        float away = max(dist - radius, 1.0e-3);
+        for (uint l = 1u; l < lodCount && l < 4u; ++l) {
+            if (errors[l] * scale / away <= u.camera.w) lod = l;
+        }
+    }
+    vec4 row = groups[(page.z + lod) * 4u + 1u];
+    uint segment = floatBitsToUint(row.y);
+    uint first = floatBitsToUint(row.z);
+    uint count = floatBitsToUint(row.w);
+    uint slot = atomicAdd(args[first * 5u + 1u], 1u);
+    for (uint s = 1u; s < count; ++s) atomicAdd(args[(first + s) * 5u + 1u], 1u);
+
+    uint o = (segment + slot) * 4u;
+    visible[o + 0u] = c0;
+    visible[o + 1u] = c1;
+    visible[o + 2u] = c2;
+    visible[o + 3u] = c3;
+}

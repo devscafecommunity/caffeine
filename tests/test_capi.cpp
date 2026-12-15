@@ -2938,3 +2938,28 @@ TEST_CASE("C API roads and rivers by spline: one undoable edit that shapes the g
     caffeine_session_destroy(second);
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("C API vegetation GPU stats: arguments are checked and nothing is reported before a frame drew the plants", "[capi][terrain][vegetation]") {
+    CHECK(caffeine_capi_version() >= 35);
+    CaffeineVegGpuStats stats{};
+    CHECK(caffeine_session_terrain_veg_gpu_stats(nullptr, 0, &stats) == CAFFEINE_INVALID_ARGUMENT);
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, 0, nullptr) == CAFFEINE_INVALID_ARGUMENT);
+    // No terrain, then a terrain whose vegetation was never culled: not found, and the struct stays zero.
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, 12345, &stats) == CAFFEINE_NOT_FOUND);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 33;
+    terrain.resolution_z = 33;
+    terrain.size_x = 64.0f;
+    terrain.size_z = 64.0f;
+    terrain.max_height = 20.0f;
+    std::vector<float> heights(33 * 33, 0.2f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation_enable(session, entity, 1) == CAFFEINE_OK);
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, entity, &stats) == CAFFEINE_NOT_FOUND);
+    CHECK(stats.instances_drawn == 0);
+    CHECK(stats.groups == 0);
+    caffeine_session_destroy(session);
+}

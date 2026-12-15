@@ -75,6 +75,7 @@ if(SDL3_FOUND)
         test_rhi.cpp
         test_batchrenderer.cpp
         test_audio.cpp
+        test_vegetation_lod.cpp
     )
 endif()
 

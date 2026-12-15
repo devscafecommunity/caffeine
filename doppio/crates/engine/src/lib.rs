@@ -1351,6 +1351,17 @@ pub struct VegInfo {
     pub gpu_bytes: u64,
 }
 
+/// What the GPU culling kept in the camera's last frame (C ABI 35), counted on the GPU.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VegGpuStats {
+    pub groups: u32,
+    pub instances_before_culling: u64,
+    pub instances_drawn: u64,
+    pub triangles_drawn: u64,
+    pub instances_by_level: [u64; 4],
+    pub triangles_by_level: [u64; 4],
+}
+
 /// An instance as it stands on the ground now (world space, metres).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VegInstance {
@@ -1531,6 +1542,18 @@ struct RawVegBrush {
     amount: f32,
     tint: [f32; 3],
     respect_rules: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawVegGpuStats {
+    groups: u32,
+    reserved: u32,
+    instances_before_culling: u64,
+    instances_drawn: u64,
+    triangles_drawn: u64,
+    instances_by_level: [u64; 4],
+    triangles_by_level: [u64; 4],
 }
 
 #[repr(C)]
@@ -2081,6 +2104,7 @@ type StrokeEndFn = unsafe extern "C" fn(*mut c_void, *mut RawStrokeResult) -> i3
 type StrokeRecordFn = unsafe extern "C" fn(*mut c_void, u32) -> i32;
 type VegEnableFn = unsafe extern "C" fn(*mut c_void, u32, i32) -> i32;
 type VegInfoFn = unsafe extern "C" fn(*const c_void, u32, *mut RawVegInfo) -> i32;
+type VegGpuStatsFn = unsafe extern "C" fn(*const c_void, u32, *mut RawVegGpuStats) -> i32;
 type VegSpeciesFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut RawVegSpecies) -> i32;
 type VegSpeciesApplyFn = unsafe extern "C" fn(
     *mut c_void,
@@ -2425,6 +2449,7 @@ struct Functions {
     set_terrain: Option<SetTerrainFn>,
     veg_enable: Option<VegEnableFn>,
     veg_info: Option<VegInfoFn>,
+    veg_gpu_stats: Option<VegGpuStatsFn>,
     veg_species: Option<VegSpeciesFn>,
     veg_species_apply: Option<VegSpeciesApplyFn>,
     veg_paint_begin: Option<VegPaintBeginFn>,
@@ -2701,6 +2726,9 @@ impl Engine {
                 load_symbol(library, b"caffeine_session_terrain_vegetation_enable\0")
             },
             veg_info: unsafe { load_symbol(library, b"caffeine_session_terrain_vegetation\0") },
+            veg_gpu_stats: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_gpu_stats\0")
+            },
             veg_species: unsafe { load_symbol(library, b"caffeine_session_terrain_veg_species\0") },
             veg_species_apply: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_veg_species_apply\0")
@@ -3663,6 +3691,21 @@ impl Engine {
             overrides: raw.overrides,
             seed: raw.seed,
             gpu_bytes: raw.gpu_bytes,
+        })
+    }
+
+    /// What the GPU culling kept in the camera's last frame (waits for the GPU). `None` before a frame drew vegetation, or
+    /// where the device has no GPU culling.
+    pub fn veg_gpu_stats(&self, entity: u32) -> Option<VegGpuStats> {
+        let stats = self.functions.veg_gpu_stats?;
+        let mut raw = RawVegGpuStats::default();
+        (unsafe { stats(self.session, entity, &mut raw) } == 0).then_some(VegGpuStats {
+            groups: raw.groups,
+            instances_before_culling: raw.instances_before_culling,
+            instances_drawn: raw.instances_drawn,
+            triangles_drawn: raw.triangles_drawn,
+            instances_by_level: raw.instances_by_level,
+            triangles_by_level: raw.triangles_by_level,
         })
     }
 
@@ -6260,6 +6303,358 @@ mod tests {
         hidden[0].visible = false;
         engine.veg_species_apply(entity, &hidden, 0).unwrap();
         assert!(green(&mut engine) < before / 10);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Mean luminance of the pixels that are not the plants' green, and how many there are.
+    fn ground_luminance(pixels: &[u8]) -> (f64, usize) {
+        let mut sum = 0.0f64;
+        let mut n = 0usize;
+        for px in pixels.as_chunks::<4>().0 {
+            let (r, g, b) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+            if g > 40 && g > 2 * r && g > 2 * b {
+                continue;
+            }
+            sum +=
+                0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
+            n += 1;
+        }
+        (if n > 0 { sum / n as f64 } else { 0.0 }, n)
+    }
+
+    #[test]
+    fn vegetation_casts_shadows_on_the_ground_from_the_gpu_culled_lists() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() {
+            return; // a libcaffeine-capi from before C ABI 30
+        }
+        let root = std::env::temp_dir().join(format!("doppio-vegshadow-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cube = root.join("cube.obj");
+        write_cube_obj(&cube);
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-35.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Cube".to_owned(),
+            meshes: vec![cube.to_string_lossy().into_owned()],
+            density_per_ha: 150.0,
+            radius_m: 3.0,
+            min_scale: 6.0,
+            max_scale: 8.0,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 400.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 1.2,
+                distance: 110.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+        let render = |engine: &mut Engine| {
+            let mut last = Vec::new();
+            for _ in 0..16 {
+                last = engine.render(320, 240).expect("a frame");
+            }
+            last
+        };
+        let mut settings = engine.viewport_settings().unwrap();
+        settings.shadows = false;
+        engine.set_viewport_settings(settings).unwrap();
+        let (lit, lit_count) = ground_luminance(&render(&mut engine));
+        settings.shadows = true;
+        engine.set_viewport_settings(settings).unwrap();
+        let (shaded, shaded_count) = ground_luminance(&render(&mut engine));
+        eprintln!("ground luminance: {lit:.2} ({lit_count} px) without shadows, {shaded:.2} ({shaded_count} px) with");
+        assert!(lit_count > 5000 && shaded_count > 5000, "ground is visible");
+        assert!(
+            shaded < lit * 0.97,
+            "the plants shade the ground: {shaded} against {lit}"
+        );
+
+        // The control: with the species hidden the same two settings give the same ground, so the difference was the plants'.
+        let mut hidden = engine.veg_species_list(entity);
+        hidden[0].visible = false;
+        engine.veg_species_apply(entity, &hidden, 0).unwrap();
+        let (bare_shaded, _) = ground_luminance(&render(&mut engine));
+        settings.shadows = false;
+        engine.set_viewport_settings(settings).unwrap();
+        let (bare_lit, _) = ground_luminance(&render(&mut engine));
+        eprintln!("bare ground: {bare_lit:.2} without shadows, {bare_shaded:.2} with");
+        assert!(
+            (bare_shaded - bare_lit).abs() < bare_lit * 0.02,
+            "{bare_shaded} against {bare_lit}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A UV sphere of radius 1 centred at y = 1 (`rings` x `segments` quads), one OBJ group: dense enough to have levels of detail.
+    fn write_sphere_obj(path: &std::path::Path, rings: u32, segments: u32) {
+        let mut text = String::new();
+        for r in 0..=rings {
+            let v = r as f32 / rings as f32;
+            let phi = v * std::f32::consts::PI;
+            for sgm in 0..=segments {
+                let u = sgm as f32 / segments as f32;
+                let theta = u * std::f32::consts::TAU;
+                let (x, y, z) = (phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
+                text.push_str(&format!(
+                    "v {x} {} {z}\nvn {x} {y} {z}\nvt {u} {v}\n",
+                    y + 1.0
+                ));
+            }
+        }
+        let stride = segments + 1;
+        for r in 0..rings {
+            for sgm in 0..segments {
+                let a = r * stride + sgm + 1;
+                let (b, c, d) = (a + 1, a + stride + 1, a + stride);
+                text.push_str(&format!("f {a}/{a}/{a} {c}/{c}/{c} {b}/{b}/{b}\nf {a}/{a}/{a} {d}/{d}/{d} {c}/{c}/{c}\n"));
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_gpu_culls_plants_and_picks_a_coarser_level_of_detail_with_distance() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() || engine.capi_version() < 35 {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("doppio-veglod-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let sphere = root.join("sphere.obj");
+        write_sphere_obj(&sphere, 24, 32); // 1 536 triangles
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [512.0, 512.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Sphere".to_owned(),
+            meshes: vec![sphere.to_string_lossy().into_owned()],
+            density_per_ha: 400.0,
+            radius_m: 2.0,
+            min_scale: 1.5,
+            max_scale: 2.5,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 600.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        let settle = |engine: &mut Engine, camera: Camera| {
+            engine.set_camera(camera).unwrap();
+            for _ in 0..24 {
+                engine.render(320, 240).expect("a frame");
+            }
+            engine
+                .veg_gpu_stats(entity)
+                .expect("the GPU counted the draws")
+        };
+
+        // Close: the whole mesh, and the GPU drops what is out of the frustum.
+        let near = settle(
+            &mut engine,
+            Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: 9.0,
+                focus: [0.0, 24.0, 0.0],
+            },
+        );
+        eprintln!("near: {near:?}");
+        assert!(near.instances_drawn > 0);
+        assert!(
+            near.instances_drawn < near.instances_before_culling,
+            "the frustum culled plants: {near:?}"
+        );
+        assert!(near.instances_by_level[0] > 0, "{near:?}");
+        let per_near = near.triangles_drawn as f64 / near.instances_drawn as f64;
+
+        // Far: the same plants with fewer triangles each.
+        let far = settle(
+            &mut engine,
+            Camera {
+                yaw: 0.0,
+                pitch: 0.6,
+                distance: 380.0,
+                focus: [0.0, 24.0, 0.0],
+            },
+        );
+        eprintln!("far: {far:?}");
+        assert!(far.instances_drawn > 100, "{far:?}");
+        let per_far = far.triangles_drawn as f64 / far.instances_drawn as f64;
+        assert!(
+            far.instances_by_level[1..].iter().sum::<u64>() > 0,
+            "a coarser level is used far away: {far:?}"
+        );
+        assert!(
+            per_far < per_near * 0.7,
+            "{per_far} triangles a plant far against {per_near} near"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Cost of drawing a million plants: `cargo test -p doppio-engine -- --ignored --nocapture a_million_plants`.
+    #[test]
+    #[ignore = "a benchmark: minutes of generation, prints numbers"]
+    fn a_million_plants_are_culled_and_drawn_on_the_gpu() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() || engine.capi_version() < 35 {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("doppio-vegmillion-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let sphere = root.join("sphere.obj");
+        write_sphere_obj(&sphere, 12, 16); // 384 triangles
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .expect("a light")
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [257, 257],
+                    size: [512.0, 512.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 257 * 257],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Sphere".to_owned(),
+            meshes: vec![sphere.to_string_lossy().into_owned()],
+            density_per_ha: 40_000.0,
+            radius_m: 0.12,
+            min_scale: 0.2,
+            max_scale: 0.3,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 900.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 0.5,
+                distance: 420.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+        let started = std::time::Instant::now();
+        let mut stats = None;
+        for frame in 0..1500 {
+            engine.render(1280, 720).expect("a frame");
+            if frame % 25 == 24 {
+                stats = engine.veg_gpu_stats(entity);
+                if let Some(s) = stats {
+                    if s.instances_before_culling > 900_000 && frame > 100 {
+                        break;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "filled after {:.1} s: {stats:?}",
+            started.elapsed().as_secs_f64()
+        );
+        let mut times = Vec::new();
+        for _ in 0..60 {
+            let t = std::time::Instant::now();
+            engine.render(1280, 720).expect("a frame");
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        eprintln!(
+            "frame ms: median {:.2}, p90 {:.2}, worst {:.2}",
+            times[30], times[54], times[59]
+        );
+        eprintln!(
+            "{:?} gpu bytes {}",
+            engine.veg_gpu_stats(entity),
+            engine.terrain_vegetation(entity).unwrap().gpu_bytes
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 

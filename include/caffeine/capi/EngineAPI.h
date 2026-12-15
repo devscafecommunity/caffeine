@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 34
+#define CAFFEINE_CAPI_VERSION 35
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -1451,6 +1451,17 @@ typedef struct CaffeineVegInfo {
     uint64_t gpu_bytes;          /* instance buffers on the GPU */
 } CaffeineVegInfo;
 
+/** What the GPU culling kept in the camera's last frame. Read back from the draw arguments: it waits for the GPU. */
+typedef struct CaffeineVegGpuStats {
+    uint32_t groups;                    /* draws per species variant and level of detail */
+    uint32_t reserved;
+    uint64_t instances_before_culling;  /* the plants of the chunks the camera could see */
+    uint64_t instances_drawn;
+    uint64_t triangles_drawn;
+    uint64_t instances_by_level[4];
+    uint64_t triangles_by_level[4];
+} CaffeineVegGpuStats;
+
 typedef struct CaffeineVegInstance {
     uint64_t id;
     uint32_t species;            /* palette index */
@@ -1463,6 +1474,8 @@ typedef struct CaffeineVegInstance {
 /** Vegetation on or off for a terrain. On: an empty store (species palette and instances) unless it has one. Marks the scene changed. */
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_vegetation_enable(CaffeineSession* session, CaffeineEntity entity, int enabled);
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_vegetation(const CaffeineSession* session, CaffeineEntity entity, CaffeineVegInfo* out);
+/** The camera's last culling, counted on the GPU (CAFFEINE_NOT_FOUND before a frame drew vegetation, or without GPU culling). */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_gpu_stats(const CaffeineSession* session, CaffeineEntity entity, CaffeineVegGpuStats* out);
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_species(const CaffeineSession* session, CaffeineEntity entity, uint32_t index, CaffeineVegSpecies* out);
 /**
  * Replaces the species palette by `count` species (a species keeps its instances by `uid`; uid 0 adds one; a species left
