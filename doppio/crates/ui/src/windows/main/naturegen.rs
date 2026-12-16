@@ -338,6 +338,29 @@ fn texture_cards_png(name: &str, size: u32) -> Result<(Vec<u8>, u32, u32), Strin
             .bake_texture_with(&TextureMap::new(), None, None)?
             .rgba8)
     };
+    // Twig atlases: sprigs composed from a leaf atlas's pictures, or drawn needle sprays.
+    if let Some(leaves) = nature::sprigs::source_leaves(name) {
+        let (_, _, graphs) =
+            texture_graph::atlas(leaves).ok_or_else(|| format!("no leaf atlas `{leaves}`"))?;
+        let res = (size / 4).max(32);
+        let pictures = graphs
+            .into_iter()
+            .map(|graph| bake(graph, res))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cell = (size / 2).max(64) as usize;
+        return Ok(nature::sprigs::sprig_atlas(
+            name,
+            &pictures,
+            res as usize,
+            cell,
+        ));
+    }
+    if let Some(long) = nature::sprigs::needle_kind(name) {
+        return Ok(nature::sprigs::needle_atlas(
+            (size / 2).max(64) as usize,
+            long,
+        ));
+    }
     if let Some((cols, rows, graphs)) = texture_graph::atlas(name) {
         let cell = (size / 2).max(64);
         let (width, height) = (cell * cols, cell * rows);

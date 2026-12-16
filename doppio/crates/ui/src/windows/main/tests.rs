@@ -9366,6 +9366,204 @@ fn water_animation_frames_for_docs() {
     }
 }
 
+/// Regression: applying a low-poly preset in a project turns its library leaf atlas into a project
+/// material (the golden rule); the blob crown must stay a solid colour, not a see-through atlas, and
+/// a twig atlas must bake into a cut-out picture whose file still says what it holds.
+#[test]
+fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
+    use crate::uikit::nature::mesh::MaterialSpec;
+    use crate::uikit::panels::nature_generator as ng;
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("nature-lowpoly");
+    harness.app.asset_root_override = Some(root.clone());
+    let index = |harness: &Harness, name: &str| {
+        harness
+            .app()
+            .nature
+            .presets
+            .iter()
+            .position(|p| p.name == name)
+            .unwrap()
+    };
+    let low = index(&harness, "Low-poly Tree");
+    harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(low)));
+    let nature = &harness.app().nature;
+    assert!(
+        nature.graph.nodes.iter().any(|n| n.op == "mat_project"),
+        "the golden rule made the materials project files"
+    );
+    let model = nature.graph.build(nature.quality).unwrap();
+    let crown = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(
+        matches!(crown.material, MaterialSpec::Solid { .. }),
+        "{:?}",
+        crown.material
+    );
+    harness.dispatch(Message::NatureGen(ng::Edit::Place));
+    let status = harness.app().nature.status.clone().unwrap_or_default();
+    assert!(status.starts_with("Placed Low-poly Tree ("), "{status}");
+
+    // The Spruce's needle sprays bake to a cut-out picture with the twig atlas in its name.
+    let spruce = index(&harness, "Spruce");
+    harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(spruce)));
+    let nature = &harness.app().nature;
+    let path = nature
+        .graph
+        .nodes
+        .iter()
+        .filter(|n| n.op == "mat_project")
+        .flat_map(|n| n.strings.clone())
+        .find(|p| p.contains("spray"))
+        .expect("the needle sprays became a project material");
+    let model = nature.graph.build(nature.quality).unwrap();
+    let leaves = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(crate::uikit::nature::ops::is_twig_material(
+        &leaves.material
+    ));
+    let picture = std::fs::read_dir(root.join("Textures").join("Nature"))
+        .or_else(|_| std::fs::read_dir(root.join("textures").join("nature")))
+        .expect("baked textures")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| {
+            let name = p.to_string_lossy();
+            name.contains("spray") && name.ends_with("_leaf.png")
+        })
+        .unwrap_or_else(|| panic!("no baked spray picture for {path}"));
+    let image = image::open(&picture).unwrap().to_rgba8();
+    assert_eq!((image.width(), image.height()), (2048, 1024));
+    let cut = image.pixels().filter(|p| p[3] == 0).count() as f32 / (2048.0 * 1024.0);
+    assert!(cut > 0.3 && cut < 0.95, "cut-out share {cut}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Engine portraits of the tree and plant presets, one placed model per picture
+/// (`DOPPIO_NATURE_PORTRAITS=<dir>`, optional `DOPPIO_NATURE_PORTRAIT_ONLY=Oak,Pine`): what the
+/// Nature Generator really gives once placed, with bark, leaf atlas, shadows and translucency, for
+/// reviewing the vegetation and for the guide.
+#[test]
+fn nature_engine_portraits_for_review() {
+    use crate::uikit::panels::nature_generator as ng;
+    let Ok(dir) = std::env::var("DOPPIO_NATURE_PORTRAITS") else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let only: Vec<String> = std::env::var("DOPPIO_NATURE_PORTRAIT_ONLY")
+        .map(|s| s.split(',').map(|n| n.trim().to_lowercase()).collect())
+        .unwrap_or_default();
+    let names = [
+        "Oak",
+        "Pine",
+        "Spruce",
+        "Birch",
+        "Autumn Maple",
+        "Dead Tree",
+        "Low-poly Tree",
+        "Low-poly Pine",
+        "Ancient Oak",
+        "Shrub",
+        "Autumn Shrub",
+        "Fern",
+        "Tall Grass",
+    ];
+    for name in names {
+        if !only.is_empty() && !only.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let Some(mut harness) = engine_harness() else {
+            return;
+        };
+        let root = test_temp_root("nature-portrait");
+        harness.app.asset_root_override = Some(root.clone());
+        let light = crate::uikit::prefabs::PREFABS
+            .iter()
+            .position(|p| p.label == "Directional Light")
+            .unwrap();
+        harness.dispatch(Message::CreatePrefab(light));
+        {
+            let id = harness.app().entities[harness.app().selected].id;
+            let engine = harness.app.engine.as_mut().expect("engine");
+            engine.set_position(id, [0.0, 8.0, 0.0]).unwrap();
+            engine.set_rotation(id, [-38.0, 130.0, 0.0]).unwrap();
+        }
+        let plane = crate::uikit::prefabs::PREFABS
+            .iter()
+            .position(|p| p.label == "Plane")
+            .unwrap();
+        harness.dispatch(Message::CreatePrefab(plane));
+        let ground = harness.app().entities[harness.app().selected].id;
+        {
+            let engine = harness.app.engine.as_mut().expect("engine");
+            engine.set_scale(ground, [40.0, 1.0, 40.0]).unwrap();
+            let mut material = engine.new_material().unwrap();
+            material.albedo = [0.24, 0.3, 0.16, 1.0];
+            material.roughness = 0.95;
+            material.uv_object_scale = false;
+            let path = root.join("ground.mat");
+            engine
+                .save_material(&path.to_string_lossy(), &material)
+                .unwrap();
+            engine
+                .apply_material(ground, &path.to_string_lossy())
+                .unwrap();
+        }
+        let index = harness
+            .app()
+            .nature
+            .presets
+            .iter()
+            .position(|p| p.name == name)
+            .unwrap();
+        let (lo, hi) = harness.app().nature.presets[index]
+            .graph()
+            .build(harness.app().nature.presets[index].quality)
+            .unwrap()
+            .bounds();
+        harness.app.camera.focus = [0.0, 0.0, 0.0];
+        if let Some(engine) = harness.app.engine.as_mut() {
+            if let Ok(mut settings) = engine.viewport_settings() {
+                settings.show_grid = false;
+                let _ = engine.set_viewport_settings(settings);
+            }
+        }
+        harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(index)));
+        harness.dispatch(Message::NatureGen(ng::Edit::Place));
+        let size = (hi[0] - lo[0])
+            .max(hi[1] - lo[1])
+            .max(hi[2] - lo[2])
+            .max(0.3);
+        let engine = harness.app.engine.as_mut().expect("engine");
+        engine
+            .set_camera(doppio_engine::Camera {
+                yaw: 0.8,
+                pitch: 0.12,
+                distance: size * 1.1,
+                focus: [
+                    (lo[0] + hi[0]) * 0.5,
+                    (lo[1] + hi[1]) * 0.5,
+                    (lo[2] + hi[2]) * 0.5,
+                ],
+            })
+            .unwrap();
+        for _ in 0..6 {
+            let _ = render_entity_view_sized(engine, 16, 16);
+        }
+        let frame = render_entity_view_sized(engine, 720, 720);
+        let slug = crate::uikit::nature::slug(name);
+        image::save_buffer(
+            format!("{dir}/{slug}.png"),
+            &frame,
+            720,
+            720,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Frames of an oak in the wind for the documentation (`DOPPIO_NATURE_ANIM=<dir>`). The wind is time
 /// based and advances one step per rendered frame, so most frames are rendered small and thrown
 /// away: the GIF is a time-lapse.

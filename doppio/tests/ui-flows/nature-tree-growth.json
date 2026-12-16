@@ -1,0 +1,27 @@
+{
+  "name": "Nature Generator: grow a credible tree",
+  "description": "Opens the Nature Generator from the View menu and adds a Grow Branches node: its inspector shows the crown shape, the trunk flare and how much the tips reach up, beside the style (Broadleaf, Conifer, Dead or Shrub). A Leaves node shows how many leaves grow per cluster, and a Leaf / Petal Texture node offers the twig atlases (sprigs of leaves, conifer sprays, pine needles).",
+  "fixture": "empty",
+  "size": [1600, 900],
+  "steps": [
+    { "action": "click", "target": "id:editor.menu.view", "label": "open the View menu" },
+    { "action": "click", "target": "id:editor.menu.view.nature_generator", "label": "show the Nature Generator" },
+    { "action": "expect", "exists": "id:naturegen.canvas" },
+    { "action": "click", "target": "id:naturegen.add.grow", "label": "add a Grow Branches node" },
+    {
+      "action": "expect",
+      "exists": [
+        "id:naturegen.param.style",
+        "id:naturegen.param.shape",
+        "id:naturegen.param.flare",
+        "id:naturegen.param.reach",
+        "id:naturegen.param.scaffold"
+      ]
+    },
+    { "action": "expect", "exists": [{ "text": "Crown shape" }, { "text": "Trunk flare" }, { "text": "Tips reach up" }] },
+    { "action": "click", "target": "id:naturegen.add.leaves", "label": "add a Leaves node" },
+    { "action": "expect", "exists": ["id:naturegen.param.cluster", { "text": "Leaves per cluster" }] },
+    { "action": "click", "target": "id:naturegen.add.mat_cards", "label": "add a Leaf / Petal Texture node" },
+    { "action": "expect", "exists": "id:naturegen.param.card" }
+  ]
+}

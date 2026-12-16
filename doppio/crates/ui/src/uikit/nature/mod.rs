@@ -16,6 +16,7 @@ pub mod ops;
 pub mod plant;
 pub mod preview;
 pub mod rock;
+pub mod sprigs;
 pub mod surface;
 pub mod texlayers;
 pub mod tree;
@@ -502,10 +503,9 @@ fn mossy_rock() -> NatureGraph {
     g
 }
 
-#[allow(clippy::too_many_arguments)]
-fn tree_nodes(
-    g: &mut NatureGraph,
-    row: f32,
+/// A tree recipe by name, for the presets: the Grow Branches parameters, the leaves and the materials.
+#[derive(Clone, Copy)]
+struct TreeSpec {
     style: f32,
     height: f32,
     trunk: f32,
@@ -513,90 +513,128 @@ fn tree_nodes(
     branches: f32,
     angle: f32,
     length_ratio: f32,
+    radius_ratio: f32,
     taper: f32,
     gnarl: f32,
     droop: f32,
     start: f32,
+    scaffold: f32,
+    lift: f32,
+    /// Index into `tree::CrownShape::LABELS` (0 = Auto).
+    shape: f32,
+    flare: f32,
+    reach: f32,
+    segments: f32,
+    /// Sides of the trunk tube (thinner branches get fewer).
+    sides: f32,
+    /// Leaves per metre of twig (0 = bare).
+    leaf_density: f32,
+    /// Leaf length in metres (the node stores it as a share of the height).
+    leaf_size: f32,
+    leaf_budget: f32,
+    inner: f32,
+    fold: f32,
+    leaf_droop: f32,
+    /// Leaves per node of a twig.
+    cluster: f32,
+    bark: &'static str,
+    foliage: &'static str,
     seed: f32,
-) -> NodeId {
+}
+
+impl Default for TreeSpec {
+    fn default() -> Self {
+        TreeSpec {
+            style: 0.0,
+            height: 7.0,
+            trunk: 0.3,
+            levels: 4.0,
+            branches: 4.0,
+            angle: 50.0,
+            length_ratio: 0.6,
+            radius_ratio: 0.52,
+            taper: 0.82,
+            gnarl: 0.35,
+            droop: 0.15,
+            start: 0.3,
+            scaffold: 0.0,
+            lift: 0.0,
+            shape: 0.0,
+            flare: 0.5,
+            reach: 0.3,
+            segments: 2400.0,
+            sides: 8.0,
+            leaf_density: 18.0,
+            leaf_size: 0.55,
+            leaf_budget: 36000.0,
+            inner: 0.6,
+            fold: 0.5,
+            leaf_droop: 0.35,
+            cluster: 3.0,
+            bark: "Bark · Oak",
+            foliage: "Leaves · Broadleaf Sprigs (atlas)",
+            seed: 1.0,
+        }
+    }
+}
+
+fn grow_node(g: &mut NatureGraph, row: f32, t: &TreeSpec) -> NodeId {
     g.add_with(
         "grow",
         at(0.0, row),
         &[
-            ("style", style),
-            ("height", height),
-            ("trunk_radius", trunk),
-            ("levels", levels),
-            ("branches", branches),
-            ("branch_angle", angle),
-            ("length_ratio", length_ratio),
-            ("taper", taper),
-            ("gnarl", gnarl),
-            ("droop", droop),
-            ("start", start),
-            ("seed", seed),
+            ("style", t.style),
+            ("height", t.height),
+            ("trunk_radius", t.trunk),
+            ("levels", t.levels),
+            ("branches", t.branches),
+            ("branch_angle", t.angle),
+            ("length_ratio", t.length_ratio),
+            ("radius_ratio", t.radius_ratio),
+            ("taper", t.taper),
+            ("gnarl", t.gnarl),
+            ("droop", t.droop),
+            ("start", t.start),
+            ("max_segments", t.segments),
+            ("seed", t.seed),
+            ("scaffold", t.scaffold),
+            ("lift", t.lift),
+            ("shape", t.shape),
+            ("flare", t.flare),
+            ("reach", t.reach),
         ],
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn tree(
-    style: f32,
-    height: f32,
-    trunk: f32,
-    levels: f32,
-    branches: f32,
-    angle: f32,
-    length_ratio: f32,
-    taper: f32,
-    gnarl: f32,
-    droop: f32,
-    start: f32,
-    leaf_density: f32,
-    leaf_size: f32,
-    bark: &str,
-    foliage: &str,
-    seed: f32,
-) -> NatureGraph {
+fn leaves_node(g: &mut NatureGraph, position: Point, t: &TreeSpec) -> NodeId {
+    g.add_with(
+        "leaves",
+        position,
+        &[
+            ("density", t.leaf_density),
+            // Given in metres by the recipes; the node takes a share of the tree's height.
+            ("size", t.leaf_size / t.height * 100.0),
+            ("budget", t.leaf_budget),
+            ("inner", t.inner),
+            // Leaves that cup and arch rather than lie flat.
+            ("fold", t.fold),
+            ("droop", t.leaf_droop),
+            ("cluster", t.cluster),
+            ("seed", t.seed),
+        ],
+    )
+}
+
+fn tree(t: TreeSpec) -> NatureGraph {
     let mut g = NatureGraph::new();
-    let grow = tree_nodes(
-        &mut g,
-        1.0,
-        style,
-        height,
-        trunk,
-        levels,
-        branches,
-        angle,
-        length_ratio,
-        taper,
-        gnarl,
-        droop,
-        start,
-        seed,
-    );
-    let tubes = g.add("tubes", at(1.0, 0.0));
-    let trunk_part = part(&mut g, 2.0, 0.0, "trunk", bark);
+    let grow = grow_node(&mut g, 1.0, &t);
+    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", t.sides)]);
+    let trunk_part = part(&mut g, 2.0, 0.0, "trunk", t.bark);
     chain(&mut g, &[grow, tubes, trunk_part]);
     let mut parts = vec![trunk_part];
-    if leaf_density > 0.0 {
-        let leaves = g.add_with(
-            "leaves",
-            at(1.0, 2.0),
-            &[
-                ("density", leaf_density),
-                // Given in metres by the recipes; the node takes a share of the tree's height.
-                ("size", leaf_size / height * 100.0),
-                // Smaller leaves need more of them to fill the crown, on the inner limbs too.
-                ("budget", 36000.0),
-                ("inner", 0.9),
-                // Leaves that cup and arch rather than lie flat.
-                ("fold", if style < 0.5 { 0.55 } else { 0.35 }),
-                ("droop", if style < 0.5 { 0.4 } else { 0.3 }),
-                ("seed", seed),
-            ],
-        );
-        let leaf_part = part(&mut g, 2.0, 2.0, "leaves", foliage);
+    if t.leaf_density > 0.0 {
+        let leaves = leaves_node(&mut g, at(1.0, 2.0), &t);
+        let leaf_part = part(&mut g, 2.0, 2.0, "leaves", t.foliage);
         share_texture(&mut g, leaves, leaf_part);
         chain(&mut g, &[grow, leaves, leaf_part]);
         parts.push(leaf_part);
@@ -605,43 +643,69 @@ fn tree(
     g
 }
 
-/// Gives a broadleaf the main limbs of a round crown: more of them, spread evenly round the trunk and
-/// sweeping up and out, so the crown fills out instead of being a few spindly arms.
-fn round_crown(mut g: NatureGraph) -> NatureGraph {
-    if let Some(grow) = g.nodes.iter().find(|n| n.op == "grow").map(|n| n.id) {
-        g.set(grow, "scaffold", 4.0);
-        g.set(grow, "lift", 0.5);
-        g.set(grow, "start", 0.42);
+fn oak() -> TreeSpec {
+    TreeSpec {
+        height: 8.0,
+        trunk: 0.34,
+        branches: 4.0,
+        angle: 54.0,
+        length_ratio: 0.6,
+        radius_ratio: 0.52,
+        taper: 0.8,
+        gnarl: 0.42,
+        droop: 0.18,
+        start: 0.28,
+        scaffold: 3.0,
+        lift: 0.35,
+        shape: 1.0,
+        flare: 0.7,
+        reach: 0.35,
+        segments: 3200.0,
+        sides: 10.0,
+        cluster: 4.0,
+        ..TreeSpec::default()
     }
-    g
 }
 
 fn ancient_oak() -> NatureGraph {
+    let t = TreeSpec {
+        height: 11.0,
+        trunk: 0.62,
+        branches: 5.0,
+        angle: 60.0,
+        length_ratio: 0.66,
+        radius_ratio: 0.58,
+        taper: 0.78,
+        gnarl: 0.55,
+        droop: 0.28,
+        start: 0.22,
+        scaffold: 4.0,
+        lift: 0.25,
+        shape: 3.0,
+        flare: 1.1,
+        reach: 0.3,
+        segments: 6000.0,
+        sides: 10.0,
+        leaf_density: 14.0,
+        leaf_size: 0.62,
+        leaf_budget: 60000.0,
+        seed: 12.0,
+        ..TreeSpec::default()
+    };
     let mut g = NatureGraph::new();
-    let grow = tree_nodes(
-        &mut g, 1.0, 0.0, 7.5, 0.42, 4.0, 4.0, 46.0, 0.6, 0.85, 0.4, 0.2, 0.33, 12.0,
-    );
+    let grow = grow_node(&mut g, 1.0, &t);
     let roots = g.add_with(
         "roots",
         at(1.0, 1.0),
-        &[("count", 8.0), ("length", 1.4), ("seed", 3.0)],
+        &[("count", 8.0), ("length", 1.8), ("seed", 3.0)],
     );
-    let tubes = g.add_with("tubes", at(2.0, 0.0), &[("sides", 10.0)]);
+    let tubes = g.add_with("tubes", at(2.0, 0.0), &[("sides", t.sides)]);
     let trunk_part = part(&mut g, 3.0, 0.0, "trunk", "Bark · Oak");
     assert!(g.connect(grow, 0, roots, 0));
     assert!(g.connect(roots, 0, tubes, 0));
     assert!(g.connect(tubes, 0, trunk_part, 0));
-    let leaves = g.add_with(
-        "leaves",
-        at(2.0, 2.0),
-        &[
-            ("density", 20.0),
-            ("size", 0.4 / 7.5 * 100.0),
-            ("budget", 40000.0),
-            ("seed", 12.0),
-        ],
-    );
-    let leaf_part = part(&mut g, 3.0, 2.0, "leaves", "Leaves · Broadleaf Mix (atlas)");
+    let leaves = leaves_node(&mut g, at(2.0, 2.0), &t);
+    let leaf_part = part(&mut g, 3.0, 2.0, "leaves", t.foliage);
     share_texture(&mut g, leaves, leaf_part);
     assert!(g.connect(grow, 0, leaves, 0));
     assert!(g.connect(leaves, 0, leaf_part, 0));
@@ -650,7 +714,7 @@ fn ancient_oak() -> NatureGraph {
         "scatter",
         at(3.0, 3.0),
         &[
-            ("count", 220.0),
+            ("count", 260.0),
             ("up_min", 0.2),
             ("scale_min", 0.5),
             ("scale_max", 1.1),
@@ -661,9 +725,9 @@ fn ancient_oak() -> NatureGraph {
         "ellipsoid",
         at(3.0, 4.0),
         &[
-            ("rx", 0.07),
+            ("rx", 0.08),
             ("ry", 0.04),
-            ("rz", 0.07),
+            ("rz", 0.08),
             ("detail", 2.0),
             ("wobble", 0.3),
             ("seed", 2.0),
@@ -677,6 +741,38 @@ fn ancient_oak() -> NatureGraph {
     assert!(g.connect(inst, 0, moss_part, 0));
     finish(&mut g, 6.0, &[trunk_part, leaf_part, moss_part]);
     g
+}
+
+/// A bush grown like a tree with no trunk: several stems from the ground, twigs and small leaves.
+fn shrub(foliage: &'static str, seed: f32) -> NatureGraph {
+    tree(TreeSpec {
+        style: 3.0,
+        height: 1.5,
+        trunk: 0.035,
+        levels: 3.0,
+        branches: 5.0,
+        scaffold: 2.0,
+        angle: 55.0,
+        length_ratio: 0.55,
+        radius_ratio: 0.6,
+        taper: 0.8,
+        gnarl: 0.4,
+        droop: 0.2,
+        start: 0.3,
+        shape: 1.0,
+        reach: 0.45,
+        segments: 1600.0,
+        sides: 5.0,
+        leaf_density: 22.0,
+        leaf_size: 0.24,
+        leaf_budget: 16000.0,
+        inner: 0.8,
+        fold: 0.45,
+        leaf_droop: 0.3,
+        foliage,
+        seed,
+        ..TreeSpec::default()
+    })
 }
 
 fn single_plant(op: &'static str, set: &[(&str, f32)], name: &str, material: &str) -> NatureGraph {
@@ -893,189 +989,210 @@ pub fn presets() -> Vec<NaturePreset> {
         p(
             "Oak",
             "Trees",
-            "A broad tree with a rounded crown.",
+            "A broad oak: a short flared trunk that splits into spreading limbs under a round crown.",
             Quality::Balanced,
-            || {
-                round_crown(tree(
-                    0.0,
-                    5.0,
-                    0.24,
-                    4.0,
-                    4.0,
-                    48.0,
-                    0.62,
-                    0.85,
-                    0.35,
-                    0.15,
-                    0.35,
-                    36.0,
-                    0.3,
-                    "Bark · Oak",
-                    "Leaves · Broadleaf Mix (atlas)",
-                    1.0,
-                ))
-            },
+            || tree(oak()),
         ),
         p(
             "Pine",
             "Trees",
-            "A conifer with drooping whorls of branches.",
+            "A conifer: a straight trunk with whorls of level branches in a cone, needles in flat sprays.",
             Quality::Balanced,
             || {
-                tree(
-                    1.0,
-                    7.5,
-                    0.2,
-                    2.0,
-                    5.0,
-                    70.0,
-                    0.5,
-                    0.9,
-                    0.08,
-                    0.4,
-                    0.18,
-                    12.0,
-                    0.5,
-                    "Bark · Pine",
-                    "Leaves · Willow (narrow)",
-                    3.0,
-                )
+                tree(TreeSpec {
+                    style: 1.0,
+                    height: 10.0,
+                    trunk: 0.26,
+                    levels: 3.0,
+                    branches: 5.0,
+                    angle: 70.0,
+                    length_ratio: 0.36,
+                    radius_ratio: 0.5,
+                    taper: 0.92,
+                    gnarl: 0.1,
+                    droop: 0.35,
+                    start: 0.18,
+                    flare: 0.4,
+                    reach: 0.35,
+                    segments: 2600.0,
+                    leaf_density: 14.0,
+                    leaf_size: 0.75,
+                    leaf_budget: 30000.0,
+                    fold: 0.35,
+                    leaf_droop: 0.3,
+                    bark: "Bark · Pine",
+                    foliage: "Leaves · Pine Needles (atlas)",
+                    seed: 3.0,
+                    ..TreeSpec::default()
+                })
+            },
+        ),
+        p(
+            "Spruce",
+            "Trees",
+            "A narrow, dark conifer: drooping branches that turn up at the tips, in flat sprays of short needles.",
+            Quality::Balanced,
+            || {
+                tree(TreeSpec {
+                    style: 1.0,
+                    height: 12.0,
+                    trunk: 0.28,
+                    levels: 3.0,
+                    branches: 6.0,
+                    angle: 70.0,
+                    length_ratio: 0.28,
+                    radius_ratio: 0.45,
+                    taper: 0.95,
+                    gnarl: 0.08,
+                    droop: 0.7,
+                    start: 0.08,
+                    flare: 0.5,
+                    reach: 0.55,
+                    segments: 3000.0,
+                    leaf_density: 16.0,
+                    leaf_size: 0.6,
+                    leaf_budget: 34000.0,
+                    fold: 0.3,
+                    leaf_droop: 0.35,
+                    bark: "Bark · Pine",
+                    foliage: "Leaves · Conifer Sprays (atlas)",
+                    seed: 9.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Birch",
             "Trees",
-            "A slender, pale tree with light foliage.",
+            "A slender, pale tree: a narrow flame-shaped crown of hanging twigs with small leaves.",
             Quality::Balanced,
             || {
-                tree(
-                    0.0,
-                    6.5,
-                    0.12,
-                    3.0,
-                    3.0,
-                    38.0,
-                    0.55,
-                    0.85,
-                    0.2,
-                    0.2,
-                    0.35,
-                    18.0,
-                    0.28,
-                    "Bark · Birch",
-                    "Leaves · Broadleaf Mix (atlas)",
-                    5.0,
-                )
+                tree(TreeSpec {
+                    height: 9.0,
+                    trunk: 0.15,
+                    branches: 4.0,
+                    scaffold: 3.0,
+                    angle: 38.0,
+                    length_ratio: 0.52,
+                    radius_ratio: 0.55,
+                    taper: 0.88,
+                    gnarl: 0.25,
+                    droop: 0.6,
+                    start: 0.32,
+                    shape: 6.0,
+                    flare: 0.3,
+                    reach: 0.12,
+                    segments: 2600.0,
+                    leaf_density: 16.0,
+                    leaf_size: 0.36,
+                    leaf_budget: 32000.0,
+                    bark: "Bark · Birch",
+                    seed: 5.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Autumn Maple",
             "Trees",
-            "A rounded tree with orange foliage.",
+            "A rounded tree in autumn colours.",
             Quality::Balanced,
             || {
-                tree(
-                    0.0,
-                    5.5,
-                    0.24,
-                    3.0,
-                    5.0,
-                    48.0,
-                    0.62,
-                    0.85,
-                    0.35,
-                    0.15,
-                    0.35,
-                    18.0,
-                    0.38,
-                    "Bark · Oak",
-                    "Leaves · Autumn Mix (atlas)",
-                    8.0,
-                )
+                tree(TreeSpec {
+                    height: 7.0,
+                    trunk: 0.28,
+                    scaffold: 3.0,
+                    angle: 48.0,
+                    length_ratio: 0.62,
+                    gnarl: 0.3,
+                    droop: 0.12,
+                    lift: 0.3,
+                    shape: 1.0,
+                    reach: 0.4,
+                    foliage: "Leaves · Autumn Sprigs (atlas)",
+                    seed: 8.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Dead Tree",
             "Trees",
-            "A bare, twisted tree.",
+            "A bare, twisted tree with broken limbs.",
             Quality::Balanced,
             || {
-                tree(
-                    2.0,
-                    4.5,
-                    0.2,
-                    4.0,
-                    3.0,
-                    55.0,
-                    0.62,
-                    0.85,
-                    0.9,
-                    0.25,
-                    0.35,
-                    0.0,
-                    0.7,
-                    "Bark · Oak",
-                    "Leaves · Broadleaf Mix (atlas)",
-                    6.0,
-                )
+                tree(TreeSpec {
+                    style: 2.0,
+                    height: 6.0,
+                    trunk: 0.26,
+                    branches: 4.0,
+                    scaffold: 1.0,
+                    angle: 55.0,
+                    length_ratio: 0.6,
+                    taper: 0.85,
+                    gnarl: 0.8,
+                    droop: 0.25,
+                    start: 0.3,
+                    flare: 0.8,
+                    leaf_density: 0.0,
+                    seed: 6.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Low-poly Tree",
             "Trees",
-            "A blob-crowned tree for stylised games.",
+            "A stylised tree: a round crown of faceted clumps.",
             Quality::Stylized,
             || {
-                tree(
-                    0.0,
-                    4.0,
-                    0.2,
-                    2.0,
-                    5.0,
-                    48.0,
-                    0.62,
-                    0.85,
-                    0.35,
-                    0.15,
-                    0.35,
-                    12.0,
-                    1.0,
-                    "Bark · Oak",
-                    "Leaves · Broadleaf Mix (atlas)",
-                    2.0,
-                )
+                tree(TreeSpec {
+                    height: 5.0,
+                    trunk: 0.22,
+                    levels: 3.0,
+                    branches: 4.0,
+                    scaffold: 2.0,
+                    angle: 50.0,
+                    length_ratio: 0.6,
+                    gnarl: 0.25,
+                    start: 0.35,
+                    shape: 1.0,
+                    leaf_density: 12.0,
+                    leaf_size: 1.0,
+                    seed: 2.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Low-poly Pine",
             "Trees",
-            "A stylised conifer with chunky foliage clumps.",
+            "A stylised conifer: tiered cones round the trunk.",
             Quality::Stylized,
             || {
-                tree(
-                    1.0,
-                    6.0,
-                    0.18,
-                    2.0,
-                    5.0,
-                    70.0,
-                    0.5,
-                    0.9,
-                    0.05,
-                    0.4,
-                    0.2,
-                    12.0,
-                    1.0,
-                    "Bark · Pine",
-                    "Leaves · Broadleaf Mix (atlas)",
-                    4.0,
-                )
+                tree(TreeSpec {
+                    style: 1.0,
+                    height: 7.0,
+                    trunk: 0.2,
+                    levels: 2.0,
+                    branches: 5.0,
+                    length_ratio: 0.36,
+                    taper: 0.9,
+                    gnarl: 0.05,
+                    droop: 0.4,
+                    start: 0.2,
+                    leaf_density: 12.0,
+                    leaf_size: 1.0,
+                    bark: "Bark · Pine",
+                    seed: 4.0,
+                    ..TreeSpec::default()
+                })
             },
         ),
         p(
             "Ancient Oak",
             "Trees",
-            "High fidelity: four branch levels, flared roots and moss on the trunk.",
+            "High fidelity: a huge flared trunk on roots, wide gnarled limbs under a dome, moss on the bark.",
             Quality::Detailed,
             ancient_oak,
         ),
@@ -1139,16 +1256,16 @@ pub fn presets() -> Vec<NaturePreset> {
         p(
             "Shrub",
             "Plants",
-            "A leafy low bush.",
+            "A leafy bush: several stems from the ground, twigs and small leaves.",
             Quality::Balanced,
-            || single_plant("bush", &[], "leaves", "Leaves · Green"),
+            || shrub("Leaves · Broadleaf Sprigs (atlas)", 1.0),
         ),
         p(
             "Autumn Shrub",
             "Plants",
-            "A bush with orange leaves.",
+            "A bush in autumn colours.",
             Quality::Balanced,
-            || single_plant("bush", &[("seed", 3.0)], "leaves", "Leaves · Autumn"),
+            || shrub("Leaves · Autumn Sprigs (atlas)", 3.0),
         ),
         p(
             "Pink Flower",

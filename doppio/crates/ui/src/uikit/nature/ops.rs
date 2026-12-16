@@ -9,7 +9,7 @@ use super::graph::*;
 use super::mesh::*;
 use super::plant;
 use super::rock;
-use super::tree::{self, GrowParams, TreeStyle};
+use super::tree::{self, CrownShape, GrowParams, TreeStyle};
 use crate::uikit::procedural::{choice, float, int};
 
 // ---------------------------------------------------------------- materials
@@ -192,6 +192,31 @@ const MATERIAL_LABELS: &[&str] = &[
     "From nodes (Material / Texture)",
 ];
 
+/// Card materials only the **Leaf / Petal Texture** node offers. The Part node's own pick list is
+/// stored by index in saved graphs, so it keeps its order and these are looked up here instead.
+const EXTRA_CARDS: &[(&str, Source, [f32; 3])] = &[
+    (
+        "Leaves · Broadleaf Sprigs (atlas)",
+        Source::Cards(super::sprigs::BROADLEAF_SPRIGS),
+        [0.26, 0.48, 0.16],
+    ),
+    (
+        "Leaves · Autumn Sprigs (atlas)",
+        Source::Cards(super::sprigs::AUTUMN_SPRIGS),
+        [0.78, 0.4, 0.1],
+    ),
+    (
+        "Leaves · Conifer Sprays (atlas)",
+        Source::Cards(super::sprigs::CONIFER_SPRAYS),
+        [0.16, 0.32, 0.12],
+    ),
+    (
+        "Leaves · Pine Needles (atlas)",
+        Source::Cards(super::sprigs::PINE_NEEDLES),
+        [0.18, 0.34, 0.13],
+    ),
+];
+
 /// True when the label table the editor shows matches the material table graphs index into.
 pub fn material_tables_match() -> bool {
     MATERIALS.len() == MATERIAL_LABELS.len()
@@ -225,6 +250,7 @@ const PART_NAMES: &[&str] = &[
 pub fn spec_for_label(label: &str, quality: super::Quality) -> MaterialSpec {
     let (_, source, stylised) = MATERIALS
         .iter()
+        .chain(EXTRA_CARDS)
         .find(|m| m.0 == label)
         .copied()
         .unwrap_or(MATERIALS[0]);
@@ -284,6 +310,10 @@ pub const CARD_LABELS: &[&str] = &[
     "Petals · Pink",
     "Petals · White",
     "Petals · Yellow",
+    "Leaves · Broadleaf Sprigs (atlas)",
+    "Leaves · Autumn Sprigs (atlas)",
+    "Leaves · Conifer Sprays (atlas)",
+    "Leaves · Pine Needles (atlas)",
 ];
 
 /// Atlas columns and rows of a card material (1 x 1 = one picture).
@@ -293,6 +323,20 @@ pub fn atlas_of(spec: &MaterialSpec) -> (u32, u32) {
         MaterialSpec::Project(_, atlas) | MaterialSpec::ProjectTexture(_, atlas) => *atlas,
         MaterialSpec::Edited(inner, _) => atlas_of(inner),
         _ => (1, 1),
+    }
+}
+
+/// True when a card material's picture holds whole twigs (sprigs of leaves, sprays of needles) rather
+/// than one leaf: the Leaves node then lays them out as twig cards. A library twig atlas keeps the
+/// word in the file it is baked into, so it is still known once a preset is applied in a project.
+pub fn is_twig_material(spec: &MaterialSpec) -> bool {
+    match spec {
+        MaterialSpec::Cards(name) => super::sprigs::is_twig_atlas(name),
+        MaterialSpec::Project(path, _) | MaterialSpec::ProjectTexture(path, _) => {
+            super::sprigs::is_twig_atlas(path)
+        }
+        MaterialSpec::Edited(inner, _) => is_twig_material(inner),
+        _ => false,
     }
 }
 
@@ -339,6 +383,7 @@ fn preview_colour(spec: &MaterialSpec, fallback: [f32; 3]) -> [f32; 3] {
         MaterialSpec::Solid { rgb, .. } => *rgb,
         MaterialSpec::Preset(name) | MaterialSpec::Cards(name) => MATERIALS
             .iter()
+            .chain(EXTRA_CARDS)
             .find(|m| matches!(m.1, Source::Library(n) | Source::Cards(n) if n == *name))
             .map(|m| m.2)
             .unwrap_or(fallback),
@@ -713,6 +758,9 @@ const GROW_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("seed", "Seed", 0, 9999, 1),
     int("scaffold", "Extra main limbs", 0, 8, 0),
     float("lift", "Limbs sweep up", 0.0, 1.0, 0.0, 0.01),
+    choice("shape", "Crown shape", &CrownShape::LABELS, 0),
+    float("flare", "Trunk flare", 0.0, 2.0, 0.5, 0.01),
+    float("reach", "Tips reach up", 0.0, 1.0, 0.3, 0.01),
 ];
 
 fn eval_grow(a: &Args) -> Vec<Value> {
@@ -742,6 +790,14 @@ fn eval_grow(a: &Args) -> Vec<Value> {
         seed: a.u(13).wrapping_add(a.salt),
         scaffold: a.u(14).min(8),
         lift: a.f(15),
+        shape: CrownShape::from_index(a.u(16) as usize),
+        flare: a.f(17),
+        reach: a.f(18),
+        detail: match a.quality {
+            super::Quality::Stylized => 0.5,
+            super::Quality::Balanced => 1.0,
+            super::Quality::Detailed => 1.4,
+        },
     };
     vec![Value::Skeleton(tree::grow(&params))]
 }
@@ -819,7 +875,13 @@ fn eval_tubes(a: &Args) -> Vec<Value> {
         super::Quality::Balanced => a.u(0),
         super::Quality::Detailed => a.u(0) + 4,
     };
-    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), a.u(3));
+    // A low-poly conifer is a trunk inside tiered cones: its branches would only poke through them.
+    let max_level = if a.stylized() && skeleton.conifer {
+        0
+    } else {
+        a.u(3)
+    };
+    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), max_level);
     if a.stylized() {
         part.flat_shade();
     }
@@ -839,6 +901,7 @@ const LEAVES_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("seed", "Seed", 0, 9999, 1),
     float("fold", "Fold along the midrib", 0.0, 1.0, 0.35, 0.01),
     float("droop", "Droop", 0.0, 1.0, 0.3, 0.01),
+    int("cluster", "Leaves per cluster", 1, 8, 3),
 ];
 
 fn eval_leaves(a: &Args) -> Vec<Value> {
@@ -860,11 +923,13 @@ fn eval_leaves(a: &Args) -> Vec<Value> {
     }
     let rows = match a.quality {
         super::Quality::Stylized => 1,
-        super::Quality::Balanced => 3,
-        super::Quality::Detailed => 5,
+        super::Quality::Balanced => 2,
+        super::Quality::Detailed => 3,
     };
     // The texture wired into the node tells it how many leaf shapes its atlas holds.
     let atlas = a.material(1).map_or((1, 1), atlas_of);
+    let (shade_cell, young_cell, rare_cell) = tree::LeafCards::library_cells(atlas);
+    let twigs = a.material(1).is_some_and(is_twig_material);
     mesh_out(tree::leaf_cards(
         skeleton,
         tree::LeafCards {
@@ -877,7 +942,11 @@ fn eval_leaves(a: &Args) -> Vec<Value> {
             fold: a.f(6),
             droop: a.f(7),
             rows,
-            shade_cell: (atlas.0 * atlas.1 > 1).then_some(4),
+            shade_cell,
+            young_cell,
+            rare_cell,
+            cluster: if twigs { 1 } else { a.u(8) },
+            twigs,
         },
         seed,
     ))
@@ -1238,7 +1307,33 @@ const PROJECT_TEX_STRINGS: &[StringSpec] = &[StringSpec {
     key: "path",
     label: "Your image (cut-out PNG)",
 }];
+/// The stylised colour of the library material a project file was baked from
+/// (`Materials/Nature/<slug>.mat`, what applying a preset writes), or `None` for any other file.
+pub fn library_colour_of(path: &str) -> Option<[f32; 3]> {
+    if !is_library_baked(path) {
+        return None;
+    }
+    let stem = std::path::Path::new(path)
+        .file_stem()?
+        .to_str()?
+        .to_lowercase();
+    MATERIALS
+        .iter()
+        .chain(EXTRA_CARDS)
+        .filter_map(|m| match m.1 {
+            Source::Library(name) | Source::Cards(name) => {
+                Some((MaterialSpec::Preset(name).slug(), m.2))
+            }
+            _ => None,
+        })
+        .filter(|(slug, _)| stem.starts_with(slug.as_str()))
+        .max_by_key(|(slug, _)| slug.len())
+        .map(|(_, rgb)| rgb)
+}
+
 /// Your own `.mat`, used exactly as it is. With no path it gives no material (the Part reports it).
+/// Low poly is the one exception: a library material a preset baked into the project becomes the
+/// same solid colour the library node gives (a leaf atlas on a blob crown would be see-through).
 fn eval_mat_project(a: &Args) -> Vec<Value> {
     match a
         .strings
@@ -1246,6 +1341,12 @@ fn eval_mat_project(a: &Args) -> Vec<Value> {
         .map(String::as_str)
         .filter(|p| !p.is_empty())
     {
+        Some(path) if a.stylized() && library_colour_of(path).is_some() => {
+            vec![Value::Material(MaterialSpec::Solid {
+                rgb: library_colour_of(path).unwrap_or([0.5; 3]),
+                roughness: 0.85,
+            })]
+        }
         Some(path) => vec![Value::Material(MaterialSpec::Project(
             path.to_owned(),
             atlas_args(a),

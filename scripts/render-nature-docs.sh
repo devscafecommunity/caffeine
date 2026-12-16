@@ -21,7 +21,7 @@ sheet() { # output name... (slug:label pairs)
 }
 sheet "$out/nature-rocks.png" boulder:Boulder cut_stone:"Cut Stone" low_poly_rock:"Low-poly Rock" flat_slab:"Flat Slab" \
     pebble:Pebble mossy_rock:"Mossy Rock (hi-fi)" crystal_spire:"Crystal Spire"
-sheet "$out/nature-trees.png" oak:Oak pine:Pine birch:Birch autumn_maple:"Autumn Maple" dead_tree:"Dead Tree" low_poly_tree:"Low-poly Tree" \
+sheet "$out/nature-trees.png" oak:Oak pine:Pine spruce:Spruce birch:Birch autumn_maple:"Autumn Maple" dead_tree:"Dead Tree" low_poly_tree:"Low-poly Tree" \
     low_poly_pine:"Low-poly Pine" ancient_oak:"Ancient Oak (hi-fi)"
 sheet "$out/nature-plants.png" grass_clump:"Grass Clump" tall_grass:"Tall Grass" fern:Fern shrub:Shrub \
     autumn_shrub:"Autumn Shrub" fern_patch:"Fern Patch (hi-fi)" pink_flower:"Pink Flower" white_flower:"White Flower"
