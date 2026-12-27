@@ -4389,7 +4389,10 @@ impl App {
                     self.write_material_recipe(std::path::Path::new(&absolute), &graph);
                 }
                 self.material_last_preview = None;
-                self.refresh_foliage_copies(std::path::Path::new(&absolute));
+                let copies = self.refresh_foliage_copies(std::path::Path::new(&absolute));
+                if let Err(error) = copies {
+                    self.log(LogLevel::Error, error);
+                }
                 self.refresh_assets();
                 self.refresh_material_thumbnails();
                 self.log(LogLevel::Action, format!("Saved material {asset_path}"));

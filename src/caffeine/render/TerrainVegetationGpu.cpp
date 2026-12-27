@@ -42,6 +42,12 @@ Mat4 TerrainVegetationGpu::instanceMatrix(f32 x, f32 y, f32 z, const f32* up, f3
     return m;
 }
 
+void TerrainVegetationGpu::writeInstance(f32* out, const Mat4& model, const f32* tint) {
+    std::memcpy(out, model.data(), 16 * sizeof(f32));
+    // The last row of an affine matrix says nothing: it carries the colour, as what it adds to 1 (so zero is neutral).
+    for (usize c = 0; c < 3; ++c) out[c * 4 + 3] = tint[c] - 1.0f;
+}
+
 void TerrainVegetationGpu::releaseChunk(RHI::RenderDevice* device, Entry& entry, Chunk& chunk) {
     if (device) {
         for (VegetationBatch& batch : chunk.batches) {
@@ -217,13 +223,17 @@ void TerrainVegetationGpu::collect(RHI::RenderDevice* device, ECS::Entity entity
             while (j < resolved.size() && resolved[j].species == resolved[i].species && resolved[j].variant == resolved[i].variant) ++j;
             const u32 count = static_cast<u32>(j - i);
             std::vector<f32> matrices;
-            matrices.reserve(static_cast<usize>(count) * 16);
+            matrices.resize(static_cast<usize>(count) * 16);
             Mat4 first = Mat4::identity();
+            Vec3 firstTint(1.0f, 1.0f, 1.0f);
             for (usize k = i; k < j; ++k) {
                 const Terrain::VegetationResolved& r = resolved[k];
                 const Mat4 model = world * instanceMatrix(r.x, r.y, r.z, r.up, r.yaw, r.scale);
-                if (k == i) first = model;
-                matrices.insert(matrices.end(), model.data(), model.data() + 16);
+                if (k == i) {
+                    first = model;
+                    firstTint = Vec3(r.tint[0], r.tint[1], r.tint[2]);
+                }
+                writeInstance(matrices.data() + (k - i) * 16, model, r.tint);
             }
             RHI::BufferDesc desc;
             desc.size = static_cast<u64>(matrices.size()) * sizeof(f32);
@@ -236,6 +246,7 @@ void TerrainVegetationGpu::collect(RHI::RenderDevice* device, ECS::Entity entity
                 batch.species = resolved[i].species;
                 batch.variant = resolved[i].variant;
                 batch.first = first;
+                batch.firstTint = firstTint;
                 made.batches.push_back(batch);
             } else if (buffer) {
                 device->destroyBuffer(buffer);
@@ -532,7 +543,7 @@ bool TerrainVegetationGpu::collectGpu(RHI::RenderDevice* device, RHI::CommandBuf
                 for (u32 n = 0; n < take; ++n) {
                     const Terrain::VegetationResolved& r = resolved[k + n];
                     const Mat4 model = world * instanceMatrix(r.x, r.y, r.z, r.up, r.yaw, r.scale);
-                    std::memcpy(staging.data() + base + static_cast<usize>(n) * 16, model.data(), 16 * sizeof(f32));
+                    writeInstance(staging.data() + base + static_cast<usize>(n) * 16, model, r.tint);
                 }
                 pieces.push_back(piece);
                 stagedPages += pages;

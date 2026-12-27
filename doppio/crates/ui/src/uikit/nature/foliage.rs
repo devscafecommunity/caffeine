@@ -44,6 +44,76 @@ fn radius_at(branch: &Branch, t: f32) -> f32 {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct ShootParams {
+    pub length: f32,
+    pub thickness: f32,
+    pub bend: f32,
+    /// Side shoots, alternately left and right.
+    pub shoots: u32,
+    /// Length of the lowest side shoot as a share of the main one.
+    pub shoot_length: f32,
+    /// Degrees from the main shoot.
+    pub shoot_angle: f32,
+    /// How far side shoots leave the plane of the main one, 0..1.
+    pub depth: f32,
+    pub start: f32,
+    pub seed: u32,
+}
+
+/// One shoot standing on the origin with side shoots left and right: the wood of a twig to look at from the front.
+pub fn shoot(p: &ShootParams) -> Skeleton {
+    let mut rng = Rng::new(p.seed.wrapping_add(613));
+    let mut grow = |from: V3, dir: V3, length: f32, radius: f32, bend: V3, level: u32| {
+        const STEPS: usize = 6;
+        let (mut points, mut radii) = (vec![from], vec![radius]);
+        let (mut at, mut heading) = (from, dir);
+        for s in 1..=STEPS {
+            let wander = mul(rng.direction(), 0.06);
+            heading = normalize(add(heading, add(mul(bend, 1.0 / STEPS as f32), wander)));
+            at = add(at, mul(heading, length / STEPS as f32));
+            points.push(at);
+            radii.push(radius * (1.0 - 0.75 * s as f32 / STEPS as f32));
+        }
+        Branch {
+            points,
+            radii,
+            level,
+            terminal: true,
+            uv_start: rng.next() * 4.0,
+            kind: 0,
+        }
+    };
+    let hand = if p.seed.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let main = grow(
+        [0.0; 3],
+        [0.0, 1.0, 0.0],
+        p.length,
+        p.thickness,
+        [hand * p.bend, 0.0, 0.0],
+        0,
+    );
+    let mut turns = Rng::new(p.seed.wrapping_add(71));
+    let mut branches = vec![main];
+    for k in 0..p.shoots {
+        let t = p.start + (0.92 - p.start) * (k as f32 + turns.range(0.3, 0.7)) / p.shoots as f32;
+        let (from, along) = branches[0].at(t);
+        let radius = radius_at(&branches[0], t) * 0.6;
+        let side = if k % 2 == 0 { hand } else { -hand };
+        let angle = p.shoot_angle.to_radians() * turns.range(0.85, 1.15);
+        let out = normalize([side, 0.0, p.depth * turns.range(-1.0, 1.0)]);
+        let dir = normalize(add(mul(along, angle.cos()), mul(out, angle.sin())));
+        let length = p.length * p.shoot_length * (1.0 - 0.65 * t) * turns.range(0.8, 1.15);
+        branches.push(grow(from, dir, length, radius, mul(along, 0.35), 1));
+    }
+    Skeleton {
+        branches,
+        height: p.length,
+        conifer: false,
+        crown_center: [0.0, p.length * 0.5, 0.0],
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct TwigParams {
     /// Shoots per metre of thin wood.
     pub density: f32,
@@ -185,6 +255,8 @@ pub struct SiteParams {
     pub variation: f32,
     pub budget: u32,
     pub seed: u32,
+    /// For a card seen from the front: leaves spread to the sides and face the viewer (+Z), not the sky.
+    pub to_viewer: bool,
 }
 
 /// The turn round the leaf's own axis that points its face (+Z) as near to `light` as it goes.
@@ -194,6 +266,42 @@ fn facing(dir: V3, light: V3) -> f32 {
     dot(light, x).atan2(dot(light, z))
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct GroundParams {
+    pub count: u32,
+    pub radius: f32,
+    /// How far above the ground the highest lies, in metres.
+    pub lift: f32,
+    /// 0 lies flat, 1 stands up here and there.
+    pub tilt: f32,
+    pub scale: [f32; 2],
+    pub seed: u32,
+}
+
+/// Leaves that lie on the ground in a round patch, denser in the middle, each its own way: `normal` along the blade, the
+/// face up (a few lie on it).
+pub fn ground_sites(p: &GroundParams) -> Vec<PointInst> {
+    let mut rng = Rng::new(p.seed.wrapping_add(4021));
+    (0..p.count)
+        .map(|_| {
+            let angle = rng.range(0.0, TAU);
+            let away = p.radius * rng.next().powf(0.7);
+            let height = 0.004 + p.lift * rng.next().powi(2);
+            let heading = rng.range(0.0, TAU);
+            let rise = p.tilt * rng.range(-0.25, 0.9);
+            let along = normalize([heading.cos(), rise, heading.sin()]);
+            let side = if rng.next() < 0.3 { -1.0 } else { 1.0 };
+            let lean = mul(rng.direction(), p.tilt * 0.6);
+            PointInst {
+                position: [away * angle.cos(), height, away * angle.sin()],
+                normal: along,
+                scale: rng.range(p.scale[0], p.scale[1]),
+                yaw: facing(along, normalize(add([0.0, side, 0.0], lean))),
+            }
+        })
+        .collect()
+}
+
 /// Where leaves grow: on the leaf-bearing (terminal) shoots, `normal` along the blade and `yaw` turning its face.
 pub fn leaf_sites(shoots: &Skeleton, p: &SiteParams) -> Vec<PointInst> {
     let mut rng = Rng::new(p.seed.wrapping_add(777));
@@ -201,7 +309,10 @@ pub fn leaf_sites(shoots: &Skeleton, p: &SiteParams) -> Vec<PointInst> {
     let mut sites = Vec::new();
     for branch in shoots.branches.iter().filter(|b| b.kind == 0 && b.terminal) {
         let nodes = ((branch.length() * (1.0 - p.start) * p.density).round() as usize).max(1);
-        let phase = rng.range(0.0, TAU);
+        let mut phase = rng.range(0.0, TAU);
+        if p.to_viewer {
+            phase = PI * 0.5 + (phase / TAU - 0.5) * 0.6;
+        }
         for node in 0..nodes {
             // The last node is the tip of the shoot.
             let t = p.start + (1.0 - p.start) * (node + 1) as f32 / nodes as f32;
@@ -213,7 +324,10 @@ pub fn leaf_sites(shoots: &Skeleton, p: &SiteParams) -> Vec<PointInst> {
                 let blade = tilted(along, azimuth, angle);
                 let out = normalize(add(sub(at, center), [0.0, 1e-3, 0.0]));
                 let light = normalize(add(mul(out, 0.45), [0.0, 0.9, 0.0]));
-                let normal = normalize(add(blade, mul(out, 0.25 * p.light)));
+                let (light, normal) = match p.to_viewer {
+                    true => ([0.0, 0.0, 1.0], blade),
+                    false => (light, normalize(add(blade, mul(out, 0.25 * p.light)))),
+                };
                 let free = rng.range(-PI, PI);
                 let yaw = facing(normal, light) + free * (1.0 - p.light) + rng.range(-0.35, 0.35);
                 sites.push(PointInst {
@@ -361,6 +475,8 @@ pub struct PlaceParams {
     /// Columns and rows of the texture: every leaf shows one cell.
     pub atlas: (u32, u32),
     pub seed: u32,
+    /// How much the normals lean to the outside, so a crown is lit as one volume; 0 for leaves that lie about.
+    pub round: f32,
 }
 
 /// Copies `template` to every site as one mesh (a crown is one draw, not thousands of entities).
@@ -416,7 +532,10 @@ pub fn place(template: &Part, sites: &[PointInst], p: &PlaceParams) -> Part {
         for i in 0..template.positions.len() {
             let local = mul(template.positions[i], site.scale * grow);
             // Normals lean to the crown's surface, so it is lit as a volume and not as confetti.
-            let normal = normalize(add(mul(turn(template.normals[i]), 0.55), mul(outward, 0.6)));
+            let normal = normalize(add(
+                mul(turn(template.normals[i]), 0.55),
+                mul(outward, 0.6 * p.round),
+            ));
             let uv = template.uvs[i];
             let v = out.vertex(
                 add(site.position, turn(local)),

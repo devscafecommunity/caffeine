@@ -3593,7 +3593,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
         if (!veg) return;
         const Mat4 worldMatrix = entityMatrix(world, entity);
 
-        // The draw of one sub-mesh of a species variant: its material, wind and tint; the caller sets what batches it.
+        // The draw of one sub-mesh of a species variant: its material and wind (the colour travels with each instance); the caller sets what batches it.
         auto makeDraw = [&](const Terrain::VegetationSpecies& species, Assets::Mesh3D* mesh, const std::string& meshPath, usize slot) {
             const std::string& materialPath =
                 slot < species.slotMaterials.size() && !species.slotMaterials[slot].empty() ? species.slotMaterials[slot] : species.material;
@@ -3604,7 +3604,6 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
             draw.castShadows = false;  // the shadow cascades have draws of their own (appendVegetationDraws with a slot)
             draw.receiveShadows = true;
             draw.meshPath = Assets::MeshCache::getInstance().getResolvedPath().empty() ? meshPath : Assets::MeshCache::getInstance().getResolvedPath();
-            draw.modTint = Vec3(species.tint[0], species.tint[1], species.tint[2]);
             if (!mesh->materials.empty()) {
                 u8 mode = 0;
                 f32 cutoff = 0.5f;
@@ -3732,6 +3731,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                 MeshDraw draw = makeDraw(species, mesh, meshPath, slot);
                 // A batch of one is a plain mesh at its own matrix; more are one instanced draw from the chunk's buffer.
                 draw.worldMatrix = batch.count == 1 ? batch.first : Mat4::identity();
+                if (batch.count == 1) draw.modTint = batch.firstTint;
                 if (batch.count > 1) {
                     draw.batchCount = batch.count;
                     draw.batchBuffer = batch.buffer;

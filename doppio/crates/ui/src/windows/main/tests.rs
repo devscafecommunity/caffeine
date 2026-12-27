@@ -10238,11 +10238,15 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     let textures = root.join("Textures/Nature");
     let leaf = image::open(textures.join("atlas___broadleaf_mix_foliage.png"))
         .or_else(|_| {
-            // Whatever the atlas is called, the first `_foliage.png` is the leaf picture.
+            // Whatever the atlas is called, the twig card is the leaf picture.
             let first = std::fs::read_dir(&textures)
                 .unwrap()
                 .flatten()
-                .find(|e| e.file_name().to_string_lossy().ends_with("_foliage.png"))
+                .find(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .ends_with("_sprigs_card.png")
+                })
                 .expect("a leaf picture");
             image::open(first.path())
         })
@@ -10267,7 +10271,11 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     let normal = std::fs::read_dir(&textures)
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().ends_with("_foliage_n.png"))
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_sprigs_card_n.png")
+        })
         .map(|e| image::open(e.path()).unwrap().to_rgba8())
         .expect("a leaf normal map");
     let (low, high) = normal

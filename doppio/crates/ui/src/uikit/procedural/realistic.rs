@@ -163,10 +163,13 @@ const SOIL_P: &[ParamSpec] = &[
 ];
 const LEAF_P: &[ParamSpec] = &[
     int("cells", "Leaf grid", 3, 32, 9),
-    int("layers", "Layers", 1, 4, 3),
+    int("layers", "Layers", 1, 6, 4),
     float("size", "Leaf size", 0.2, 1.6, 0.85, 0.01),
-    float("aspect", "Aspect", 0.2, 1.0, 0.5, 0.01),
+    float("aspect", "Aspect", 0.2, 1.0, 0.55, 0.01),
     int("seed", "Seed", 0, 9999, 1),
+    float("lobed", "Lobed leaves", 0.0, 1.0, 0.45, 0.01),
+    float("broken", "Broken and curled", 0.0, 1.0, 0.6, 0.01),
+    float("debris", "Twigs and crumbs", 0.0, 1.0, 0.5, 0.01),
 ];
 const LICHEN_P: &[ParamSpec] = &[
     int("colonies", "Colonies", 2, 48, 10),
@@ -438,6 +441,63 @@ fn worley_tall(u: f32, v: f32, nx: i32, ny: i32, seed: i32, jitter: f32) -> (f32
     (f1, f2, id)
 }
 
+const TRODDEN_P: &[ParamSpec] = &[
+    int("grain", "Grain", 16, 256, 96),
+    int("stones", "Stones across", 4, 96, 26),
+    float("amount", "Stones", 0.0, 1.0, 0.3, 0.01),
+    float("unevenness", "Unevenness", 0.0, 1.0, 0.4, 0.01),
+    float("damp", "Damp hollows", 0.0, 1.0, 0.35, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+const TRODDEN_COLORS: &[ColorSpec] = &[
+    color("dark", "Damp earth", [0.27, 0.20, 0.14, 1.0]),
+    color("light", "Dry earth", [0.47, 0.38, 0.28, 1.0]),
+    color("stone", "Stones", [0.52, 0.48, 0.42, 1.0]),
+];
+
+/// Earth packed by feet: a nearly even colour, grit, and stones of many sizes pressed into it.
+fn eval_trodden(a: &Args) -> Vec<Pixels> {
+    let (grain, stones, amount) = (a.i(0), a.i(1), a.f(2));
+    let (unevenness, damp, seed) = (a.f(3), a.f(4), a.i(5));
+    let planes = par_fill(a.res, |_, _, u, v| {
+        let swell = fbm(Basis::Perlin, u, v, 4, seed, 4, 0.5, 2.0) - 0.5;
+        let grit = fbm(Basis::Perlin, u, v, grain, seed + 3, 3, 0.6, 2.0) - 0.5;
+        let crumbs = worley(u, v, grain, seed + 5, 1.0, false);
+        let crumb = (1.0 - crumbs.f1 * 1.6).max(0.0) * (crumbs.id - 0.4).max(0.0);
+        let earth = 0.4 + 0.35 * unevenness * swell + 0.22 * grit + 0.16 * crumb;
+        // Three sizes of stone; few cells have one, and each lies at its own depth.
+        let (mut height, mut stone, mut shade) = (earth, 0.0, 0.5);
+        for (k, (share, size)) in [(1, 0.46), (2, 0.42), (4, 0.4)].into_iter().enumerate() {
+            let wobble = 0.35 * (perlin(u, v, stones * share * 3, seed + 21) - 0.5);
+            let cell = worley(u, v, stones * share, seed + 11 + k as i32, 0.7, false);
+            let present = fract(cell.id * 7.31);
+            if present > amount * (0.35 + 0.3 * k as f32) {
+                continue;
+            }
+            let radius = size * (0.5 + 0.5 * fract(cell.id * 13.7));
+            let dome = 1.0 - ((cell.f1 + wobble * radius) / radius).powi(2);
+            let top = earth + (dome.max(0.0).sqrt() * 0.5 - 0.12) / share as f32;
+            if dome > 0.0 && top > height {
+                (height, stone, shade) = (top, smoothstep(0.0, 0.25, dome), fract(cell.id * 3.7));
+            }
+        }
+        let wet = smoothstep(0.05, -0.2, swell) * damp;
+        let tone = clamp01(0.62 + 0.3 * swell + 0.9 * grit + 0.35 * crumb - wet);
+        [clamp01(height), tone, stone, shade]
+    });
+    let (dark, light, rock) = (a.color(0), a.color(1), a.color(2));
+    let color: Pixels = planes
+        .iter()
+        .map(|p| {
+            let grey = tint(rock, 0.7 + 0.45 * p[3] + 0.25 * (p[1] - 0.6));
+            mix4(mix4(dark, light, p[1]), grey, p[2] * 0.85)
+        })
+        .collect();
+    let height: Vec<f32> = planes.iter().map(|p| p[0]).collect();
+    let tone: Vec<f32> = planes.iter().map(|p| p[1]).collect();
+    triple(color, &height, &tone)
+}
+
 fn eval_bark(a: &Args) -> Vec<Pixels> {
     let (cells, stretch, depth, warp, seed, fibre) =
         (a.i(0), a.i(1), a.f(2), a.f(3), a.i(4), a.f(5));
@@ -493,18 +553,161 @@ fn eval_soil(a: &Args) -> Vec<Pixels> {
     triple(color, &height, &height)
 }
 
-/// Fallen leaves, layer over layer: each has its own shape, veins, colour and curl, and shades the ones under it.
+/// The top-most of many thin strands lying about (straw, twigs, needles).
+struct Strand {
+    /// Along it, 0..1, and across it, -1..1.
+    t: f32,
+    side: f32,
+    /// How high it lies, 0..1.
+    level: f32,
+    id: f32,
+}
+
+struct Strands {
+    cells: i32,
+    layers: i32,
+    /// Half length and half width in cells.
+    length: f32,
+    width: f32,
+    curl: f32,
+    /// The share of the cells of a layer that have one.
+    share: f32,
+    seed: i32,
+}
+
+impl Strands {
+    fn at(&self, u: f32, v: f32) -> Option<Strand> {
+        let n = self.cells as f32;
+        let (x, y) = (u * n, v * n);
+        let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+        let mut top: Option<Strand> = None;
+        for (layer, oy, ox) in (0..self.layers)
+            .flat_map(|l| (-1..=1).flat_map(move |oy| (-1..=1).map(move |ox| (l, oy, ox))))
+        {
+            let seed = self.seed.wrapping_add(layer * 131);
+            let (cx, cy) = (ix + ox, iy + oy);
+            let (wx, wy) = (wrap_i(cx, self.cells), wrap_i(cy, self.cells));
+            let random = |k: i32| rand01(wx, wy, seed + k);
+            if random(2) > self.share {
+                continue;
+            }
+            let (rx, ry) = rand2(wx, wy, seed);
+            let (s, c) = (random(6) * TAU).sin_cos();
+            let (lx, ly) = (x - (cx as f32 + rx), y - (cy as f32 + ry));
+            let half = (self.length * (0.5 + 0.5 * random(3))).min(1.0);
+            let along = lx * c + ly * s;
+            if along.abs() > half {
+                continue;
+            }
+            let q = along / half;
+            let bend = (random(9) - 0.5) * self.curl * half;
+            let across = -lx * s + ly * c - bend * (q * q - 0.4) - bend * 0.5 * (q * 3.0).sin();
+            let width = self.width * (0.6 + 0.8 * random(12)) * (1.0 - q.powi(4)).max(0.0).sqrt();
+            if across.abs() > width {
+                continue;
+            }
+            // One end lies higher than the other, so strands weave over and under.
+            let level =
+                (layer as f32 + random(18) + 0.9 * q * (random(21) - 0.5)) / self.layers as f32;
+            if top.as_ref().is_none_or(|t| level > t.level) {
+                top = Some(Strand {
+                    t: q * 0.5 + 0.5,
+                    side: across / width.max(1e-5),
+                    level,
+                    id: random(27),
+                });
+            }
+        }
+        top
+    }
+}
+
+const THATCH_P: &[ParamSpec] = &[
+    int("cells", "Blade grid", 6, 64, 26),
+    int("layers", "Layers", 1, 8, 6),
+    float("length", "Blade length", 0.2, 1.0, 0.95, 0.01),
+    float("width", "Blade width", 0.01, 0.3, 0.07, 0.005),
+    float("curl", "Curl", 0.0, 1.5, 0.7, 0.01),
+    float("green", "Still green", 0.0, 1.0, 0.35, 0.01),
+    float("bare", "Bare soil", 0.0, 1.0, 0.25, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+const THATCH_COLORS: &[ColorSpec] = &[
+    color("straw", "Straw", [0.47, 0.41, 0.27, 1.0]),
+    color("green", "Green blades", [0.27, 0.33, 0.14, 1.0]),
+    color("soil", "Soil", [0.16, 0.12, 0.09, 1.0]),
+];
+
+/// Dead and fallen blades of grass matted over soil.
+fn eval_thatch(a: &Args) -> Vec<Pixels> {
+    let strands = Strands {
+        cells: a.i(0),
+        layers: a.i(1),
+        length: a.f(2),
+        width: a.f(3),
+        curl: a.f(4),
+        share: 1.0,
+        seed: a.i(7),
+    };
+    let (green, bare, seed) = (a.f(5), a.f(6), a.i(7));
+    let (straw, live, soil) = (a.color(0), a.color(1), a.color(2));
+    let planes = par_fill(a.res, |_, _, u, v| {
+        let patch = fbm(Basis::Perlin, u, v, 4, seed + 3, 4, 0.55, 2.0);
+        let grit = fbm(Basis::Perlin, u, v, 90, seed + 5, 3, 0.6, 2.0) - 0.5;
+        let earth = 0.12 + 0.12 * grit + 0.1 * (patch - 0.5);
+        let hole = smoothstep(0.45, 0.75, patch) * bare;
+        let found = strands.at(u, v).filter(|s| s.level > hole * 1.1);
+        let Some(s) = found else {
+            let dirt = tint(soil, 0.85 + 1.2 * grit);
+            return [dirt[0], dirt[1], dirt[2], clamp01(earth)];
+        };
+        let round = (1.0 - s.side * s.side).max(0.0).sqrt();
+        // Rotten below, bleached on top; a few blades are still green.
+        let own = if s.id < green { live } else { straw };
+        let age = mix4(soil, own, smoothstep(-0.15, 0.6, s.level));
+        let light = (0.7 + 0.5 * fract(s.id * 7.7)) * (0.8 + 0.25 * round) * (0.9 + 0.2 * s.t);
+        let c = tint(age, light);
+        [
+            c[0],
+            c[1],
+            c[2],
+            clamp01(0.2 + 0.62 * s.level + 0.1 * round),
+        ]
+    });
+    let color: Pixels = planes.iter().map(|p| [p[0], p[1], p[2], 1.0]).collect();
+    let height: Vec<f32> = planes.iter().map(|p| p[3]).collect();
+    triple(color, &height, &height)
+}
+
+/// Fallen leaves, layer over layer: lobed and plain ones, whole, torn or rolled up, the lower ones rotten, with twigs and
+/// crumbs of older leaves between them.
 fn eval_leaves(a: &Args) -> Vec<Pixels> {
     let (cells, layers, size, aspect, seed) = (a.i(0), a.i(1), a.f(2), a.f(3), a.i(4));
+    let (lobed, broken, debris) = (a.f(5), a.f(6), a.f(7));
     let (brown, gold, ground) = (a.color(0), a.color(1), a.color(2));
     let n = cells as f32;
+    let twigs = Strands {
+        cells: (cells / 3).max(3),
+        layers: 3,
+        length: 0.9,
+        width: 0.03,
+        curl: 0.5,
+        share: debris * 0.3,
+        seed: seed + 5003,
+    };
     // (r, g, b, height) of the top-most leaf.
     let planes = par_fill(a.res, |_, _, u, v| {
         let (x, y) = (u * n, v * n);
         let (ix, iy) = (x.floor() as i32, y.floor() as i32);
-        let mut best = 0.0f32;
-        let mut out = [ground[0] * 0.5, ground[1] * 0.5, ground[2] * 0.5, 0.0];
-        // How dark the margin of a leaf above makes this point, and how high that leaf lies.
+        // Crumbs: what is left of the leaves of other years.
+        let crumb = worley(u, v, cells * 5, seed + 71, 1.0, false);
+        let grit = fbm(Basis::Perlin, u, v, cells * 6, seed + 73, 3, 0.6, 2.0) - 0.5;
+        let flake = smoothstep(0.75, 0.3, crumb.f1) * debris;
+        let soil = mix4(ground, brown, flake * crumb.id * 0.8);
+        let soil = tint(soil, 0.8 + 0.5 * fract(crumb.id * 5.3) + grit);
+        let mut best = clamp01(0.06 + 0.10 * flake * crumb.id + 0.06 * grit);
+        let mut out = [soil[0], soil[1], soil[2], best];
+        // How much a leaf above shades this point, and how high that leaf lies.
         let (mut shadow, mut shadow_from) = (0.0f32, 0.0f32);
         for (layer, oy, ox) in (0..layers)
             .flat_map(|l| (-1..=1).flat_map(move |oy| (-1..=1).map(move |ox| (l, oy, ox))))
@@ -516,68 +719,113 @@ fn eval_leaves(a: &Args) -> Vec<Pixels> {
             let (rx, ry) = rand2(wx, wy, lseed);
             let (s, c) = (random(6) * TAU).sin_cos();
             let (lx, ly) = (x - (cx as f32 + rx), y - (cy as f32 + ry));
-            let len = size * (0.7 + 0.5 * random(3));
+            // Many small ones, few big ones.
+            let len = size * (0.35 + 0.75 * random(3).powf(1.4));
             // Along the leaf (0 at the stalk, 1 at the tip) and across it, bent a little to one side.
             let t = (lx * c + ly * s) / (2.0 * len) + 0.5;
             if !(0.0..=1.0).contains(&t) {
                 continue;
             }
-            let bend = (random(9) - 0.5) * 0.5;
+            let bend = (random(9) - 0.5) * 0.9;
             let across = (-lx * s + ly * c) / (2.0 * len) - bend * (t - 0.5) * (t - 0.5);
             // Broadest nearer the stalk or the middle, by leaf.
-            let lean = 0.75 + 0.5 * random(12);
-            let outline = (t.powf(lean) * std::f32::consts::PI)
-                .sin()
-                .max(0.0)
-                .powf(0.8);
-            let half = 0.5 * aspect * (0.75 + 0.5 * random(15)) * outline;
+            let lean = 0.7 + 0.7 * random(12);
+            let outline = (t.powf(lean) * PI).sin().max(0.0).powf(0.8);
+            let is_lobed = random(36) < lobed;
+            let cut = if is_lobed {
+                let lobes = 3.0 + (random(39) * 2.99).floor();
+                let side = if across > 0.0 { 0.0 } else { 0.35 };
+                0.5 + 0.5 * ((t * lobes + side) * PI).sin().abs().powf(0.7)
+            } else {
+                let margin = perlin2(t, 0.5, 9, 3, lseed + wx * 7 + wy * 57) - 0.5;
+                1.0 + 0.3 * margin
+            };
+            // A rolled leaf shows a narrow, high back.
+            let rolled = random(42) < broken * 0.4;
+            let roll = if rolled {
+                0.35 + 0.25 * random(45)
+            } else {
+                1.0
+            };
+            let half = 0.5 * aspect * (0.75 + 0.5 * random(15)) * outline * cut * roll;
+            // The stalk.
+            let half = half.max(if t < 0.14 { 0.012 } else { 0.0 });
             let ratio = across / half.max(1e-4);
-            let level = (layer as f32 + 0.45 + 0.35 * random(18)) / layers as f32;
-            if ratio.abs() > 1.0 {
-                let near = 1.0 - smoothstep(0.0, 0.05, across.abs() - half);
+            let level = (layer as f32 + 0.25 + 0.75 * random(18)) / layers as f32;
+            // Leaves do not lie flat: one end is up, and the ground under them is uneven.
+            let level = level
+                + ((t - 0.5) * (random(48) - 0.5) + across * (random(51) - 0.5)) * 1.1
+                    / layers as f32;
+            let torn = random(54) < broken
+                && perlin2(t, 0.5 + across, 4, 4, lseed + 60 + wx + wy * 31)
+                    > 0.66 - 0.22 * (t - 0.4);
+            if ratio.abs() > 1.0 || torn {
+                let near = 1.0 - smoothstep(0.0, 0.11, across.abs() - half);
                 if level > shadow_from && near > 0.0 {
                     (shadow, shadow_from) = (near, level);
                 }
                 continue;
             }
             let blade = Blade {
-                veins: 7.0 + (random(21) * 5.0).floor(),
+                veins: 5.0 + (random(21) * 4.0).floor(),
                 sweep: 0.9,
-                lateral: 0.0045,
-                midrib: 0.009,
+                lateral: 0.0035,
+                midrib: 0.007,
                 px: n / (a.res as f32 * 2.0 * len),
                 seed: lseed + wx * 7 + wy * 57,
             };
             let tissue = blade.tissue(t, ratio, half);
-            // Dry leaves cup: the margins stand up, some the other way round.
-            let cup = (random(24) - 0.35) * ratio * ratio;
-            let h = level + (0.12 * cup + 0.1 * (tissue.height - 0.6)) / layers as f32;
+            // Dry leaves cup: the margins stand up, some the other way round; a rolled one is a tube.
+            let cup = if rolled {
+                1.2 * (1.0 - ratio * ratio)
+            } else {
+                (random(24) - 0.35) * ratio * ratio
+            };
+            let blotch = fbm(Basis::Perlin, u, v, cells * 3, lseed + 40, 3, 0.55, 2.0) - 0.5;
+            let h =
+                level + (0.35 * cup + 0.12 * (tissue.height - 0.6) + 0.35 * blotch) / layers as f32;
             if h <= best {
                 continue;
             }
             best = h;
-            let blotch = fbm(Basis::Perlin, u, v, cells * 3, lseed + 40, 3, 0.55, 2.0) - 0.5;
-            let age = clamp01(random(27).powf(1.6) + blotch * 0.5);
+            let age = clamp01(random(27).powf(1.5) + blotch * 0.7);
             let base = mix4(brown, gold, age);
-            // Old leaves lose their colour before they lose their shape.
+            // Old leaves lose their colour before they lose their shape, and the wet ones below go dark.
             let grey = (base[0] + base[1] + base[2]) / 3.0;
-            let fade = 0.55 * random(30);
-            let light = (0.72 + 0.5 * random(33))
-                * (0.9 + 0.35 * (tissue.height - 0.6) + 0.18 * cup + blotch * 0.35);
+            let fade = 0.7 * random(30);
+            let rot = mix4(
+                [0.42, 0.38, 0.35, 1.0],
+                [1.0; 4],
+                smoothstep(0.1, 0.75, level),
+            );
+            let light = (0.62 + 0.6 * random(33))
+                * (0.95 + 0.2 * (tissue.height - 0.6) + 0.15 * cup + blotch * 0.7);
             let mut rgb = [0.0; 3];
-            for (channel, value) in rgb.iter_mut().zip(base) {
+            for ((channel, value), rot) in rgb.iter_mut().zip(base).zip(rot) {
                 let tone = value + (grey - value) * fade;
-                *channel = clamp01(tone * light * (1.0 + 0.45 * tissue.vein));
+                *channel = clamp01(tone * light * rot * (1.0 + 0.22 * tissue.vein));
             }
             out = [rgb[0], rgb[1], rgb[2], clamp01(h)];
         }
-        // Light hardly reaches the lower layers, and less beside the leaf that covers them.
+        if let Some(twig) = twigs.at(u, v).filter(|t| 0.35 + 0.65 * t.level > best) {
+            let round = (1.0 - twig.side * twig.side).max(0.0).sqrt();
+            let bark = tint(
+                mix4(ground, brown, 0.6 + 0.4 * twig.id),
+                (0.75 + 0.5 * round) * (1.0 + grit),
+            );
+            return [
+                bark[0],
+                bark[1],
+                bark[2],
+                clamp01(0.4 + 0.5 * twig.level + 0.12 * round),
+            ];
+        }
         let covered = if shadow_from > best {
-            shadow * 0.5
+            shadow * shadow * 0.35
         } else {
             0.0
         };
-        let open = (0.45 + 0.55 * out[3]) * (1.0 - covered);
+        let open = (0.7 + 0.3 * out[3]) * (1.0 - covered);
         [out[0] * open, out[1] * open, out[2] * open, out[3]]
     });
     let color: Pixels = planes.iter().map(|p| [p[0], p[1], p[2], 1.0]).collect();
@@ -831,6 +1079,17 @@ pub static OPS: &[OpDef] = &[
         eval_foam
     ),
     op!(
+        "trodden_soil",
+        "Trodden Soil",
+        "Realistic",
+        true,
+        NO_PORTS,
+        OUT_PBR,
+        TRODDEN_P,
+        TRODDEN_COLORS,
+        eval_trodden
+    ),
+    op!(
         "bark_fissures",
         "Bark Fissures",
         "Realistic",
@@ -851,6 +1110,17 @@ pub static OPS: &[OpDef] = &[
         SOIL_P,
         SOIL_COLORS,
         eval_soil
+    ),
+    op!(
+        "thatch",
+        "Grass Thatch",
+        "Realistic",
+        true,
+        NO_PORTS,
+        OUT_PBR,
+        THATCH_P,
+        THATCH_COLORS,
+        eval_thatch
     ),
     op!(
         "leaf_litter",

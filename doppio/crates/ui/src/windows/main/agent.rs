@@ -2078,6 +2078,19 @@ pub fn run() -> iced::Result {
             |_| Ok(Message::NatureGen(nature_generator::Edit::Export)),
         )
         .action(
+            "nature_bake_card",
+            "Bakes the Nature Generator model, seen from the front, into a cut-out material of columns x rows variations (default 4 x 2) for the crowns of trees.",
+            |args| {
+                let count = |key: &str, default: u64| {
+                    args.get(key).and_then(|v| v.as_u64()).unwrap_or(default).clamp(1, 8) as u32
+                };
+                Ok(Message::NatureGen(nature_generator::Edit::BakeCard {
+                    columns: count("columns", 4),
+                    rows: count("rows", 2),
+                }))
+            },
+        )
+        .action(
             "nature_place",
             "Places the Nature Generator model in the scene as a group of entities, one per part, each with its own material.",
             |_| Ok(Message::NatureGen(nature_generator::Edit::Place)),

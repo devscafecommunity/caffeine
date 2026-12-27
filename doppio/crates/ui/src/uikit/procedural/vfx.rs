@@ -102,6 +102,8 @@ const LEAF_P: &[ParamSpec] = &[
     float("texture", "Surface texture", 0.0, 1.0, 0.5, 0.01),
     int("seed", "Seed", 0, 9999, 1),
     float("blemish", "Blemishes", 0.0, 1.0, 0.25, 0.01),
+    int("lobes", "Lobes a side", 0, 9, 0),
+    float("lobe_depth", "Lobe depth", 0.0, 0.8, 0.45, 0.01),
 ];
 const LEAF_C: &[ColorSpec] = &[
     color("edge", "Leaf edge", [0.30, 0.43, 0.10, 1.0]),
@@ -137,6 +139,7 @@ fn eval_leaf(a: &Args) -> Vec<Pixels> {
     let (serration, teeth, bend) = (a.f(3), a.f(4), a.f(5));
     let (veins, vein_w, midrib, sweep) = (a.f(6), a.f(7), a.f(8), a.f(9));
     let (texture, seed, blemish) = (a.f(10), a.i(11), a.f(12));
+    let (lobes, lobe_depth) = (a.f(13), if a.i(13) > 0 { a.f(14) } else { 0.0 });
     let (edge, body, vein_c) = (a.color(0), a.color(1), a.color(2));
     let dry = mix3(DRY, body, 0.45);
     let px = 1.0 / a.res as f32;
@@ -157,8 +160,19 @@ fn eval_leaf(a: &Args) -> Vec<Pixels> {
         let t = ((0.95 - v) / 0.9).clamp(0.0, 1.0);
         let whole = width * t.powf(p) * (1.0 - t).powf(q) / norm;
         let ragged = 1.0 + (perlin2(0.5, t, 4, 11, seed + 21) - 0.5) * 0.12;
-        let w = whole * ragged * (1.0 - serration * 0.35 * fract(t * teeth));
         let offset = u - (0.5 + 0.18 * bend * t * t);
+        // Lobes stand in turn on the two sides and point to the tip.
+        let climb = offset.abs() * 0.7
+            + if offset > 0.0 {
+                0.0
+            } else {
+                0.4 / lobes.max(1.0)
+            };
+        let notch = 1.0 - ((t - climb) * lobes * PI).sin().abs().powf(0.75);
+        let w = whole
+            * ragged
+            * (1.0 - serration * 0.35 * fract(t * teeth))
+            * (1.0 - lobe_depth * notch);
         let inside = (0.05..0.95).contains(&v);
         let mask = if inside {
             smoothstep(-px * 1.2, px * 1.2, w - offset.abs())

@@ -226,6 +226,16 @@ const EXTRA_CARDS: &[(&str, Source, [f32; 3])] = &[
         Source::Cards("Grass Blade"),
         [0.30, 0.45, 0.16],
     ),
+    (
+        "Leaves · Fallen Oak",
+        Source::Cards("Fallen Oak Leaf"),
+        [0.42, 0.31, 0.21],
+    ),
+    (
+        "Leaves · Fallen Beech",
+        Source::Cards("Fallen Beech Leaf"),
+        [0.46, 0.34, 0.21],
+    ),
 ];
 
 /// True when the label table the editor shows matches the material table graphs index into.
@@ -331,6 +341,8 @@ pub const CARD_LABELS: &[&str] = &[
     "Leaves · Pine Needles (atlas)",
     "Leaves · Fern Frond",
     "Leaves · Grass Blade",
+    "Leaves · Fallen Oak",
+    "Leaves · Fallen Beech",
 ];
 
 /// Atlas columns and rows of a card material (1 x 1 = one picture).
@@ -1131,6 +1143,39 @@ fn foliage_share(a: &Args) -> f32 {
     }
 }
 
+const SHOOT_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("length", "Length (m)", 0.05, 3.0, 0.5, 0.01),
+    float("thickness", "Thickness (m)", 0.001, 0.05, 0.005, 0.001),
+    float("bend", "Bend", 0.0, 1.0, 0.3, 0.01),
+    int("shoots", "Side shoots", 0, 24, 4),
+    float(
+        "shoot_length",
+        "Side length (of main)",
+        0.05,
+        1.0,
+        0.5,
+        0.01,
+    ),
+    float("shoot_angle", "Side angle", 5.0, 90.0, 46.0, 1.0),
+    float("depth", "Depth", 0.0, 1.0, 0.35, 0.01),
+    float("start", "Bare base", 0.0, 0.9, 0.2, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_shoot(a: &Args) -> Vec<Value> {
+    vec![Value::Skeleton(foliage::shoot(&foliage::ShootParams {
+        length: a.f(0),
+        thickness: a.f(1),
+        bend: a.f(2),
+        shoots: a.u(3),
+        shoot_length: a.f(4),
+        shoot_angle: a.f(5),
+        depth: a.f(6),
+        start: a.f(7),
+        seed: a.u(8).wrapping_add(a.salt),
+    }))]
+}
+
 const TWIGS_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("density", "Shoots per metre", 0.5, 20.0, 5.0, 0.1),
     float("length", "Length (m)", 0.05, 2.0, 0.5, 0.01),
@@ -1170,13 +1215,19 @@ fn eval_twigs(a: &Args) -> Vec<Value> {
 
 const SITES_P: &[crate::uikit::procedural::ParamSpec] = &[
     choice("arrangement", "Arrangement", &Phyllotaxis::LABELS, 1),
-    float("density", "Nodes per metre", 1.0, 80.0, 16.0, 0.5),
+    float("density", "Nodes per metre", 1.0, 800.0, 16.0, 0.5),
     float("angle", "Angle from the shoot", 5.0, 120.0, 58.0, 1.0),
     float("light", "Face the light", 0.0, 1.0, 0.7, 0.01),
     float("start", "Bare base", 0.0, 0.9, 0.15, 0.01),
     float("variation", "Size variation", 0.0, 0.8, 0.25, 0.01),
     int("budget", "Leaves at most", 10, 40000, 9000),
     int("seed", "Seed", 0, 9999, 1),
+    choice(
+        "face",
+        "Seen from",
+        &["All round (trees)", "The front (cards)"],
+        0,
+    ),
 ];
 
 fn eval_leaf_sites(a: &Args) -> Vec<Value> {
@@ -1194,6 +1245,7 @@ fn eval_leaf_sites(a: &Args) -> Vec<Value> {
             variation: a.f(5),
             budget: (a.f(6) * foliage_share(a)) as u32,
             seed: a.u(7).wrapping_add(a.salt),
+            to_viewer: a.u(8) == 1,
         },
     ))]
 }
@@ -1201,7 +1253,7 @@ fn eval_leaf_sites(a: &Args) -> Vec<Value> {
 const LEAF_P: &[crate::uikit::procedural::ParamSpec] = &[
     choice("outline", "Outline", &Outline::LABELS, 1),
     float("length", "Length (m)", 0.01, 2.0, 0.14, 0.005),
-    float("width", "Width (of length)", 0.05, 1.5, 0.62, 0.01),
+    float("width", "Width (of length)", 0.01, 1.5, 0.62, 0.01),
     float("fold", "Fold along the midrib", 0.0, 1.0, 0.3, 0.01),
     float("droop", "Droop", 0.0, 1.0, 0.35, 0.01),
     float("stalk", "Stalk (of length)", 0.0, 1.0, 0.12, 0.01),
@@ -1231,6 +1283,7 @@ const PLACE_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("shade", "Shade inside the crown", 0.0, 1.0, 0.3, 0.01),
     int("budget", "Triangle budget", 200, 100000, 40000),
     int("seed", "Seed", 0, 9999, 1),
+    float("round", "Lit as a crown", 0.0, 1.0, 1.0, 0.01),
 ];
 
 fn eval_place(a: &Args) -> Vec<Value> {
@@ -1247,6 +1300,7 @@ fn eval_place(a: &Args) -> Vec<Value> {
             // Only a texture that holds several leaves needs wiring here: it says how many cells there are.
             atlas: a.material(2).map_or((1, 1), atlas_of),
             seed: a.u(3).wrapping_add(a.salt),
+            round: a.f(4),
         },
     ))
 }
@@ -1261,6 +1315,7 @@ const BLADES_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("bend", "Bend", 0.0, 1.0, 0.55, 0.01),
     int("segments", "Segments", 2, 8, 4),
     int("seed", "Seed", 0, 9999, 1),
+    float("dry", "Dry blades", 0.0, 1.0, 0.1, 0.01),
 ];
 
 fn segments(a: &Args, i: usize) -> u32 {
@@ -1280,7 +1335,31 @@ fn eval_blades(a: &Args) -> Vec<Value> {
         a.f(4),
         segments(a, 5),
         a.u(6).wrapping_add(a.salt),
+        a.f(7),
     ))
+}
+
+const GROUND_POINTS_P: &[crate::uikit::procedural::ParamSpec] = &[
+    int("count", "Points", 1, 3000, 60),
+    float("radius", "Radius (m)", 0.05, 5.0, 0.6, 0.01),
+    float("lift", "Loose above the ground (m)", 0.0, 0.3, 0.02, 0.005),
+    float("tilt", "Tilt", 0.0, 1.0, 0.35, 0.01),
+    float("scale_min", "Scale min", 0.05, 3.0, 0.6, 0.01),
+    float("scale_max", "Scale max", 0.05, 3.0, 1.2, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_ground_points(a: &Args) -> Vec<Value> {
+    vec![Value::Points(foliage::ground_sites(
+        &foliage::GroundParams {
+            count: a.q(a.f(0)).round().max(1.0) as u32,
+            radius: a.f(1),
+            lift: a.f(2),
+            tilt: a.f(3),
+            scale: [a.f(4).min(a.f(5)), a.f(4).max(a.f(5))],
+            seed: a.u(6).wrapping_add(a.salt),
+        },
+    ))]
 }
 
 const FRONDS_P: &[crate::uikit::procedural::ParamSpec] = &[
@@ -1591,11 +1670,16 @@ const ATLAS_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("columns", "Shapes across", 1.0, 8.0, 1.0, 1.0),
     float("rows", "Shapes down", 1.0, 8.0, 1.0, 1.0),
 ];
-fn atlas_args(a: &Args) -> (u32, u32) {
-    (
+fn atlas_args(a: &Args, path: &str) -> (u32, u32) {
+    let typed = (
         a.f(0).round().max(1.0) as u32,
         a.f(1).round().max(1.0) as u32,
-    )
+    );
+    // A baked card says in its name how many twigs it holds.
+    match super::sprigs::layout_in_name(path) {
+        Some(layout) if typed == (1, 1) => layout,
+        _ => typed,
+    }
 }
 
 const PROJECT_MAT_STRINGS: &[StringSpec] = &[StringSpec {
@@ -1648,7 +1732,7 @@ fn eval_mat_project(a: &Args) -> Vec<Value> {
         }
         Some(path) => vec![Value::Material(MaterialSpec::Project(
             path.to_owned(),
-            atlas_args(a),
+            atlas_args(a, path),
         ))],
         None => Vec::new(),
     }
@@ -1662,7 +1746,7 @@ fn eval_mat_texture(a: &Args) -> Vec<Value> {
     {
         Some(path) => vec![Value::Material(MaterialSpec::ProjectTexture(
             path.to_owned(),
-            atlas_args(a),
+            atlas_args(a, path),
         ))],
         None => Vec::new(),
     }
@@ -2073,6 +2157,7 @@ pub static NODES: &[NodeDef] = &[
         eval_leaves
     ),
     node!("twigs", "Twigs", "Trees", SKEL_IN, SKEL_OUT, TWIGS_P, eval_twigs),
+    node!("shoot", "Shoot", "Trees", NONE, SKEL_OUT, SHOOT_P, eval_shoot),
     node!(
         "leaf_sites",
         "Leaf Sites",
@@ -2091,6 +2176,15 @@ pub static NODES: &[NodeDef] = &[
         MESH_OUT,
         PLACE_P,
         eval_place
+    ),
+    node!(
+        "ground_points",
+        "Ground Points",
+        "Scatter",
+        NONE,
+        POINTS_OUT,
+        GROUND_POINTS_P,
+        eval_ground_points
     ),
     node!(
         "blades",

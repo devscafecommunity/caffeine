@@ -73,6 +73,11 @@ pub enum Edit {
     SetName(String),
     New,
     Export,
+    /// Bakes the model into a cut-out material, one variation (other seeds) per cell.
+    BakeCard {
+        columns: u32,
+        rows: u32,
+    },
     Place,
     /// Writes the model as a class of the default scatter plan.
     AddToScatter,
@@ -291,6 +296,14 @@ pub fn view<'a, Message: Clone + 'a>(
             button::compact(id::NATUREGEN_FIT, "Fit", emit(Edit::Fit)),
             button::compact(id::NATUREGEN_NEW, "New", emit(Edit::New)),
             button::compact(id::NATUREGEN_EXPORT, "Export", emit(Edit::Export)),
+            button::compact(
+                id::NATUREGEN_CARD,
+                "Bake Card",
+                emit(Edit::BakeCard {
+                    columns: 4,
+                    rows: 2
+                })
+            ),
             checkbox::inline(
                 id::NATUREGEN_MERGE_PARTS,
                 "Merge parts",

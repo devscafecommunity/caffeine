@@ -391,36 +391,6 @@ fn nature_presets_dump_for_review() {
     };
     std::fs::create_dir_all(&dir).unwrap();
     // The twig atlases, as the baker composes them (before the leaf lift).
-    for name in [
-        super::sprigs::BROADLEAF_SPRIGS,
-        super::sprigs::AUTUMN_SPRIGS,
-    ] {
-        let (_, _, graphs) =
-            crate::uikit::texture_graph::atlas(super::sprigs::source_leaves(name).unwrap())
-                .unwrap();
-        let pictures: Vec<Vec<u8>> = graphs
-            .into_iter()
-            .map(|mut g| {
-                g.resolution = 128;
-                g.bake_texture_with(&crate::uikit::generators::TextureMap::new(), None, None)
-                    .unwrap()
-                    .rgba8
-            })
-            .collect();
-        let (pixels, w, h) =
-            super::sprigs::sprig_atlas(name, &pictures, 128, 256, super::sprigs::Ink::Colour);
-        image::RgbaImage::from_raw(w, h, pixels)
-            .unwrap()
-            .save(format!("{dir}/{}.png", slug(name)))
-            .unwrap();
-    }
-    for (long, file) in [(false, "conifer_sprays"), (true, "pine_needles")] {
-        let (pixels, w, h) = super::sprigs::needle_atlas(256, long);
-        image::RgbaImage::from_raw(w, h, pixels)
-            .unwrap()
-            .save(format!("{dir}/{file}.png"))
-            .unwrap();
-    }
     for preset in presets() {
         let model = preset.graph().build(preset.quality).unwrap();
         let pixels = preview::render(&model, 320, 320, preview::View::default());
@@ -1986,6 +1956,7 @@ fn leaves_grow_from_the_shoots_and_face_the_light() {
     );
     assert!(shoots.branches.len() > 300 && shoots.branches.len() <= 900);
     let params = SiteParams {
+        to_viewer: false,
         arrangement: Phyllotaxis::Spiral,
         density: 14.0,
         angle: 58.0,
@@ -2031,6 +2002,7 @@ fn leaves_grow_from_the_shoots_and_face_the_light() {
             &one,
             &sites,
             &PlaceParams {
+                round: 1.0,
                 variation: 0.4,
                 shade: 0.4,
                 budget,
@@ -2085,7 +2057,7 @@ fn leaves_hang_from_their_stalk_and_not_from_their_tip() {
     });
     let parts = [
         single,
-        super::plant::blade_clump(1, 1.0, 0.1, 0.0, 0.3, 4, 1),
+        super::plant::blade_clump(1, 1.0, 0.1, 0.0, 0.3, 4, 1, 0.0),
         super::plant::fronds(1, 1.0, 0.2, 0.0, 0.3, 6, 1),
     ];
     for part in parts {
@@ -2153,4 +2125,28 @@ fn a_leaf_picture_comes_with_its_relief_roughness_and_thickness() {
     for name in ["Fern Frond", "Grass Blade"] {
         assert!(texture_graph::surface_of(preset(name)).is_some(), "{name}");
     }
+}
+
+#[test]
+fn fallen_leaves_lie_on_the_ground_and_meadow_grass_is_thin_and_dense() {
+    let build = |name: &str| {
+        let preset = presets().into_iter().find(|p| p.name == name).unwrap();
+        preset.graph().build(preset.quality).unwrap()
+    };
+    let leaves = build("Fallen Leaves");
+    assert_eq!(leaves.parts.len(), 2);
+    for part in &leaves.parts {
+        let ys = part.positions.iter().map(|p| p[1]);
+        let highest = ys.clone().fold(f32::MIN, f32::max);
+        let mean = ys.sum::<f32>() / part.positions.len() as f32;
+        assert!(
+            highest < 0.2 && mean < 0.06,
+            "{}: {highest} {mean}",
+            part.name
+        );
+    }
+    let meadow = build("Meadow Patch");
+    // Two rows of vertices to a segment, three segments: a blade has eight.
+    let blades = meadow.parts[0].positions.len() / 8;
+    assert!(blades >= 200, "{blades}");
 }

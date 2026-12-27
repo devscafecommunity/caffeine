@@ -600,6 +600,7 @@ pub const NATUREGEN_QUALITY: UiId = UiId::fixed("naturegen.quality");
 pub const NATUREGEN_NAME: UiId = UiId::fixed("naturegen.name");
 pub const NATUREGEN_EXPORT: UiId = UiId::fixed("naturegen.export");
 pub const NATUREGEN_PLACE: UiId = UiId::fixed("naturegen.place");
+pub const NATUREGEN_CARD: UiId = UiId::fixed("naturegen.bake_card");
 pub const NATUREGEN_STATS: UiId = UiId::fixed("naturegen.stats");
 pub const SHOW_NATURE_GENERATOR: UiId = UiId::fixed("editor.menu.view.nature_generator");
 pub const NATUREGEN_CANVAS: UiId = UiId::fixed("naturegen.canvas");
@@ -1391,6 +1392,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: NATUREGEN_EXPORT,
         description: "Writes one .obj per part and the .nature recipe into the project's nature folder.",
+        kind: "button",
+    },
+    UiMeta {
+        id: NATUREGEN_CARD,
+        description: "Bakes the model, seen from the front in eight variations, into a cut-out material for crowns.",
         kind: "button",
     },
     UiMeta {

@@ -163,7 +163,19 @@ fn leaf_tint(rng: &mut Rng) -> V3 {
     [light, light * (1.0 - 0.3 * yellow), light * (1.0 - yellow)]
 }
 
+/// Green like the leaves, or straw: the picture is green, so straw takes the blue and lets the red be.
+fn blade_tint(rng: &mut Rng, dry: f32) -> V3 {
+    let green = leaf_tint(rng);
+    let straw = [1.0, 0.72, 0.6];
+    if rng.next() < dry {
+        mul(straw, rng.range(0.85, 1.0))
+    } else {
+        [green[0] * 0.92, green[1] * 0.9, green[2] * 0.95]
+    }
+}
+
 /// A tuft of curved blades scattered over a disc.
+#[allow(clippy::too_many_arguments)]
 pub fn blade_clump(
     count: u32,
     height: f32,
@@ -172,6 +184,7 @@ pub fn blade_clump(
     bend: f32,
     segments: u32,
     seed: u32,
+    dry: f32,
 ) -> Part {
     let mut rng = Rng::new(seed);
     let mut tints = Rng::new(seed ^ 0x5EED);
@@ -188,7 +201,7 @@ pub fn blade_clump(
             bend * rng.range(0.4, 1.2),
             segments,
             Strip::Blade,
-            leaf_tint(&mut tints),
+            blade_tint(&mut tints, dry),
         );
     }
     part

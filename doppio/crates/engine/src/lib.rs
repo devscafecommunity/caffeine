@@ -6260,6 +6260,30 @@ mod tests {
         assert!(before > 300, "{before} green pixels");
         assert!(engine.terrain_vegetation(entity).unwrap().gpu_bytes > 0);
 
+        // The colour jitter reaches the picture: white cubes stray to red, blue and the rest, each its own way.
+        let coloured = |engine: &mut Engine, tint_jitter: f32| {
+            let species = VegSpecies {
+                tint: [1.0; 3],
+                tint_jitter,
+                ..list[0].clone()
+            };
+            engine
+                .veg_species_apply(entity, &[species], 0)
+                .expect("a jitter");
+            let mut pixels = Vec::new();
+            for _ in 0..16 {
+                pixels = engine.render(320, 240).expect("a frame").to_vec();
+            }
+            let strays = |px: &&[u8; 4]| px[0] > 60 && px[0] / 2 > px[1].min(px[2]);
+            pixels.as_chunks::<4>().0.iter().filter(strays).count()
+        };
+        let (even, uneven) = (coloured(&mut engine, 0.0), coloured(&mut engine, 1.0));
+        assert!(uneven > even + 100, "{even} -> {uneven} coloured pixels");
+        engine
+            .veg_species_apply(entity, &list, 0)
+            .expect("the green species again");
+        assert!(green(&mut engine) > 300);
+
         // Erase the trees under a wide brush: they leave the picture; undo brings them back.
         let round = engine
             .builtin_brushes()

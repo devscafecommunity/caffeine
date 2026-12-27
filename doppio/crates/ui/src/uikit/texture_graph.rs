@@ -476,6 +476,47 @@ fn autumn_leaf() -> MaterialGraph {
         ],
     )
 }
+fn fallen_oak_leaf() -> MaterialGraph {
+    single(
+        "leaf",
+        &[
+            ("width", 0.3),
+            ("tip", 0.15),
+            ("base", 0.25),
+            ("lobes", 5.0),
+            ("lobe_depth", 0.5),
+            ("veins", 6.0),
+            ("bend", 0.2),
+            ("texture", 0.9),
+            ("blemish", 0.9),
+            ("seed", 12.0),
+        ],
+        &[
+            (0, [0.52, 0.40, 0.26, 1.0]),
+            (1, [0.38, 0.27, 0.18, 1.0]),
+            (2, [0.58, 0.47, 0.33, 1.0]),
+        ],
+    )
+}
+fn fallen_beech_leaf() -> MaterialGraph {
+    single(
+        "leaf",
+        &[
+            ("width", 0.29),
+            ("tip", 0.5),
+            ("veins", 9.0),
+            ("bend", -0.3),
+            ("texture", 0.9),
+            ("blemish", 0.8),
+            ("seed", 23.0),
+        ],
+        &[
+            (0, [0.56, 0.42, 0.25, 1.0]),
+            (1, [0.44, 0.31, 0.19, 1.0]),
+            (2, [0.62, 0.50, 0.34, 1.0]),
+        ],
+    )
+}
 fn narrow_leaf() -> MaterialGraph {
     single(
         "leaf",
@@ -717,6 +758,18 @@ const PRESETS: &[TexturePreset] = &[
         category: "Foliage",
         description: "Serrated, bent leaf in autumn colours.",
         build: autumn_leaf,
+    },
+    TexturePreset {
+        name: "Fallen Oak Leaf",
+        category: "Foliage",
+        description: "A dry, lobed leaf from the forest floor.",
+        build: fallen_oak_leaf,
+    },
+    TexturePreset {
+        name: "Fallen Beech Leaf",
+        category: "Foliage",
+        description: "A dry, oval leaf from the forest floor.",
+        build: fallen_beech_leaf,
     },
     TexturePreset {
         name: "Willow Leaf",

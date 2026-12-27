@@ -401,3 +401,105 @@ fn a_terrain_layer_wears_a_material_with_its_relief() {
     assert!(changed > with.len() / 50, "{changed} of {}", with.len());
     std::fs::remove_dir_all(root).ok();
 }
+
+/// A developer builds a twig with nodes, bakes it into a card and dresses a tree with it. `CARD_OUT` keeps the pictures.
+#[test]
+fn a_twig_becomes_a_card_that_a_tree_wears() {
+    use crate::uikit::panels::nature_generator::Edit as Nature;
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("twig-card");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Twigs".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    let assets = harness.app.asset_root_dir().unwrap();
+    let mut file = String::new();
+    for twig in ["Autumn Twig", "Fir Spray", "Pine Tuft", "Broadleaf Twig"] {
+        let presets = &harness.app.nature.presets;
+        let index = presets.iter().position(|p| p.name == twig).unwrap();
+        harness.dispatch(Message::NatureGen(Nature::ApplyPreset(index)));
+        harness.dispatch(Message::NatureGen(Nature::SetName(format!("My {twig}"))));
+        harness.dispatch(Message::NatureGen(Nature::BakeCard {
+            columns: 4,
+            rows: 2,
+        }));
+        let status = harness.app.nature.status.clone().unwrap_or_default();
+        assert!(status.starts_with("Baked "), "{twig}: {status}");
+        file = status["Baked ".len()..]
+            .split(':')
+            .next()
+            .unwrap()
+            .to_owned();
+        let engine = harness.app.engine.as_ref().unwrap();
+        let material = engine
+            .load_material(&assets.join(&file).to_string_lossy())
+            .unwrap();
+        for map in [
+            &material.albedo_map,
+            &material.normal_map,
+            &material.orm_map,
+        ] {
+            let picture = engine.resolve_path(map).unwrap();
+            assert!(Path::new(&picture).is_file(), "{map}");
+            if let Ok(out) = std::env::var("CARD_OUT") {
+                let name = Path::new(&picture).file_name().unwrap().to_owned();
+                std::fs::copy(&picture, Path::new(&out).join(name)).unwrap();
+            }
+        }
+        // Every cell holds a twig, and no two are the same.
+        let picture = engine.resolve_path(&material.albedo_map).unwrap();
+        let picture = image::open(picture).unwrap().to_rgba8();
+        let (w, h) = (picture.width() / 4, picture.height() / 2);
+        let mut seen = std::collections::HashSet::new();
+        for cell in 0..8 {
+            let view = image::imageops::crop_imm(&picture, cell % 4 * w, cell / 4 * h, w, h);
+            let view = view.to_image();
+            let filled = view.pixels().filter(|p| p[3] > 128).count();
+            let share = filled as f32 / (w * h) as f32;
+            assert!((0.06..0.8).contains(&share), "{twig} {cell}: {share}");
+            assert!(seen.insert(view.into_raw()), "{twig}: cell {cell} repeats");
+        }
+    }
+
+    let presets = &harness.app.nature.presets;
+    let oak = presets
+        .iter()
+        .position(|p| p.name == "Natural Oak")
+        .unwrap();
+    harness.dispatch(Message::NatureGen(Nature::ApplyPreset(oak)));
+    // The preset's materials arrive as Your Material nodes; the one that feeds the leaves gets the new file.
+    let graph = &harness.app.nature.graph;
+    let picture = |node: &crate::uikit::nature::graph::NatureNode| {
+        node.strings
+            .first()
+            .is_some_and(|file| crate::uikit::nature::sprigs::is_twig_atlas(file))
+    };
+    let own = graph.nodes.iter().find(|n| picture(n)).unwrap().id;
+    harness.dispatch(Message::NatureGen(Nature::SetString(own, 0, file.clone())));
+    let nature = &harness.app.nature;
+    let model = nature.graph.build(nature.quality).unwrap();
+    let leaves = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(
+        matches!(&leaves.material, crate::uikit::nature::mesh::MaterialSpec::Project(path, (4, 2)) if *path == file),
+        "{:?}",
+        leaves.material
+    );
+    // Each card shows one cell of the picture, not the whole sheet.
+    let widest = leaves
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| {
+            let u = [0, 1, 2].map(|k| leaves.uvs[t[k] as usize][0]);
+            u.iter().fold(f32::MIN, |a, b| a.max(*b)) - u.iter().fold(f32::MAX, |a, b| a.min(*b))
+        })
+        .fold(0.0, f32::max);
+    assert!(widest <= 0.26, "{widest}");
+    std::fs::remove_dir_all(root).ok();
+}

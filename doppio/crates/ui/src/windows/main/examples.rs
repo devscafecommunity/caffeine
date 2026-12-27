@@ -280,10 +280,24 @@ struct Plant {
     room: f32,
     scale: [f32; 2],
     distance: f32,
-    /// Grows in the clearing too.
-    in_the_open: bool,
+    home: Home,
+    /// Multiplies the colour of its materials.
+    tint: [f32; 3],
+    /// How far each plant strays from it.
+    jitter: f32,
 }
 
+/// Where a species grows; none grows on the footpath.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Home {
+    Forest,
+    Clearing,
+    Everywhere,
+    /// In the forest and over the edges of the path, where the wind leaves things.
+    Drifts,
+}
+
+#[allow(clippy::too_many_arguments)]
 const fn plant(
     preset: &'static str,
     variants: u32,
@@ -291,7 +305,9 @@ const fn plant(
     room: f32,
     scale: [f32; 2],
     distance: f32,
-    in_the_open: bool,
+    home: Home,
+    tint: [f32; 3],
+    jitter: f32,
 ) -> Plant {
     Plant {
         preset,
@@ -300,23 +316,157 @@ const fn plant(
         room,
         scale,
         distance,
-        in_the_open,
+        home,
+        tint,
+        jitter,
     }
 }
 
 /// The biggest first: where two want the same spot, the earlier one gets it.
-const PLANTS: [Plant; 11] = [
-    plant("Natural Oak", 4, 150.0, 1.7, [0.8, 1.35], 400.0, false),
-    plant("Spruce", 3, 70.0, 1.4, [0.8, 1.4], 400.0, false),
-    plant("Birch", 3, 50.0, 1.2, [0.8, 1.2], 400.0, false),
-    plant("Orchard Tree", 3, 25.0, 1.5, [0.8, 1.2], 400.0, false),
-    plant("Young Tree", 3, 160.0, 0.7, [0.7, 1.5], 200.0, false),
-    plant("Boulder", 3, 35.0, 0.8, [0.4, 1.3], 250.0, true),
-    plant("Fractured Granite", 2, 12.0, 1.6, [0.6, 1.4], 250.0, false),
-    plant("Shrub", 3, 260.0, 0.5, [0.6, 1.2], 130.0, false),
-    plant("Fern", 3, 2200.0, 0.3, [0.7, 1.4], 80.0, false),
-    plant("Tall Grass", 2, 3500.0, 0.15, [0.6, 1.1], 70.0, true),
-    plant("Grass Clump", 3, 30000.0, 0.1, [0.7, 1.5], 60.0, true),
+const PLANTS: [Plant; 13] = [
+    plant(
+        "Natural Oak",
+        4,
+        150.0,
+        1.7,
+        [0.8, 1.35],
+        400.0,
+        Home::Forest,
+        [0.98, 0.86, 0.72],
+        0.14,
+    ),
+    plant(
+        "Spruce",
+        3,
+        70.0,
+        1.4,
+        [0.8, 1.4],
+        400.0,
+        Home::Forest,
+        [0.86, 0.9, 0.95],
+        0.08,
+    ),
+    plant(
+        "Birch",
+        3,
+        50.0,
+        1.2,
+        [0.8, 1.2],
+        400.0,
+        Home::Forest,
+        [1.0, 0.95, 0.66],
+        0.12,
+    ),
+    plant(
+        "Orchard Tree",
+        3,
+        25.0,
+        1.5,
+        [0.8, 1.2],
+        400.0,
+        Home::Forest,
+        [0.95, 0.82, 0.7],
+        0.12,
+    ),
+    plant(
+        "Young Tree",
+        3,
+        160.0,
+        0.7,
+        [0.7, 1.5],
+        200.0,
+        Home::Forest,
+        [1.0, 0.94, 0.68],
+        0.16,
+    ),
+    plant(
+        "Boulder",
+        3,
+        35.0,
+        0.8,
+        [0.4, 1.3],
+        250.0,
+        Home::Everywhere,
+        [1.0; 3],
+        0.05,
+    ),
+    plant(
+        "Fractured Granite",
+        2,
+        12.0,
+        1.6,
+        [0.6, 1.4],
+        250.0,
+        Home::Forest,
+        [1.0; 3],
+        0.05,
+    ),
+    plant(
+        "Shrub",
+        3,
+        260.0,
+        0.5,
+        [0.6, 1.2],
+        130.0,
+        Home::Forest,
+        [0.96, 0.84, 0.74],
+        0.14,
+    ),
+    plant(
+        "Fallen Leaves",
+        4,
+        7000.0,
+        0.3,
+        [0.8, 1.2],
+        45.0,
+        Home::Drifts,
+        [1.0; 3],
+        0.12,
+    ),
+    plant(
+        "Fern",
+        3,
+        2200.0,
+        0.3,
+        [0.7, 1.4],
+        80.0,
+        Home::Forest,
+        [0.98, 0.9, 0.72],
+        0.12,
+    ),
+    plant(
+        "Tall Grass",
+        2,
+        3500.0,
+        0.15,
+        [0.6, 1.1],
+        70.0,
+        Home::Everywhere,
+        [1.0, 0.93, 0.76],
+        0.12,
+    ),
+    plant(
+        "Grass Clump",
+        3,
+        30000.0,
+        0.1,
+        [0.7, 1.5],
+        60.0,
+        Home::Everywhere,
+        [0.98, 0.9, 0.74],
+        0.12,
+    ),
+    plant(
+        "Meadow Patch",
+        3,
+        26000.0,
+        0.1,
+        [0.7, 1.3],
+        60.0,
+        Home::Clearing,
+        [0.96, 0.9, 0.74],
+        0.12,
+    ),
 ];
 
 /// The sky picture the example ships with (ambientCG, CC0).
@@ -442,10 +592,12 @@ fn forest_plants() -> Vec<Step> {
     ));
     for (index, kind) in PLANTS.iter().enumerate() {
         // Everything keeps off the footpath; the forest also keeps off the clearing.
-        let masks: &[&str] = if kind.in_the_open {
-            &["path"]
-        } else {
-            &["path", "clearing"]
+        // The mask, and between which of its values the species thins out: full at the first, gone at the second.
+        let masks: &[(&str, f32, f32)] = match kind.home {
+            Home::Everywhere => &[("path", 0.1, 0.35)],
+            Home::Forest => &[("path", 0.1, 0.35), ("clearing", 0.1, 0.35)],
+            Home::Clearing => &[("path", 0.1, 0.35), ("clearing", 0.6, 0.25)],
+            Home::Drifts => &[("path", 0.6, 0.95), ("clearing", 0.1, 0.35)],
         };
         let mut acts = vec![
             plants(Edit::AddSpecies),
@@ -462,16 +614,27 @@ fn forest_plants() -> Vec<Step> {
             (Number::MinScale, kind.scale[0]),
             (Number::MaxScale, kind.scale[1]),
             (Number::Distance, kind.distance),
+            (Number::TintR, kind.tint[0]),
+            (Number::TintG, kind.tint[1]),
+            (Number::TintB, kind.tint[2]),
+            (Number::Jitter, kind.jitter),
         ] {
             acts.push(plants(Edit::Number(number, value)));
         }
-        for (rule, mask) in masks.iter().enumerate() {
+        for (rule, (mask, full, gone)) in masks.iter().enumerate() {
             acts.push(plants(Edit::AddRule((*mask).to_owned())));
+            // Gone below the mask's value and full above it, or the other way round.
+            let corners = if full > gone {
+                [*gone, *full, 1.0, 1.0]
+            } else {
+                [0.0, 0.0, *full, *gone]
+            };
+            // The top corners first: a corner cannot pass the one above it.
             for (corner, value) in [
-                (RuleCorner::Rise0, 0.0),
-                (RuleCorner::Rise1, 0.0),
-                (RuleCorner::Fall1, 0.1),
-                (RuleCorner::Fall0, 0.35),
+                (RuleCorner::Fall0, corners[3]),
+                (RuleCorner::Fall1, corners[2]),
+                (RuleCorner::Rise1, corners[1]),
+                (RuleCorner::Rise0, corners[0]),
             ] {
                 acts.push(plants(Edit::Rule(rule, corner, value)));
             }
@@ -496,6 +659,16 @@ fn forest_plants() -> Vec<Step> {
                     || species.priority != (PLANTS.len() - index) as i32
                 {
                     return Err("the panel did not take the density or the priority".to_owned());
+                }
+                let kept = |k: usize| (species.rules[k].fall1, species.rules[k].rise1);
+                if species.rules.len() == rules
+                    && (0..rules).any(|k| {
+                        let (_, full, gone) = masks[k];
+                        let (fall, rise) = kept(k);
+                        (if full > gone { rise } else { fall }) != full
+                    })
+                {
+                    return Err("the panel did not take the corners of a rule".to_owned());
                 }
                 if species.rules.len() != rules {
                     return Err(state.status.clone().unwrap_or("a rule is missing".into()));
@@ -625,8 +798,8 @@ fn forest() -> Vec<Step> {
         ));
     }
     steps.extend(ground_material("Forest Floor", "mud", "Leaf Litter"));
-    steps.extend(ground_material("Dirt", "dirt", "Footpath"));
-    steps.extend(ground_material("Lawn Grass", "grass", "Clearing Grass"));
+    steps.extend(ground_material("Trodden Path", "dirt", "Footpath"));
+    steps.extend(ground_material("Dead Grass", "grass", "Clearing Grass"));
     steps.extend(ground_material("Cliff Granite", "rock", "Bare Rock"));
     let [cx, cz] = CLEARING;
     steps.push(

@@ -86,7 +86,7 @@ fn leaves() -> Vec<(&'static str, Part, &'static str)> {
         ),
         (
             "9-grass-blade",
-            facing_camera(plant::blade_clump(1, 1.0, 0.11, 0.0, 0.55, 4, 1)),
+            facing_camera(plant::blade_clump(1, 1.0, 0.11, 0.0, 0.55, 4, 1, 0.0)),
             "Grass Blade",
         ),
     ]
