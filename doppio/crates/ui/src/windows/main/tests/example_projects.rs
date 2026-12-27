@@ -310,3 +310,94 @@ fn library_materials_and_own_leaves_are_edited_with_the_generators() {
     }
     std::fs::remove_dir_all(root).ok();
 }
+
+/// A terrain layer takes a whole material from Assets, and its relief shows in the picture.
+#[test]
+fn a_terrain_layer_wears_a_material_with_its_relief() {
+    use crate::uikit::panels::{terrain_generator, terrain_paint::Edit as Paint};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("layer-look");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Ground".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    harness.dispatch(Message::TerrainGen(terrain_generator::Edit::Place));
+    harness.dispatch(Message::ShowTerrainPaint);
+    harness.dispatch(Message::TerrainPaint(Paint::EnableLayers(true)));
+
+    // Steep ridges, one colour: only the relief can change the picture.
+    let assets = harness.app.asset_root_dir().unwrap();
+    let engine = harness.app.engine.as_ref().unwrap();
+    let ridge = |x: u32| if x % 16 < 8 { 40u8 } else { 215 };
+    image::RgbaImage::from_fn(64, 64, |x, _| image::Rgba([ridge(x), 128, 180, 128]))
+        .save(assets.join("ridges_n.png"))
+        .unwrap();
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([120, 120, 120, 255]))
+        .save(assets.join("ridges.png"))
+        .unwrap();
+    let mut material = engine.new_material().unwrap();
+    material.albedo_map = engine.asset_project_path("ridges.png").unwrap();
+    material.normal_map = engine.asset_project_path("ridges_n.png").unwrap();
+    let file = assets.join("Ridges.mat");
+    engine
+        .save_material(&file.to_string_lossy(), &material)
+        .unwrap();
+    harness.dispatch(Message::AssetRefresh);
+    let row = harness
+        .app
+        .assets
+        .iter()
+        .position(|asset| asset.relative_path == "Ridges.mat")
+        .expect("the material is in Assets");
+    harness.app.asset_selected = Some(row);
+    for index in 0..4 {
+        harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
+        harness.click(id::TP_USE_ASSET);
+        let layer = &harness.app.terrain_paint.palette[index];
+        assert_eq!(layer.albedo, material.albedo_map);
+        assert_eq!(layer.normal, material.normal_map);
+    }
+    // A low sun and a close look: without a light the relief has nothing to catch.
+    create_prefab_labelled(&mut harness, "Directional Light");
+    for (axis, degrees) in ["-30", "90", "0"].into_iter().enumerate() {
+        harness.dispatch(Message::Inspector(panels::inspector::Edit::TransformText {
+            kind: 1,
+            axis,
+            value: degrees.to_owned(),
+        }));
+    }
+    let terrain = harness.app.terrain_paint.entity.unwrap();
+    let engine = harness.app.engine.as_ref().unwrap();
+    let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+    let ground = engine.terrain_height(terrain, half[0], half[1]).unwrap();
+    harness.dispatch(Message::SetCamera(doppio_engine::Camera {
+        focus: [0.0, ground, 0.0],
+        distance: 6.0,
+        pitch: 0.9,
+        ..doppio_engine::Camera::default()
+    }));
+    let shot = |harness: &mut Harness| {
+        let engine = harness.app.engine.as_mut().unwrap();
+        (0..6).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 320, 200)
+        })
+    };
+    let with = shot(&mut harness);
+    for index in 0..4 {
+        harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
+        harness.dispatch(Message::TerrainPaint(Paint::LayerNormal(String::new())));
+    }
+    let without = shot(&mut harness);
+    let changed = with
+        .iter()
+        .zip(&without)
+        .filter(|(a, b)| a.abs_diff(**b) > 6)
+        .count();
+    assert!(changed > with.len() / 50, "{changed} of {}", with.len());
+    std::fs::remove_dir_all(root).ok();
+}

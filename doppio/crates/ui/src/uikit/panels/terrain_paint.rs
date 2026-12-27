@@ -226,13 +226,18 @@ pub enum Edit {
         tint: [f32; 3],
         tile_size_m: f32,
     },
-    /// Adds a layer whose picture is the asset selected in the Assets panel.
+    /// Adds a layer dressed with the asset (material or picture) selected in the Assets panel.
     AddLayerFromAsset,
     RemoveLayer,
     /// Moves the selected layer by this many places.
     MoveLayer(i32),
     LayerName(String),
     LayerAlbedo(String),
+    LayerNormal(String),
+    /// Dresses the selected layer with this asset: a material (colour and relief) or a picture.
+    LayerLook(String),
+    /// The same with the asset selected in the Assets panel.
+    LayerLookFromAsset,
     LayerNumber(LayerNumber, f32),
     LayerResolution(u32),
     LayerLocked(bool),
@@ -623,6 +628,8 @@ pub fn view<'a, Message: Clone + 'a>(
     if let Some(layer) = view.palette.get(view.selected) {
         let name_emit = emit.clone();
         let albedo_emit = emit.clone();
+        let normal_emit = emit.clone();
+        let look_emit = emit.clone();
         let res_emit = emit.clone();
         let locked_emit = emit.clone();
         let up_emit = emit.clone();
@@ -638,6 +645,14 @@ pub fn view<'a, Message: Clone + 'a>(
             text_field::property(id::TP_ALBEDO, "Picture", &layer.albedo, move |t| {
                 albedo_emit(Edit::LayerAlbedo(t))
             }),
+            text_field::property(id::TP_NORMAL, "Relief", &layer.normal, move |t| {
+                normal_emit(Edit::LayerNormal(t))
+            }),
+            button::compact(
+                id::TP_USE_ASSET,
+                "Use selected material or picture",
+                look_emit(Edit::LayerLookFromAsset),
+            ),
         ]
         .spacing(4);
         for number in LayerNumber::ALL {

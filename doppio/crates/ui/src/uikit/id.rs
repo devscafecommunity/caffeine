@@ -353,6 +353,8 @@ pub const TP_UP: UiId = UiId::fixed("terrain_paint.layer.up");
 pub const TP_DOWN: UiId = UiId::fixed("terrain_paint.layer.down");
 pub const TP_NAME: UiId = UiId::fixed("terrain_paint.layer.name");
 pub const TP_ALBEDO: UiId = UiId::fixed("terrain_paint.layer.albedo");
+pub const TP_NORMAL: UiId = UiId::fixed("terrain_paint.layer.normal");
+pub const TP_USE_ASSET: UiId = UiId::fixed("terrain_paint.layer.use_asset");
 pub const TP_RESOLUTION: UiId = UiId::fixed("terrain_paint.layer.resolution");
 pub const TP_LOCKED: UiId = UiId::fixed("terrain_paint.layer.locked");
 pub const TP_TILE: UiId = UiId::fixed("terrain_paint.layer.tile");
@@ -1973,7 +1975,7 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: TP_ADD_ASSET,
-        description: "Terrain Paint: Adds a layer whose picture is the asset selected in the Assets panel.",
+        description: "Terrain Paint: Adds a layer dressed with the material or picture selected in the Assets panel.",
         kind: "button",
     },
     UiMeta {
@@ -1995,6 +1997,16 @@ pub const CATALOG: &[UiMeta] = &[
         id: TP_NAME,
         description: "Terrain Paint: The selected layer's name.",
         kind: "text_input",
+    },
+    UiMeta {
+        id: TP_NORMAL,
+        description: "Terrain Paint: The normal map of the selected layer; its alpha channel is the height.",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: TP_USE_ASSET,
+        description: "Terrain Paint: Dresses the selected layer with the material or picture selected in Assets.",
+        kind: "button",
     },
     UiMeta {
         id: TP_ALBEDO,

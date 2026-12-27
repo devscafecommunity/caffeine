@@ -833,7 +833,7 @@ bool GpuSceneRenderer::createPipelines() {
     m_instancedVert = createBuiltinShader(m_device, BuiltinShader::SceneInstancedVertex,
                                           RHI::ShaderStage::Vertex, 1);
     m_terrainFrag = createBuiltinShader(m_device, BuiltinShader::TerrainLitFragment,
-                                        RHI::ShaderStage::Fragment, 3, 15);
+                                        RHI::ShaderStage::Fragment, 3, 16);
     m_shadowVert = createBuiltinShader(m_device, BuiltinShader::ShadowDepthVertex,
                                        RHI::ShaderStage::Vertex, 1);
     m_shadowFrag = createBuiltinShader(m_device, BuiltinShader::ShadowDepthFragment,
@@ -2012,6 +2012,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             const bool layered = gpu && gpu->useLayers && gpu->layerArray && gpu->indexMap && gpu->weightMap;
             if (layered) {
                 mat.flags[2] = 1.0f;
+                mat.flags[3] = gpu->reliefArray ? 1.0f : 0.0f;
                 std::memcpy(mat.layerTile, gpu->layerTile, sizeof(mat.layerTile));
                 std::memcpy(mat.layerRot, gpu->layerRotation, sizeof(mat.layerRot));
             } else if (gpu && gpu->useSplatmap) {
@@ -2030,7 +2031,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 for (u32 slot = 0; slot < 6; ++slot) {
                     if (whiteTex) cmd->bindTexture(whiteTex, slot, m_repeatSampler);
                 }
-                // The layered maps (slots 12 to 14) are always bound, plain white when there are none: a pipeline
+                // The layered maps (slots 12 to 15) are always bound, plain white when there are none: a pipeline
                 // must find every sampler it declares.
                 RHI::Texture* whiteArray = Render::GpuTextureCache::instance().whiteTextureArray(m_device);
                 cmd->bindTexture(layered ? gpu->indexMap : whiteTex, 12, m_pointSampler);
@@ -2038,6 +2039,8 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 if (layered ? gpu->layerArray != nullptr : whiteArray != nullptr) {
                     cmd->bindTexture(layered ? gpu->layerArray : whiteArray, 14, m_repeatSampler);
                 }
+                RHI::Texture* relief = layered && gpu->reliefArray ? gpu->reliefArray : whiteArray;
+                if (relief) cmd->bindTexture(relief, 15, m_repeatSampler);
                 if (gpu && gpu->useSplatmap && !layered) {
                     if (gpu->splatMap) cmd->bindTexture(gpu->splatMap, 0, m_sampler);
                     for (u32 i = 0; i < ECS::kTerrainSplatLayerCount; ++i) {

@@ -307,6 +307,39 @@ impl App {
     }
 
     /// An edit of the selected layer.
+    /// The asset selected in the Assets panel, relative to the assets folder.
+    fn selected_asset_path(&self) -> Result<String, String> {
+        self.asset_selected
+            .and_then(|index| self.assets.get(index))
+            .map(|asset| asset.relative_path.clone())
+            .ok_or_else(|| "Select a material or a picture in the Assets panel first".to_owned())
+    }
+
+    /// Gives a layer the look of an asset: the colour and relief maps of a material, or a picture as it is.
+    fn dress_layer(&self, layer: &mut PaletteLayer, asset: &str) -> Result<(), String> {
+        let engine = self.engine.as_ref().ok_or("The engine is not available")?;
+        // The engine looks layer pictures up from the project, not from the assets folder.
+        let project_path = engine
+            .asset_project_path(asset)
+            .unwrap_or_else(|_| asset.to_owned());
+        (layer.albedo, layer.normal) = if asset.ends_with(".mat") {
+            let file = engine
+                .asset_path(asset)
+                .unwrap_or_else(|_| asset.to_owned());
+            let material = engine
+                .load_material(&file)
+                .map_err(|error| format!("{asset}: {error:?}"))?;
+            if material.albedo_map.is_empty() {
+                return Err(format!("{asset} has no colour picture: bake it first"));
+            }
+            (material.albedo_map, material.normal_map)
+        } else {
+            (project_path, String::new())
+        };
+        layer.tint = [1.0; 3];
+        Ok(())
+    }
+
     fn edit_selected_layer(
         &mut self,
         name: &str,
@@ -402,40 +435,52 @@ impl App {
                 }
             }
             Edit::AddLayerFromAsset => {
-                let picked = self
-                    .asset_selected
-                    .and_then(|index| self.assets.get(index))
-                    .map(|asset| {
-                        // The engine looks layer pictures up from the project, not from the assets folder.
-                        let path = self
-                            .engine
-                            .as_ref()
-                            .and_then(|e| e.asset_project_path(&asset.relative_path).ok())
-                            .unwrap_or_else(|| asset.relative_path.clone());
-                        (asset.name.clone(), path)
-                    });
-                let Some((name, path)) = picked else {
-                    self.terrain_paint.status =
-                        Some("Select a picture in the Assets panel first".to_owned());
-                    return;
-                };
                 let mut layers = self.terrain_paint.palette.clone();
                 if layers.len() >= doppio_engine::PALETTE_MAX {
                     self.terrain_paint.status =
                         Some("A palette holds at most 64 layers".to_owned());
                     return;
                 }
-                let mut layer = new_layer(
-                    std::path::Path::new(&name)
-                        .file_stem()
-                        .map_or(name.clone(), |s| s.to_string_lossy().into_owned()),
-                );
-                layer.albedo = path;
-                layer.tint = [1.0, 1.0, 1.0];
-                layers.push(layer);
+                let picked = self.selected_asset_path().and_then(|path| {
+                    let mut layer = new_layer(
+                        std::path::Path::new(&path)
+                            .file_stem()
+                            .map_or(path.clone(), |s| s.to_string_lossy().into_owned()),
+                    );
+                    self.dress_layer(&mut layer, &path).map(|()| layer)
+                });
+                match picked {
+                    Ok(layer) => layers.push(layer),
+                    Err(error) => {
+                        self.terrain_paint.status = Some(error);
+                        return;
+                    }
+                }
                 if self.apply_palette(&layers, "Add terrain layer", None) {
                     self.terrain_paint.selected = layers.len() - 1;
                 }
+            }
+            Edit::LayerLookFromAsset => match self.selected_asset_path() {
+                Ok(path) => self.edit_terrain_paint(Edit::LayerLook(path)),
+                Err(error) => self.terrain_paint.status = Some(error),
+            },
+            Edit::LayerLook(path) => {
+                let index = self.terrain_paint.selected;
+                let Some(mut layer) = self.terrain_paint.palette.get(index).cloned() else {
+                    return;
+                };
+                match self.dress_layer(&mut layer, &path) {
+                    Ok(()) => {
+                        self.edit_selected_layer("Dress terrain layer", "look", |l| *l = layer)
+                    }
+                    Err(error) => {
+                        self.log(LogLevel::Error, format!("Terrain layer: {error}"));
+                        self.terrain_paint.status = Some(error);
+                    }
+                }
+            }
+            Edit::LayerNormal(path) => {
+                self.edit_selected_layer("Set terrain layer relief", "normal", |l| l.normal = path)
             }
             Edit::RemoveLayer => {
                 let (Some(entity), index) =

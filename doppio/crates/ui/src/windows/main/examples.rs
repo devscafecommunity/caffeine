@@ -368,7 +368,11 @@ fn ground_material(preset: &'static str, slot: &'static str, name: &'static str)
                 layer(app, slot).map(|i| Message::TerrainPaint(Paint::SelectLayer(i)))
             }),
             Box::new(|app: &App| {
-                baked_picture(app).map(|p| Message::TerrainPaint(Paint::LayerAlbedo(p)))
+                app.material
+                    .as_ref()
+                    .and_then(|document| document.asset_path.clone())
+                    .map(|path| Message::TerrainPaint(Paint::LayerLook(path)))
+                    .ok_or_else(|| "the material was not saved".to_owned())
             }),
             paint(Paint::LayerName(name.to_owned())),
         ],
@@ -622,6 +626,8 @@ fn forest() -> Vec<Step> {
     }
     steps.extend(ground_material("Forest Floor", "mud", "Leaf Litter"));
     steps.extend(ground_material("Dirt", "dirt", "Footpath"));
+    steps.extend(ground_material("Lawn Grass", "grass", "Clearing Grass"));
+    steps.extend(ground_material("Cliff Granite", "rock", "Bare Rock"));
     let [cx, cz] = CLEARING;
     steps.push(
         step(

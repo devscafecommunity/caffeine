@@ -95,6 +95,7 @@ layout(set = 2, binding = 11) uniform sampler2D uSpotShadow1;
 layout(set = 2, binding = 12) uniform sampler2D uLayerIndex;
 layout(set = 2, binding = 13) uniform sampler2D uLayerWeight;
 layout(set = 2, binding = 14) uniform sampler2DArray uLayerArray;
+layout(set = 2, binding = 15) uniform sampler2DArray uReliefArray;  // normal in rgb, height in alpha
 
 layout(location = 0) out vec4 outColor;
 // Photon G-buffer (see GpuSceneRenderer.hpp for the fixed attachment order).
@@ -200,22 +201,47 @@ vec3 triplanarSample(sampler2D tex, vec3 localPos, vec3 blend, float tileScale) 
     return xProj * blend.x + yProj * blend.y + zProj * blend.z;
 }
 
-vec3 layerSliceSample(int slice, vec2 uv) {
+// What the painted layers make of a point of the ground.
+struct Ground {
+    vec3 albedo;
+    vec3 slope;    // what the relief adds to the normal, in terrain space
+    float height;  // 0..1 within the relief
+};
+
+mat2 layerTurn(int slice) {
     float a = terrainMat.uLayerRot[slice >> 2][slice & 3];
-    float c = cos(a);
-    float s = sin(a);
-    return texture(uLayerArray, vec3(vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y), float(slice))).rgb;
+    return mat2(cos(a), sin(a), -sin(a), cos(a));
 }
 
 vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
     vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
-    return layerSliceSample(slice, scaled.yz) * blend.x + layerSliceSample(slice, scaled.xz) * blend.y +
-           layerSliceSample(slice, scaled.xy) * blend.z;
+    mat2 turn = layerTurn(slice);
+    float s = float(slice);
+    return texture(uLayerArray, vec3(turn * scaled.yz, s)).rgb * blend.x +
+           texture(uLayerArray, vec3(turn * scaled.xz, s)).rgb * blend.y +
+           texture(uLayerArray, vec3(turn * scaled.xy, s)).rgb * blend.z;
 }
 
-// The albedo of the painted layers at a point of the terrain. The four layers of the nearest texel are blended by their
+// The relief of a layer: xyz the slope it adds, w its height. A picture without an alpha channel has no height.
+vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend) {
+    vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
+    mat2 turn = layerTurn(slice);
+    float s = float(slice);
+    vec4 px = texture(uReliefArray, vec3(turn * scaled.yz, s));
+    vec4 py = texture(uReliefArray, vec3(turn * scaled.xz, s));
+    vec4 pz = texture(uReliefArray, vec3(turn * scaled.xy, s));
+    // Slopes turn back with the picture.
+    vec2 gx = (px.xy * 2.0 - 1.0) * turn;
+    vec2 gy = (py.xy * 2.0 - 1.0) * turn;
+    vec2 gz = (pz.xy * 2.0 - 1.0) * turn;
+    vec3 slope = vec3(0.0, gx) * blend.x + vec3(gy.x, 0.0, gy.y) * blend.y + vec3(gz, 0.0) * blend.z;
+    float h = px.a * blend.x + py.a * blend.y + pz.a * blend.z;
+    return vec4(slope, h > 0.999 ? 0.5 : h);
+}
+
+// The painted layers at a point of the terrain. The four layers of the nearest texel are blended by their
 // weights, smoothed over the four texels around the point so a painted edge is not a staircase of squares.
-vec3 sampleLayeredAlbedo(vec3 local, vec3 blend) {
+Ground sampleLayers(vec3 local, vec3 blend) {
     float halfX = terrainMat.uWorldSize.x * 0.5;
     float halfZ = terrainMat.uWorldSize.y * 0.5;
     vec2 uv = vec2(clamp((local.x + halfX) / max(terrainMat.uWorldSize.x, 0.0001), 0.0, 1.0),
@@ -240,13 +266,33 @@ vec3 sampleLayeredAlbedo(vec3 local, vec3 blend) {
         }
     }
     float total = acc.x + acc.y + acc.z + acc.w;
-    if (total < 1e-4) return triplanarLayer(int(own.x), local, blend);
-    acc /= total;
-    vec3 albedo = vec3(0.0);
-    for (int k = 0; k < 4; ++k) {
-        if (acc[k] > 0.0) albedo += triplanarLayer(int(own[k]), local, blend) * acc[k];
+    acc = total < 1e-4 ? vec4(1.0, 0.0, 0.0, 0.0) : acc / total;
+
+    Ground ground = Ground(vec3(0.0), vec3(0.0), 0.5);
+    vec4 relief[4];
+    if (terrainMat.uFlags.w > 0.5) {
+        // Where two layers meet, the higher one of each spot shows: leaves lie between stones instead of fading into them.
+        const float kSoft = 0.2;
+        vec4 level = vec4(-1.0);
+        for (int k = 0; k < 4; ++k) {
+            if (acc[k] <= 0.0) continue;
+            relief[k] = triplanarRelief(int(own[k]), local, blend);
+            level[k] = acc[k] + relief[k].w * min(acc[k] * 4.0, 1.0);
+        }
+        float top = max(max(level.x, level.y), max(level.z, level.w));
+        acc = max(level - (top - kSoft), vec4(0.0));
+        acc /= acc.x + acc.y + acc.z + acc.w;
+        ground.height = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            if (acc[k] <= 0.0) continue;
+            ground.slope += relief[k].xyz * acc[k];
+            ground.height += relief[k].w * acc[k];
+        }
     }
-    return albedo;
+    for (int k = 0; k < 4; ++k) {
+        if (acc[k] > 0.0) ground.albedo += triplanarLayer(int(own[k]), local, blend) * acc[k];
+    }
+    return ground;
 }
 
 vec3 applyDetailVariation(vec3 albedo, vec3 localPos) {
@@ -261,9 +307,6 @@ vec3 sampleTerrainAlbedo(vec3 n) {
     blend /= (blend.x + blend.y + blend.z);
     vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
 
-    if (terrainMat.uFlags.z > 0.5) {
-        return applyDetailVariation(sampleLayeredAlbedo(local, blend), local);
-    }
     if (terrainMat.uFlags.x > 0.5) {
         float halfX = terrainMat.uWorldSize.x * 0.5;
         float halfZ = terrainMat.uWorldSize.y * 0.5;
@@ -351,11 +394,25 @@ float cloudShadow(vec3 world) {
 void main() {
     vec3 n = sampleTerrainNormal(v_normal);
     vec3 shadowNormal = normalize(v_normal);
-    vec3 surfaceAlbedo = sampleTerrainAlbedo(n) * lights.uAlbedo.rgb;
+    vec3 surfaceAlbedo;
+    float hollow = 1.0;
+    if (terrainMat.uFlags.z > 0.5) {
+        vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
+        vec3 blend = max(abs(n), vec3(0.0001));
+        blend /= blend.x + blend.y + blend.z;
+        Ground ground = sampleLayers(local, blend);
+        surfaceAlbedo = applyDetailVariation(ground.albedo, local) * lights.uAlbedo.rgb;
+        // The relief is in terrain space; its slope leans the ground's own normal.
+        n = normalize(n + transpose(mat3(terrainMat.uModelInv)) * ground.slope);
+        // Less of the sky reaches the bottom of the relief.
+        hollow = mix(0.55, 1.0, smoothstep(0.0, 0.55, ground.height));
+    } else {
+        surfaceAlbedo = sampleTerrainAlbedo(n) * lights.uAlbedo.rgb;
+    }
     // Sky irradiance replaces the flat ambient once IBL is on, matching scene_lit.
     vec3 ambient = lights.uIblParams.y > 0.5 ? lights.uIblColor.rgb * max(lights.uIblParams.x, 0.0)
                                              : lights.uAmbient.rgb;
-    vec3 color = ambient * surfaceAlbedo;
+    vec3 color = ambient * hollow * surfaceAlbedo;
     // The same as every other surface (scene_lit): ground and rock under one sun must match.
     const float kDiffuseScale = 1.0;
 
