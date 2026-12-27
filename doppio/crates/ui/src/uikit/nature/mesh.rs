@@ -756,7 +756,7 @@ pub fn frame_around(axis: V3) -> (V3, V3) {
 
 // ----------------------------------------------------------------------- noise
 
-fn hash3(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+pub(super) fn hash3(x: i32, y: i32, z: i32, seed: u32) -> f32 {
     let mut h = seed.wrapping_mul(0x9E37_79B1)
         ^ (x as u32).wrapping_mul(0x85EB_CA6B)
         ^ (y as u32).wrapping_mul(0xC2B2_AE35)
@@ -767,6 +767,37 @@ fn hash3(x: i32, y: i32, z: i32, seed: u32) -> f32 {
     h = h.wrapping_mul(0x297A_2D39);
     h ^= h >> 15;
     (h >> 8) as f32 / 16_777_215.0
+}
+
+/// Distance to the nearest and the second nearest of a jittered grid of points (cellular noise), in cells.
+/// `f2 - f1` is small along the seams between cells: the cracks of a fractured rock.
+pub fn cellular3(p: V3, seed: u32) -> (f32, f32) {
+    let (ix, iy, iz) = (
+        p[0].floor() as i32,
+        p[1].floor() as i32,
+        p[2].floor() as i32,
+    );
+    let (mut f1, mut f2) = (f32::MAX, f32::MAX);
+    for dz in -1..=1 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (cx, cy, cz) = (ix + dx, iy + dy, iz + dz);
+                let point = [
+                    cx as f32 + hash3(cx, cy, cz, seed),
+                    cy as f32 + hash3(cx, cy, cz, seed ^ 0x51ED),
+                    cz as f32 + hash3(cx, cy, cz, seed ^ 0xA3C5),
+                ];
+                let d = length(sub(point, p));
+                if d < f1 {
+                    f2 = f1;
+                    f1 = d;
+                } else if d < f2 {
+                    f2 = d;
+                }
+            }
+        }
+    }
+    (f1, f2)
 }
 
 /// Smooth 3D value noise in 0..1.

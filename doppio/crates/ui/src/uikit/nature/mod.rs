@@ -409,6 +409,80 @@ fn rock(
     g
 }
 
+/// A rock with geology: a lumpy base, then bedding planes (`strata`) and/or blocks split by cracks (`fracture`).
+fn geological_rock(
+    size: [f32; 3],
+    strata: Option<(f32, f32)>,
+    fracture: Option<(f32, f32)>,
+    stone: &str,
+    seed: f32,
+) -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let row = 0.0;
+    let ico = g.add_with("icosphere", at(0.0, row), &[("detail", 5.0)]);
+    let lump = g.add_with(
+        "noise_displace",
+        at(1.0, row),
+        &[("amount", 0.42), ("frequency", 1.4), ("seed", seed)],
+    );
+    let cut = g.add_with(
+        "cut_planes",
+        at(2.0, row),
+        &[("count", 9.0), ("depth", 0.7), ("seed", seed + 3.0)],
+    );
+    let mut nodes = vec![ico, lump, cut];
+    let mut col = 3.0;
+    if let Some((layers, depth)) = strata {
+        nodes.push(g.add_with(
+            "strata",
+            at(col, row),
+            &[("layers", layers), ("amount", depth), ("seed", seed + 5.0)],
+        ));
+        col += 1.0;
+    }
+    if let Some((blocks, depth)) = fracture {
+        nodes.push(g.add_with(
+            "fracture",
+            at(col, row),
+            &[
+                ("frequency", blocks),
+                ("amount", depth),
+                ("seed", seed + 7.0),
+            ],
+        ));
+        col += 1.0;
+    }
+    let grain = g.add_with(
+        "noise_displace",
+        at(col, row),
+        &[
+            ("amount", 0.04),
+            ("frequency", 8.0),
+            ("octaves", 2.0),
+            ("seed", seed + 9.0),
+        ],
+    );
+    let base = g.add_with("flat_base", at(col + 1.0, row), &[("amount", 0.4)]);
+    let scale = g.add_with(
+        "transform",
+        at(col + 2.0, row),
+        &[
+            ("sx", size[0] * 0.5),
+            ("sy", size[1] * 0.5),
+            ("sz", size[2] * 0.5),
+        ],
+    );
+    let shade = g.add_with("shade", at(col + 3.0, row), &[("mode", 2.0)]);
+    let uvs = g.add_with("uv_box", at(col + 4.0, row), &[("scale", 0.5)]);
+    let ground = g.add("ground", at(col + 5.0, row));
+    nodes.extend([grain, base, scale, shade, uvs, ground]);
+    chain(&mut g, &nodes);
+    let p = part(&mut g, col + 6.0, 0.0, "rock", stone);
+    assert!(g.connect(ground, 0, p, 0));
+    finish(&mut g, col + 7.0, &[p]);
+    g
+}
+
 /// Moss: points scattered on the up-facing surface, a small blob instanced on each.
 fn moss(
     g: &mut NatureGraph,
@@ -871,6 +945,20 @@ pub fn presets() -> Vec<NaturePreset> {
                     1.0,
                 )
             },
+        ),
+        p(
+            "Layered Cliff",
+            "Rocks",
+            "Sedimentary rock: tilted bands, harder layers standing proud.",
+            Quality::Balanced,
+            || geological_rock([2.2, 1.7, 1.5], Some((9.0, 0.45)), None, "Rock · Cliff Granite", 4.0),
+        ),
+        p(
+            "Fractured Granite",
+            "Rocks",
+            "Blocky granite split by cracks.",
+            Quality::Balanced,
+            || geological_rock([1.9, 1.3, 1.6], None, Some((2.6, 0.55)), "Rock · Cliff Granite", 11.0),
         ),
         p(
             "Cut Stone",

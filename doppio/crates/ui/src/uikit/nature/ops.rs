@@ -551,6 +551,87 @@ fn eval_displace(a: &Args) -> Vec<Value> {
     mesh_out(part)
 }
 
+const STRATA_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("amount", "Ledge depth", 0.0, 1.0, 0.25, 0.01),
+    int("layers", "Layers", 2, 40, 9),
+    float("tilt", "Tilt (deg)", 0.0, 60.0, 8.0, 0.5),
+    float("wobble", "Wobble", 0.0, 1.0, 0.35, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+/// Sedimentary layers: the surface steps in and out between bands, harder bands standing proud of softer ones,
+/// the bands tilted and bent so no two rocks read alike.
+fn eval_strata(a: &Args) -> Vec<Value> {
+    let Some(mesh) = a.mesh(0) else {
+        return mesh_out(empty());
+    };
+    let (center, radius) = centroid_radius(mesh);
+    let layers = a.u(1).max(2) as f32;
+    let tilt = a.f(2).to_radians();
+    let axis = {
+        let mut rng = rng_for(a, a.f(4));
+        let yaw = rng.range(0.0, std::f32::consts::TAU);
+        [tilt.sin() * yaw.cos(), tilt.cos(), tilt.sin() * yaw.sin()]
+    };
+    let mut part = mesh.clone();
+    for (i, p) in part.positions.iter_mut().enumerate() {
+        let normal = if length(mesh.normals[i]) > 0.5 {
+            mesh.normals[i]
+        } else {
+            normalize(sub(*p, center))
+        };
+        let local = sub(*p, center);
+        let bend = (fbm3(mul(local, 1.5 / radius), a.u(4), 2) - 0.5) * a.f(3) * 2.0;
+        let t = (dot(local, axis) / radius * 0.5 + 0.5) * layers + bend;
+        // Each band swells slowly and falls back over its last fifth: a smooth sawtooth, so the lip is a ledge and
+        // not a one-vertex step that aliases at the mesh's resolution.
+        let phase = t - t.floor();
+        let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+        let rise = smooth((phase / 0.8).clamp(0.0, 1.0));
+        let fall = smooth(((phase - 0.8) / 0.2).clamp(0.0, 1.0));
+        let hardness = 0.35 + 0.65 * hash3_band(t.floor() as i32, a.u(4));
+        let ledge = (rise * (1.0 - fall) - 0.4) * hardness;
+        *p = add(*p, mul(normal, ledge * a.f(0) * radius * 0.2));
+    }
+    mesh_out(part)
+}
+
+fn hash3_band(band: i32, seed: u32) -> f32 {
+    super::mesh::hash3(band, 7, 13, seed)
+}
+
+const FRACTURE_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("amount", "Crack depth", 0.0, 1.0, 0.3, 0.01),
+    float("frequency", "Blocks per radius", 0.5, 10.0, 2.5, 0.05),
+    float("width", "Crack width", 0.01, 0.5, 0.12, 0.005),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+/// Fractures: the stone splits into blocks (cellular cells) and the seams between them are cut in, with a small
+/// rounded lip so the blocks stay readable at a distance.
+fn eval_fracture(a: &Args) -> Vec<Value> {
+    let Some(mesh) = a.mesh(0) else {
+        return mesh_out(empty());
+    };
+    let (center, radius) = centroid_radius(mesh);
+    let width = a.f(2).max(0.005);
+    let mut part = mesh.clone();
+    for (i, p) in part.positions.iter_mut().enumerate() {
+        let normal = if length(mesh.normals[i]) > 0.5 {
+            mesh.normals[i]
+        } else {
+            normalize(sub(*p, center))
+        };
+        let q = mul(sub(*p, center), a.f(1) / radius);
+        let (f1, f2) = super::mesh::cellular3(q, a.u(3));
+        let seam = ((f2 - f1) / width).clamp(0.0, 1.0);
+        // 0 in the crack, 1 on the block; the lip rounds the transition.
+        let block = seam * seam * (3.0 - 2.0 * seam);
+        *p = add(*p, mul(normal, -(1.0 - block) * a.f(0) * radius * 0.12));
+    }
+    mesh_out(part)
+}
+
 const CUT_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("count", "Planes", 0, 40, 7),
     float("depth", "Depth", 0.3, 1.0, 0.72, 0.01),
@@ -1645,6 +1726,24 @@ pub static NODES: &[NodeDef] = &[
         MESH_OUT,
         SURFACE_P,
         eval_surface
+    ),
+    node!(
+        "strata",
+        "Strata",
+        "Modifiers",
+        PART_IN,
+        MESH_OUT,
+        STRATA_P,
+        eval_strata
+    ),
+    node!(
+        "fracture",
+        "Fracture",
+        "Modifiers",
+        PART_IN,
+        MESH_OUT,
+        FRACTURE_P,
+        eval_fracture
     ),
     node!(
         "cut_planes",

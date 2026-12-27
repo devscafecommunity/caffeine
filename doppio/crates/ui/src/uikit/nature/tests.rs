@@ -1798,3 +1798,104 @@ fn low_poly_crowns_are_solid_clumps_and_tiered_cones() {
     let crown = mid.parts.iter().find(|p| p.name == "leaves").unwrap();
     assert!(matches!(crown.material, MaterialSpec::Project(..)));
 }
+
+/// A measurement, not a check: build time and size of every preset at every quality.
+/// Run with `cargo test -p doppio-ui --lib --release nature::tests::report_build_cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: run it by hand"]
+fn report_build_cost() {
+    println!(
+        "{:<22}{:<10}{:>10}{:>10}{:>10}",
+        "preset", "quality", "ms", "tris", "parts"
+    );
+    let mut total = std::time::Duration::ZERO;
+    for preset in &presets() {
+        let graph = preset.graph();
+        for quality in Quality::ALL {
+            let start = std::time::Instant::now();
+            let model = graph.build(quality).expect("builds");
+            let took = start.elapsed();
+            total += took;
+            println!(
+                "{:<22}{:<10}{:>10.1}{:>10}{:>10}",
+                preset.name,
+                format!("{quality:?}"),
+                took.as_secs_f64() * 1000.0,
+                model.triangles(),
+                model.parts.len()
+            );
+        }
+    }
+    println!("total {:.0} ms", total.as_secs_f64() * 1000.0);
+}
+
+#[test]
+fn strata_and_fracture_carve_the_rock_and_stay_deterministic() {
+    let plain = preset("Boulder").graph().build(Quality::Balanced).unwrap();
+    for name in ["Layered Cliff", "Fractured Granite"] {
+        let graph = preset(name).graph();
+        let a = graph.build(Quality::Balanced).unwrap();
+        let b = graph.build(Quality::Balanced).unwrap();
+        check_model(name, &a);
+        assert_eq!(a.triangles(), b.triangles());
+        assert_eq!(
+            a.parts[0].positions, b.parts[0].positions,
+            "{name} is deterministic"
+        );
+        assert!(
+            a.triangles() >= plain.triangles() / 2,
+            "{name} keeps its detail"
+        );
+    }
+    // The bands and cracks really move the surface: the same rock with the node's depth at 0 differs from it.
+    for (flat, carved) in [
+        (
+            super::geological_rock(
+                [2.2, 1.7, 1.5],
+                Some((11.0, 0.0)),
+                None,
+                "Rock · Cliff Granite",
+                4.0,
+            ),
+            super::geological_rock(
+                [2.2, 1.7, 1.5],
+                Some((11.0, 0.5)),
+                None,
+                "Rock · Cliff Granite",
+                4.0,
+            ),
+        ),
+        (
+            super::geological_rock(
+                [1.9, 1.3, 1.6],
+                None,
+                Some((2.6, 0.0)),
+                "Rock · Cliff Granite",
+                11.0,
+            ),
+            super::geological_rock(
+                [1.9, 1.3, 1.6],
+                None,
+                Some((2.6, 0.55)),
+                "Rock · Cliff Granite",
+                11.0,
+            ),
+        ),
+    ] {
+        let (a, b) = (
+            carved.build(Quality::Balanced).unwrap(),
+            flat.build(Quality::Balanced).unwrap(),
+        );
+        let moved = a.parts[0]
+            .positions
+            .iter()
+            .zip(&b.parts[0].positions)
+            .filter(|(p, q)| (p[0] - q[0]).abs() + (p[1] - q[1]).abs() + (p[2] - q[2]).abs() > 1e-3)
+            .count();
+        assert!(
+            moved > a.parts[0].positions.len() / 4,
+            "moved {moved} of {}",
+            a.parts[0].positions.len()
+        );
+    }
+}
