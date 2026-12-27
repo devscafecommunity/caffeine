@@ -7,6 +7,7 @@
 //! gain dark halos), and every op is deterministic for its seed. Effects that animate (flame,
 //! smoke) expose a *Phase* parameter that loops, so a flipbook is one graph baked N times.
 
+use super::blade::Blade;
 use super::*;
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -71,6 +72,14 @@ const OUT_LEAF: &[PortDef] = &[
     scalar_port("Veins"),
     scalar_port("Height"),
 ];
+/// What the leaf's Surface output packs: the relief, the roughness and the light it lets through.
+const OUT_BLADE: &[PortDef] = &[
+    port("Color"),
+    scalar_port("Mask"),
+    scalar_port("Veins"),
+    scalar_port("Height"),
+    port("Surface"),
+];
 const OUT_FEATHER: &[PortDef] = &[port("Color"), scalar_port("Mask"), scalar_port("Barbs")];
 const OUT_DROP: &[PortDef] = &[port("Color"), scalar_port("Mask"), scalar_port("Dome")];
 const OUT_FLAME: &[PortDef] = &[port("Color"), scalar_port("Intensity"), scalar_port("Core")];
@@ -92,6 +101,7 @@ const LEAF_P: &[ParamSpec] = &[
     float("sweep", "Vein sweep", 0.0, 2.0, 1.0, 0.05),
     float("texture", "Surface texture", 0.0, 1.0, 0.5, 0.01),
     int("seed", "Seed", 0, 9999, 1),
+    float("blemish", "Blemishes", 0.0, 1.0, 0.25, 0.01),
 ];
 const LEAF_C: &[ColorSpec] = &[
     color("edge", "Leaf edge", [0.30, 0.43, 0.10, 1.0]),
@@ -99,71 +109,89 @@ const LEAF_C: &[ColorSpec] = &[
     color("vein", "Veins", [0.55, 0.66, 0.26, 1.0]),
 ];
 
+/// Dead tissue (specks, eaten margins); it keeps some of the leaf's own colour.
+const DRY: [f32; 4] = [0.36, 0.24, 0.11, 1.0];
+
 fn eval_leaf(a: &Args) -> Vec<Pixels> {
     let (width, tip, base) = (a.f(0), a.f(1), a.f(2));
     let (serration, teeth, bend) = (a.f(3), a.f(4), a.f(5));
     let (veins, vein_w, midrib, sweep) = (a.f(6), a.f(7), a.f(8), a.f(9));
-    let (texture, seed) = (a.f(10), a.i(11));
+    let (texture, seed, blemish) = (a.f(10), a.i(11), a.f(12));
     let (edge, body, vein_c) = (a.color(0), a.color(1), a.color(2));
-    let res = a.res;
-    let px = 1.0 / res as f32;
+    let dry = mix3(DRY, body, 0.45);
+    let px = 1.0 / a.res as f32;
     let p = 1.0 - 0.65 * base;
     let q = 0.7 + 1.1 * tip;
     let t_star = p / (p + q);
     let norm = t_star.powf(p) * (1.0 - t_star).powf(q);
+    let blade = Blade {
+        veins,
+        sweep,
+        lateral: vein_w * 0.022,
+        midrib: midrib * 0.4,
+        px,
+        seed,
+    };
 
-    let [mask, vein_plane, height, _] = planes(res, |u, v| {
-        let t = (0.95 - v) / 0.9;
-        if t <= 0.0 || t >= 1.0 {
-            return [0.0; 4];
-        }
-        let mut w = width * t.powf(p) * (1.0 - t).powf(q) / norm;
-        w *= 1.0 - serration * 0.35 * fract(t * teeth);
-        let cx = 0.5 + 0.18 * bend * t * t;
-        let dx = (u - cx).abs();
-        let m = smoothstep(-px * 1.2, px * 1.2, w - dx);
-        if m <= 0.0 {
-            return [0.0; 4];
-        }
-        let ax = (dx / w.max(1e-4)).clamp(0.0, 1.0);
-        let rib = midrib * (1.0 - 0.65 * t);
-        let mid = 1.0 - smoothstep(rib * 0.6, rib * 1.4, dx);
-        let wobble = (perlin2(u, v, 8, 8, seed) - 0.5) * 0.35;
-        let k = t * veins - ax * sweep + wobble;
-        let f = (fract(k + 0.5) - 0.5).abs();
-        let lateral = (1.0 - smoothstep(vein_w * 0.5, vein_w, f)) * (1.0 - ax * ax) * 0.9;
-        let veins_total = mid.max(lateral * 0.8);
-        let h = 0.55 + 0.25 * (1.0 - ax) - 0.22 * lateral + 0.3 * mid;
-        [m, veins_total * m, clamp01(h) * m, 0.0]
-    });
-
-    let rgb: Vec<[f32; 3]> = (0..res * res)
-        .map(|index| {
-            let (x, y) = (index % res, index / res);
-            let (u, v) = ((x as f32 + 0.5) * px, (y as f32 + 0.5) * px);
+    // Colour with the mask in its alpha, then what the other outputs show: veins, height, roughness, transmittance.
+    let points: Vec<([f32; 4], [f32; 4])> = {
+        let point = |u: f32, v: f32| {
             let t = ((0.95 - v) / 0.9).clamp(0.0, 1.0);
-            let w = (width * t.powf(p) * (1.0 - t).powf(q) / norm).max(1e-4);
-            let cx = 0.5 + 0.18 * bend * t * t;
-            let ax = ((u - cx).abs() / w).clamp(0.0, 1.0);
-            let mut c = mix3(body, edge, ax.powf(2.2));
-            let lift = vein_plane[index] * 0.8;
-            for channel in 0..3 {
-                c[channel] += (vein_c[channel] - c[channel]) * lift;
+            let whole = width * t.powf(p) * (1.0 - t).powf(q) / norm;
+            let ragged = 1.0 + (perlin2(0.5, t, 4, 11, seed + 21) - 0.5) * 0.12;
+            let w = whole * ragged * (1.0 - serration * 0.35 * fract(t * teeth));
+            let offset = u - (0.5 + 0.18 * bend * t * t);
+            let inside = (0.05..0.95).contains(&v);
+            let mask = if inside {
+                smoothstep(-px * 1.2, px * 1.2, w - offset.abs())
+            } else {
+                0.0
+            };
+            let side = (offset / whole.max(1e-4)).clamp(-1.0, 1.0);
+            let tissue = blade.tissue(t, side, whole);
+
+            let patches = fbm(Basis::Perlin, u, v, 3, seed + 7, 3, 0.5, 2.0);
+            let grain = fbm(Basis::Perlin, u, v, 24, seed + 9, 3, 0.55, 2.0);
+            let toward_edge = side.abs().powf(2.4) * 0.6 + (patches - 0.5) * texture * 1.6;
+            let mut c = mix3(body, edge, toward_edge);
+            for (channel, wanted) in c.iter_mut().zip(vein_c) {
+                *channel += (wanted - *channel) * tissue.vein;
             }
-            let n = fbm(Basis::Perlin, u, v, 6, seed + 7, 4, 0.5, 2.0);
-            let shade = 1.0 + (n - 0.5) * texture * 0.7;
-            [
-                clamp01(c[0] * shade),
-                clamp01(c[1] * shade),
-                clamp01(c[2] * shade),
-            ]
-        })
-        .collect();
+            let shade = 1.0 + (grain - 0.5) * texture * 0.5 + (tissue.height - 0.6) * 0.25;
+            let speck = worley(u, v, 13, seed + 31, 1.0, false);
+            let spot = if speck.id < blemish * 0.18 {
+                0.75 * (1.0 - smoothstep(0.02, 0.4, speck.f1 + (grain - 0.5) * 1.1))
+            } else {
+                0.0
+            };
+            let margin = smoothstep(0.86, 1.0, side.abs() + (patches - 0.55) * 0.9);
+            let dead = clamp01(spot.max(margin * blemish * 1.6));
+            for (channel, dry) in c.iter_mut().zip(dry) {
+                *channel = clamp01((*channel * shade) * (1.0 - dead) + dry * dead);
+            }
+            let roughness = 0.44 + (grain - 0.5) * 0.25 + tissue.vein * 0.2;
+            (
+                [c[0], c[1], c[2], mask],
+                [
+                    tissue.vein,
+                    tissue.height,
+                    clamp01(roughness + (0.9 - roughness) * dead),
+                    tissue.transmittance * (1.0 - 0.6 * dead),
+                ],
+            )
+        };
+        let colours = par_fill(a.res, |_, _, u, v| point(u, v).0);
+        let data = par_fill(a.res, |_, _, u, v| point(u, v).1);
+        colours.into_iter().zip(data).collect()
+    };
+    let plane =
+        |f: fn(&([f32; 4], [f32; 4])) -> [f32; 4]| -> Pixels { points.iter().map(f).collect() };
     vec![
-        with_alpha(rgb, &mask),
-        plane_image(&mask),
-        plane_image(&vein_plane),
-        plane_image(&height),
+        plane(|(c, _)| *c),
+        plane(|(c, _)| gray(c[3])),
+        plane(|(c, d)| gray(d[0] * c[3])),
+        plane(|(c, d)| gray(d[1] * c[3])),
+        plane(|(c, d)| [d[1], d[2], d[3], c[3]]),
     ]
 }
 
@@ -872,7 +900,7 @@ pub const OPS: &[OpDef] = &[
         "VFX & Shapes",
         false,
         NO_PORTS,
-        OUT_LEAF,
+        OUT_BLADE,
         LEAF_P,
         LEAF_C,
         eval_leaf

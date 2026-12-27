@@ -10,6 +10,7 @@ use crate::uikit::asset_folders;
 use crate::uikit::generators::TextureMap;
 use crate::uikit::material_library;
 use crate::uikit::nature::mesh::MaterialSpec;
+use crate::uikit::nature::sprigs::Ink;
 use crate::uikit::nature::{self, preview, NatureGraph, NodeId, Quality};
 use crate::uikit::panels::nature_generator::{self as panel, Edit};
 use crate::uikit::recipe;
@@ -325,45 +326,56 @@ fn is_low_res(path: &Path) -> bool {
         .unwrap_or(true)
 }
 
-fn texture_cards_png(name: &str, size: u32) -> Result<(Vec<u8>, u32, u32), String> {
-    let bake = |mut graph: crate::uikit::generators::MaterialGraph,
+/// A card picture: RGBA pixels, width and height.
+type Card = (Vec<u8>, u32, u32);
+
+/// Draws a leaf card in `ink`. `None` when the picture has no surface data (needles, feathers).
+fn texture_cards_png(name: &str, size: u32, ink: Ink) -> Result<Option<Card>, String> {
+    let bake = |graph: crate::uikit::generators::MaterialGraph,
                 cell: u32|
-     -> Result<Vec<u8>, String> {
-        graph.resolution = cell;
-        Ok(graph
-            .bake_texture_with(&TextureMap::new(), None, None)?
-            .rgba8)
+     -> Result<Option<Vec<u8>>, String> {
+        let graph = match ink {
+            Ink::Colour => Some(graph),
+            Ink::Surface => texture_graph::surface_of(graph),
+        };
+        graph
+            .map(|mut graph| {
+                graph.resolution = cell;
+                graph
+                    .bake_texture_with(&TextureMap::new(), None, None)
+                    .map(|baked| baked.rgba8)
+            })
+            .transpose()
+    };
+    let bake_all = |graphs: Vec<crate::uikit::generators::MaterialGraph>, cell: u32| {
+        graphs
+            .into_iter()
+            .map(|graph| bake(graph, cell))
+            .collect::<Result<Option<Vec<_>>, _>>()
     };
     // Twig atlases: sprigs composed from a leaf atlas's pictures, or drawn needle sprays.
     if let Some(leaves) = nature::sprigs::source_leaves(name) {
         let (_, _, graphs) =
             texture_graph::atlas(leaves).ok_or_else(|| format!("no leaf atlas `{leaves}`"))?;
         let res = (size / 4).max(32);
-        let pictures = graphs
-            .into_iter()
-            .map(|graph| bake(graph, res))
-            .collect::<Result<Vec<_>, _>>()?;
         let cell = (size / 2).max(64) as usize;
-        return Ok(nature::sprigs::sprig_atlas(
-            name,
-            &pictures,
-            res as usize,
-            cell,
-        ));
+        return Ok(bake_all(graphs, res)?.map(|pictures| {
+            nature::sprigs::sprig_atlas(name, &pictures, res as usize, cell, ink)
+        }));
     }
     if let Some(long) = nature::sprigs::needle_kind(name) {
-        return Ok(nature::sprigs::needle_atlas(
-            (size / 2).max(64) as usize,
-            long,
-        ));
+        return Ok((ink == Ink::Colour)
+            .then(|| nature::sprigs::needle_atlas((size / 2).max(64) as usize, long)));
     }
     if let Some((cols, rows, graphs)) = texture_graph::atlas(name) {
         let cell = (size / 2).max(64);
         let (width, height) = (cell * cols, cell * rows);
+        let Some(tiles) = bake_all(graphs, cell)? else {
+            return Ok(None);
+        };
         let mut pixels = vec![0u8; (width * height * 4) as usize];
-        for (index, graph) in graphs.into_iter().enumerate() {
+        for (index, tile) in tiles.iter().enumerate() {
             let (cx, cy) = (index as u32 % cols, index as u32 / cols);
-            let tile = bake(graph, cell)?;
             for y in 0..cell {
                 let from = (y * cell * 4) as usize;
                 let to = (((cy * cell + y) * width + cx * cell) * 4) as usize;
@@ -371,13 +383,26 @@ fn texture_cards_png(name: &str, size: u32) -> Result<(Vec<u8>, u32, u32), Strin
                     .copy_from_slice(&tile[from..from + (cell * 4) as usize]);
             }
         }
-        return Ok((pixels, width, height));
+        return Ok(Some((pixels, width, height)));
     }
     let preset = texture_graph::presets()
         .iter()
         .find(|p| p.name == name)
         .ok_or_else(|| format!("unknown texture preset `{name}`"))?;
-    Ok((bake(preset.build(), size)?, size, size))
+    Ok(bake(preset.build(), size)?.map(|pixels| (pixels, size, size)))
+}
+
+/// The length of a leaf in a card picture `height` pixels tall.
+fn leaf_pixels(name: &str, height: u32) -> f32 {
+    let cell = height as f32;
+    match (
+        nature::sprigs::is_twig_atlas(name),
+        texture_graph::atlas(name),
+    ) {
+        (true, _) => cell * 0.5 * 0.3,
+        (_, Some((_, rows, _))) => cell / rows as f32 * 0.9,
+        _ => cell * 0.9,
+    }
 }
 
 /// A free exposure name for `node.param`: the parameter's key, else `<op>_<param>`, else that
@@ -1285,36 +1310,41 @@ impl App {
                 }
             }
             MaterialSpec::Cards(name) => {
-                // `_blade` files reflect what a real leaf does; the brighter `_leaf` files of older builds are rebuilt.
-                write =
-                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_blade.png")));
+                // The `_foliage` files carry the veins, roughness and thickness of the leaf; the `_leaf` and `_blade` files
+                // of older builds are rebuilt.
+                write = !mat_file.exists()
+                    || is_low_res(&tex_folder.join(format!("{slug}_foliage.png")));
                 if write {
-                    let (mut pixels, width, height) = texture_cards_png(name, 1024)?;
+                    let (mut pixels, width, height) =
+                        texture_cards_png(name, 1024, Ink::Colour)?
+                            .ok_or_else(|| format!("{name} has no picture"))?;
                     let (light, saturation) = leaf_reflectance(name);
                     nature::surface::set_luminance(&mut pixels, light, saturation);
-                    let file = format!("{slug}_blade.png");
-                    image::save_buffer(
-                        tex_folder.join(&file),
-                        &pixels,
-                        width,
-                        height,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.albedo_map = map_ref(&file);
-                    // Veins and a rounded blade profile from the card itself.
-                    let normal =
-                        nature::surface::card_normal(&pixels, width as usize, height as usize);
-                    let normal_file = format!("{slug}_blade_n.png");
-                    image::save_buffer(
-                        tex_folder.join(&normal_file),
-                        &normal,
-                        width,
-                        height,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.normal_map = map_ref(&normal_file);
+                    let save = |suffix: &str, pixels: &[u8]| {
+                        let file = format!("{slug}_foliage{suffix}.png");
+                        image::save_buffer(
+                            tex_folder.join(&file),
+                            pixels,
+                            width,
+                            height,
+                            image::ColorType::Rgba8,
+                        )
+                        .map_err(|e| e.to_string())
+                        .map(|()| map_ref(&file))
+                    };
+                    material.albedo_map = save("", &pixels)?;
+                    let (w, h) = (width as usize, height as usize);
+                    let normal = match texture_cards_png(name, 1024, Ink::Surface)? {
+                        Some((data, ..)) => {
+                            let (normal, orm) =
+                                nature::surface::blade_maps(&data, w, h, leaf_pixels(name, height));
+                            material.orm_map = save("_orm", &orm)?;
+                            normal
+                        }
+                        // Needles: the relief is read off the picture.
+                        None => nature::surface::card_normal(&pixels, w, h),
+                    };
+                    material.normal_map = save("_n", &normal)?;
                     material.normal_strength = 0.9;
                     // The normal map's alpha is the leaf's height: a little parallax gives the blade depth.
                     material.height_scale = 0.02;

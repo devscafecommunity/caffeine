@@ -1296,11 +1296,11 @@ static PRESETS: &[Preset] = &[
             "Fallen leaves over damp earth, moss in the cracks.",
             layer(
                 "leaf_litter",
-                &[("cells", 8.0), ("layers", 3.0)],
+                &[("cells", 14.0), ("layers", 4.0)],
                 &[
-                    c(0.22, 0.11, 0.04),
-                    c(0.62, 0.38, 0.10),
-                    c(0.05, 0.035, 0.02),
+                    c(0.27, 0.19, 0.13),
+                    c(0.55, 0.41, 0.25),
+                    c(0.09, 0.07, 0.05),
                 ],
             ),
             DIRT,
@@ -1727,7 +1727,7 @@ pub fn categories() -> Vec<&'static str> {
 /// kept. The ramps were picked by eye and came out several times darker than the real thing, so ground went black in the
 /// shade next to leaves. The resulting mean luminance is held by `natural_materials_reflect_like_the_real_thing`.
 const ALBEDO: &[(&str, f32, f32)] = &[
-    ("Dirt", 5.2, 0.8),
+    ("Dirt", 4.4, 0.6),
     ("Mud", 4.0, 0.85),
     ("Moss", 1.6, 0.85),
     ("Bark", 4.5, 0.8),

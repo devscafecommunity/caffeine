@@ -31,6 +31,7 @@ macro_rules! op {
     };
 }
 
+mod blade;
 pub mod geometry;
 pub mod height;
 pub mod math;

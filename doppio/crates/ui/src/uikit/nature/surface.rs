@@ -492,6 +492,45 @@ pub fn card_normal(albedo: &[u8], width: usize, height: usize) -> Vec<u8> {
     out
 }
 
+/// The normal map (relief in its alpha) and the occlusion / roughness / metallic map of a leaf picture, from the surface
+/// data baked over it: red relief, green roughness, blue light let through, alpha the mask. The second map's alpha holds
+/// the light let through, which the engine multiplies a translucent material's glow by. `leaf` is the length of a leaf in
+/// the picture, in pixels: relief is a share of the leaf, not of the picture.
+pub fn blade_maps(data: &[u8], width: usize, height: usize, leaf: f32) -> (Vec<u8>, Vec<u8>) {
+    const RELIEF: f32 = 0.045;
+    let at = |x: i32, y: i32, channel: usize| {
+        let x = x.clamp(0, width as i32 - 1) as usize;
+        let y = y.clamp(0, height as i32 - 1) as usize;
+        data[(y * width + x) * 4 + channel] as f32 / 255.0
+    };
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut normal = Vec::with_capacity(data.len());
+    let mut orm = Vec::with_capacity(data.len());
+    for y in 0..height as i32 {
+        for x in 0..width as i32 {
+            let here = at(x, y, 0);
+            // Past the cut there is no surface: the relief stays level with the margin.
+            let relief = |x, y| if at(x, y, 3) > 0.5 { at(x, y, 0) } else { here };
+            let slope = |a: f32, b: f32| (a - b) * 0.5 * RELIEF * leaf;
+            let n = normalize([
+                -slope(relief(x + 1, y), relief(x - 1, y)),
+                -slope(relief(x, y + 1), relief(x, y - 1)),
+                1.0,
+            ]);
+            normal.extend([n[0], n[1], n[2]].map(|v| byte(v * 0.5 + 0.5)));
+            normal.push(byte(here));
+            let inside = at(x, y, 3) > 0.0;
+            let (roughness, through) = if inside {
+                (at(x, y, 1), at(x, y, 2))
+            } else {
+                (0.55, 1.0)
+            };
+            orm.extend([byte(0.75 + 0.35 * here), byte(roughness), 0, byte(through)]);
+        }
+    }
+    (normal, orm)
+}
+
 fn to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92

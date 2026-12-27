@@ -407,7 +407,8 @@ fn nature_presets_dump_for_review() {
                     .rgba8
             })
             .collect();
-        let (pixels, w, h) = super::sprigs::sprig_atlas(name, &pictures, 128, 256);
+        let (pixels, w, h) =
+            super::sprigs::sprig_atlas(name, &pictures, 128, 256, super::sprigs::Ink::Colour);
         image::RgbaImage::from_raw(w, h, pixels)
             .unwrap()
             .save(format!("{dir}/{}.png", slug(name)))
@@ -2101,4 +2102,44 @@ fn leaves_hang_from_their_stalk_and_not_from_their_tip() {
             part.name
         );
     }
+}
+
+#[test]
+fn a_leaf_picture_comes_with_its_relief_roughness_and_thickness() {
+    use crate::uikit::generators::TextureMap;
+    use crate::uikit::texture_graph;
+    let preset = |name: &str| {
+        let preset = texture_graph::presets().iter().find(|p| p.name == name);
+        let mut graph = preset.unwrap().build();
+        graph.resolution = 256;
+        graph
+    };
+    let bake = |graph: &crate::uikit::generators::MaterialGraph| {
+        let baked = graph.bake_texture_with(&TextureMap::new(), None, None);
+        baked.unwrap().rgba8
+    };
+    let leaf = preset("Green Leaf");
+    let colour = bake(&leaf);
+    let data = bake(&texture_graph::surface_of(leaf).expect("a Leaf has surface data"));
+    // Cut out along the same line, or the maps would not lie over the picture.
+    let outline = |p: &[u8]| -> Vec<bool> { p.chunks_exact(4).map(|p| p[3] > 127).collect() };
+    assert_eq!(outline(&colour), outline(&data));
+
+    let (normal, orm) = super::surface::blade_maps(&data, 256, 256, 230.0);
+    // Across the leaf, half way up: the midrib lets the least light through and lies in a furrow.
+    let row: Vec<usize> = (0..256)
+        .map(|x| (128 * 256 + x) * 4)
+        .filter(|i| data[i + 3] > 250)
+        .collect();
+    let darkest = *row.iter().min_by_key(|i| orm[**i + 3]).unwrap();
+    let blade = row[row.len() / 4];
+    assert!(orm[darkest + 3] < 110, "{}", orm[darkest + 3]);
+    assert!(normal[darkest + 3] < normal[blade + 3]);
+    assert!(row.iter().all(|i| orm[i + 2] == 0), "a leaf is not a metal");
+    assert!(
+        row.iter().any(|i| normal[*i].abs_diff(128) > 12),
+        "it has relief"
+    );
+
+    assert!(texture_graph::surface_of(preset("Blue Feather")).is_none());
 }

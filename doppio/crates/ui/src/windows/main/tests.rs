@@ -9429,7 +9429,7 @@ fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
         .map(|e| e.path())
         .find(|p| {
             let name = p.to_string_lossy();
-            name.contains("spray") && name.ends_with("_blade.png")
+            name.contains("spray") && name.ends_with("_foliage.png")
         })
         .unwrap_or_else(|| panic!("no baked spray picture for {path}"));
     let image = image::open(&picture).unwrap().to_rgba8();
@@ -10236,13 +10236,13 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(oak)));
     harness.dispatch(Message::NatureGen(ng::Edit::Place));
     let textures = root.join("Textures/Nature");
-    let leaf = image::open(textures.join("atlas___broadleaf_mix_blade.png"))
+    let leaf = image::open(textures.join("atlas___broadleaf_mix_foliage.png"))
         .or_else(|_| {
-            // Whatever the atlas is called, the first `_blade.png` is the leaf picture.
+            // Whatever the atlas is called, the first `_foliage.png` is the leaf picture.
             let first = std::fs::read_dir(&textures)
                 .unwrap()
                 .flatten()
-                .find(|e| e.file_name().to_string_lossy().ends_with("_blade.png"))
+                .find(|e| e.file_name().to_string_lossy().ends_with("_foliage.png"))
                 .expect("a leaf picture");
             image::open(first.path())
         })
@@ -10267,7 +10267,7 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     let normal = std::fs::read_dir(&textures)
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().ends_with("_blade_n.png"))
+        .find(|e| e.file_name().to_string_lossy().ends_with("_foliage_n.png"))
         .map(|e| image::open(e.path()).unwrap().to_rgba8())
         .expect("a leaf normal map");
     let (low, high) = normal

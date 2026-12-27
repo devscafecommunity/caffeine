@@ -242,9 +242,22 @@ fn sprig_recipe(name: &str, cell: usize) -> (usize, [f32; 3]) {
     }
 }
 
+/// What a sprig is drawn with: its colours, or the surface data that goes over them (see `texture_graph::surface_of`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    Colour,
+    Surface,
+}
+
 /// Composes a 4 x 2 sprig atlas from the eight leaf pictures (`res` x `res` RGBA8 each) of a library
 /// leaf atlas. Each cell is `cell` pixels square; the atlas is `4 * cell` x `2 * cell`.
-pub fn sprig_atlas(name: &str, leaves: &[Vec<u8>], res: usize, cell: usize) -> (Vec<u8>, u32, u32) {
+pub fn sprig_atlas(
+    name: &str,
+    leaves: &[Vec<u8>],
+    res: usize,
+    cell: usize,
+    ink: Ink,
+) -> (Vec<u8>, u32, u32) {
     let pictures: Vec<Vec<u8>> = (0..8)
         .map(|k| {
             let (picture, tint) = sprig_recipe(name, k);
@@ -253,7 +266,7 @@ pub fn sprig_atlas(name: &str, leaves: &[Vec<u8>], res: usize, cell: usize) -> (
                 .or(leaves.first())
                 .cloned()
                 .unwrap_or_default();
-            sprig(&leaf, res, cell, k as u32, tint)
+            sprig((&leaf, res), cell, k as u32, tint, ink)
         })
         .collect();
     tile(&pictures, cell)
@@ -261,7 +274,7 @@ pub fn sprig_atlas(name: &str, leaves: &[Vec<u8>], res: usize, cell: usize) -> (
 
 /// One sprig: a curved brown stalk with leaves alternately left and right, angled towards the tip,
 /// smaller towards the tip, and one leaf at the end.
-fn sprig(leaf: &[u8], res: usize, size: usize, seed: u32, tint: [f32; 3]) -> Vec<u8> {
+fn sprig((leaf, res): (&[u8], usize), size: usize, seed: u32, tint: [f32; 3], ink: Ink) -> Vec<u8> {
     let mut canvas = Canvas::new(size);
     if leaf.len() < res * res * 4 {
         return canvas.into_rgba8();
@@ -270,8 +283,11 @@ fn sprig(leaf: &[u8], res: usize, size: usize, seed: u32, tint: [f32; 3]) -> Vec
     let leaves = [7usize, 9, 8, 10, 8, 7, 8, 10][seed as usize % 8];
     let bend = rng.range(-0.14, 0.14);
     let stalk = |t: f32| -> [f32; 2] { [0.5 + bend * t * t, 0.97 - 0.7 * t] };
-    let wood = [0.24, 0.17, 0.1];
-    let bark_tip = [0.3, 0.32, 0.12];
+    // The stalk as data: raised, dull and opaque.
+    let (wood, bark_tip) = match ink {
+        Ink::Colour => ([0.24, 0.17, 0.1], [0.3, 0.32, 0.12]),
+        Ink::Surface => ([0.8, 0.8, 0.0], [0.8, 0.7, 0.2]),
+    };
     let steps = 12;
     for i in 0..steps {
         let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
@@ -307,7 +323,10 @@ fn sprig(leaf: &[u8], res: usize, size: usize, seed: u32, tint: [f32; 3]) -> Vec
             dir,
             length,
             squash,
-            [tint[0] * shade, tint[1] * shade, tint[2] * shade],
+            match ink {
+                Ink::Colour => tint.map(|c| c * shade),
+                Ink::Surface => [1.0; 3],
+            },
         ));
     }
     for (base, dir, length, squash, tint) in placed {
@@ -467,7 +486,7 @@ mod tests {
     #[test]
     fn sprig_cells_hold_several_leaves_and_a_stalk_at_the_base() {
         let leaves: Vec<Vec<u8>> = (0..8).map(|_| ellipse(64)).collect();
-        let (pixels, w, h) = sprig_atlas(BROADLEAF_SPRIGS, &leaves, 64, 128);
+        let (pixels, w, h) = sprig_atlas(BROADLEAF_SPRIGS, &leaves, 64, 128, Ink::Colour);
         assert_eq!((w, h), (512, 256));
         for k in 0..8 {
             let share = coverage(&pixels, w as usize, (k % 4, k / 4), 128);
@@ -485,7 +504,10 @@ mod tests {
         assert!(is_twig_atlas(PINE_NEEDLES) && needle_kind(PINE_NEEDLES) == Some(true));
         assert!(!is_twig_atlas("Atlas · Broadleaf"));
         // Deterministic.
-        assert_eq!(sprig_atlas(BROADLEAF_SPRIGS, &leaves, 64, 128).0, pixels);
+        assert_eq!(
+            sprig_atlas(BROADLEAF_SPRIGS, &leaves, 64, 128, Ink::Colour).0,
+            pixels
+        );
     }
 
     #[test]

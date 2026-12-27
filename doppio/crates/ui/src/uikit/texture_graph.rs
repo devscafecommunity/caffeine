@@ -387,6 +387,22 @@ pub fn atlas(name: &str) -> Option<(u32, u32, Vec<MaterialGraph>)> {
     Some((4, 2, cells))
 }
 
+/// The graph that bakes the surface of a leaf (red relief, green roughness, blue light let through, alpha the mask)
+/// pixel for pixel over its colour picture. `None` when the picture is not a Leaf's.
+pub fn surface_of(mut graph: MaterialGraph) -> Option<MaterialGraph> {
+    let output = graph.texture_output_node()?;
+    let link = graph
+        .links
+        .iter()
+        .position(|l| l.to == output && l.input == 0)?;
+    let from = graph.links[link].from;
+    let is_leaf =
+        |node: &GeneratorNode| matches!(&node.kind, NodeKind::Proc { op, .. } if op.0.id == "leaf");
+    graph.nodes.iter().find(|n| n.id == from && is_leaf(n))?;
+    graph.links[link].output = 4;
+    Some(graph)
+}
+
 fn green_leaf() -> MaterialGraph {
     single("leaf", &[], &[])
 }
@@ -400,6 +416,7 @@ fn autumn_leaf() -> MaterialGraph {
             ("bend", -0.35),
             ("veins", 11.0),
             ("seed", 7.0),
+            ("blemish", 0.7),
         ],
         &[
             (0, [0.62, 0.18, 0.04, 1.0]),
@@ -441,6 +458,7 @@ fn petal(edge: [f32; 4], body: [f32; 4], vein: [f32; 4]) -> MaterialGraph {
             ("bend", 0.0),
             ("texture", 0.25),
             ("seed", 2.0),
+            ("blemish", 0.0),
         ],
         &[(0, edge), (1, body), (2, vein)],
     )

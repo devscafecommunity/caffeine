@@ -4,6 +4,7 @@
 //! seamlessly (integer periods only), is deterministic for a seed, and exposes the same
 //! `[Color, Value, ...]` ports as the other pattern ops so it can be mixed freely.
 
+use super::blade::Blade;
 use super::*;
 
 const TAU: f32 = std::f32::consts::TAU;
@@ -492,6 +493,7 @@ fn eval_soil(a: &Args) -> Vec<Pixels> {
     triple(color, &height, &height)
 }
 
+/// Fallen leaves, layer over layer: each has its own shape, veins, colour and curl, and shades the ones under it.
 fn eval_leaves(a: &Args) -> Vec<Pixels> {
     let (cells, layers, size, aspect, seed) = (a.i(0), a.i(1), a.f(2), a.f(3), a.i(4));
     let (brown, gold, ground) = (a.color(0), a.color(1), a.color(2));
@@ -500,42 +502,83 @@ fn eval_leaves(a: &Args) -> Vec<Pixels> {
     let planes = par_fill(a.res, |_, _, u, v| {
         let (x, y) = (u * n, v * n);
         let (ix, iy) = (x.floor() as i32, y.floor() as i32);
-        let mut best = -1.0f32;
+        let mut best = 0.0f32;
         let mut out = [ground[0] * 0.5, ground[1] * 0.5, ground[2] * 0.5, 0.0];
-        for layer in 0..layers {
+        // How dark the margin of a leaf above makes this point, and how high that leaf lies.
+        let (mut shadow, mut shadow_from) = (0.0f32, 0.0f32);
+        for (layer, oy, ox) in (0..layers)
+            .flat_map(|l| (-1..=1).flat_map(move |oy| (-1..=1).map(move |ox| (l, oy, ox))))
+        {
             let lseed = seed.wrapping_add(layer * 131);
-            for oy in -1..=1 {
-                for ox in -1..=1 {
-                    let (cx, cy) = (ix + ox, iy + oy);
-                    let (wx, wy) = (wrap_i(cx, cells), wrap_i(cy, cells));
-                    let (rx, ry) = rand2(wx, wy, lseed);
-                    let id = rand01(wx, wy, lseed + 3);
-                    let ang = rand01(wx, wy, lseed + 6) * TAU;
-                    let (lx, ly) = (x - (cx as f32 + rx), y - (cy as f32 + ry));
-                    let (c, s) = (ang.cos(), ang.sin());
-                    let (ex, ey) = (lx * c + ly * s, -lx * s + ly * c);
-                    let len = size * (0.7 + 0.5 * id);
-                    let t = ex / len;
-                    if !(-1.0..=1.0).contains(&t) {
-                        continue;
-                    }
-                    let half = aspect * len * (1.0 - t * t).sqrt().powf(0.8);
-                    if ey.abs() > half {
-                        continue;
-                    }
-                    let vein = 1.0 - smoothstep(0.0, 0.05 * len, ey.abs());
-                    let body = 1.0 - ey.abs() / half.max(1e-4);
-                    let h = (layer as f32 + 0.6 + 0.3 * body + 0.1 * vein) / layers as f32;
-                    if h > best {
-                        best = h;
-                        let base = mix4(brown, gold, id);
-                        let col = tint(base, 0.7 + 0.3 * body - 0.2 * vein);
-                        out = [col[0], col[1], col[2], clamp01(best)];
-                    }
-                }
+            let (cx, cy) = (ix + ox, iy + oy);
+            let (wx, wy) = (wrap_i(cx, cells), wrap_i(cy, cells));
+            let random = |k: i32| rand01(wx, wy, lseed + k);
+            let (rx, ry) = rand2(wx, wy, lseed);
+            let (s, c) = (random(6) * TAU).sin_cos();
+            let (lx, ly) = (x - (cx as f32 + rx), y - (cy as f32 + ry));
+            let len = size * (0.7 + 0.5 * random(3));
+            // Along the leaf (0 at the stalk, 1 at the tip) and across it, bent a little to one side.
+            let t = (lx * c + ly * s) / (2.0 * len) + 0.5;
+            if !(0.0..=1.0).contains(&t) {
+                continue;
             }
+            let bend = (random(9) - 0.5) * 0.5;
+            let across = (-lx * s + ly * c) / (2.0 * len) - bend * (t - 0.5) * (t - 0.5);
+            // Broadest nearer the stalk or the middle, by leaf.
+            let lean = 0.75 + 0.5 * random(12);
+            let outline = (t.powf(lean) * std::f32::consts::PI)
+                .sin()
+                .max(0.0)
+                .powf(0.8);
+            let half = 0.5 * aspect * (0.75 + 0.5 * random(15)) * outline;
+            let ratio = across / half.max(1e-4);
+            let level = (layer as f32 + 0.45 + 0.35 * random(18)) / layers as f32;
+            if ratio.abs() > 1.0 {
+                let near = 1.0 - smoothstep(0.0, 0.05, across.abs() - half);
+                if level > shadow_from && near > 0.0 {
+                    (shadow, shadow_from) = (near, level);
+                }
+                continue;
+            }
+            let blade = Blade {
+                veins: 7.0 + (random(21) * 5.0).floor(),
+                sweep: 0.9,
+                lateral: 0.0045,
+                midrib: 0.009,
+                px: n / (a.res as f32 * 2.0 * len),
+                seed: lseed + wx * 7 + wy * 57,
+            };
+            let tissue = blade.tissue(t, ratio, half);
+            // Dry leaves cup: the margins stand up, some the other way round.
+            let cup = (random(24) - 0.35) * ratio * ratio;
+            let h = level + (0.12 * cup + 0.1 * (tissue.height - 0.6)) / layers as f32;
+            if h <= best {
+                continue;
+            }
+            best = h;
+            let blotch = fbm(Basis::Perlin, u, v, cells * 3, lseed + 40, 3, 0.55, 2.0) - 0.5;
+            let age = clamp01(random(27).powf(1.6) + blotch * 0.5);
+            let base = mix4(brown, gold, age);
+            // Old leaves lose their colour before they lose their shape.
+            let grey = (base[0] + base[1] + base[2]) / 3.0;
+            let fade = 0.55 * random(30);
+            let light = (0.72 + 0.5 * random(33))
+                * (0.9 + 0.35 * (tissue.height - 0.6) + 0.18 * cup + blotch * 0.35);
+            let mut rgb = [0.0; 3];
+            for (channel, value) in rgb.iter_mut().zip(base) {
+                let tone = value + (grey - value) * fade;
+                *channel = clamp01(tone * light * (1.0 + 0.45 * tissue.vein));
+            }
+            out = [rgb[0], rgb[1], rgb[2], clamp01(h)];
         }
-        out
+        // Light hardly reaches the lower layers, and less beside the leaf that covers them.
+        let covered = if shadow_from > best {
+            shadow * 0.5
+        } else {
+            0.0
+        };
+        let open = (0.45 + 0.55 * out[3]) * (1.0 - covered);
+        [out[0] * open, out[1] * open, out[2] * open, out[3]]
     });
     let color: Pixels = planes.iter().map(|p| [p[0], p[1], p[2], 1.0]).collect();
     let height: Vec<f32> = planes.iter().map(|p| p[3]).collect();

@@ -439,7 +439,7 @@ void shadeLight(Surface s, vec3 l, vec3 radiance, float occlusion, inout vec3 di
         // through it) instead of going black.
         float through = max(-NoLRaw, 0.0);
         float glow = pow(max(dot(s.v, -l), 0.0), 4.0);
-        diffuseOut += transmittedColour(s) * s.translucency * through * (0.8 + 0.8 * glow) * radiance * occlusion;
+        diffuseOut += transmittedColour(s) * s.translucency * through * (1.2 + 1.2 * glow) * radiance * occlusion;
     }
     float NoL = max(NoLRaw, 0.0);
     if (NoL <= 0.0) return;
@@ -916,8 +916,11 @@ void main() {
     s.metallic = clamp(lights.uMetallic, 0.0, 1.0);
     s.roughness = clamp(lights.uRoughness, 0.0, 1.0);
     s.ao = 1.0;
+    // Where a translucent sheet lets light through: a leaf's veins are thicker than its blade.
+    float thinness = 1.0;
     if (lights.uFlags.w > 0.5) {
-        vec3 orm = texture(uOrm, uv).rgb;
+        vec4 orm = texture(uOrm, uv);
+        thinness = orm.a;
         s.ao = mix(1.0, clamp(orm.r, 0.0, 1.0), clamp(lights.uMaterialParams.y, 0.0, 1.0));
         s.roughness = clamp(orm.g, 0.0, 1.0);
         s.metallic = clamp(orm.b, 0.0, 1.0);
@@ -965,9 +968,15 @@ void main() {
     s.clearcoat = clamp(lights.uCoat.x, 0.0, 1.0);
     s.clearcoatRoughness = clamp(lights.uCoat.y, 0.0, 1.0);
     s.transmission = clamp(lights.uCoat.w, 0.0, 1.0) * (1.0 - s.metallic);
-    s.translucency = clamp(lights.uFoliage.x, 0.0, 1.0);
+    s.translucency = clamp(lights.uFoliage.x, 0.0, 1.0) * thinness;
+    if (lights.uFoliage.x > 0.0 && !gl_FrontFacing) {
+        // The underside of a leaf has no wax and is full of air: paler, greyer and dull.
+        float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+        s.albedo = mix(vec3(luma), s.albedo, 0.72) * 1.3;
+        s.roughness = max(s.roughness, 0.78);
+    }
     // A leaf is one sheet seen from both sides: the side in view is the one to light.
-    if (s.translucency > 0.0 && dot(s.n, s.v) < 0.0) s.n = -s.n;
+    if (lights.uFoliage.x > 0.0 && dot(s.n, s.v) < 0.0) s.n = -s.n;
     s.transmission *= 1.0 - waterFoam;
     s.sheen = max(lights.uSheen.rgb, vec3(0.0));
     s.sheenRoughness = clamp(lights.uSheen.a, 0.0, 1.0);
