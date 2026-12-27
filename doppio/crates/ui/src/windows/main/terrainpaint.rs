@@ -405,7 +405,15 @@ impl App {
                 let picked = self
                     .asset_selected
                     .and_then(|index| self.assets.get(index))
-                    .map(|asset| (asset.name.clone(), asset.relative_path.clone()));
+                    .map(|asset| {
+                        // The engine looks layer pictures up from the project, not from the assets folder.
+                        let path = self
+                            .engine
+                            .as_ref()
+                            .and_then(|e| e.asset_project_path(&asset.relative_path).ok())
+                            .unwrap_or_else(|| asset.relative_path.clone());
+                        (asset.name.clone(), path)
+                    });
                 let Some((name, path)) = picked else {
                     self.terrain_paint.status =
                         Some("Select a picture in the Assets panel first".to_owned());
@@ -510,15 +518,17 @@ impl App {
             Edit::Falloff(falloff) => self.terrain_paint.falloff = falloff,
             Edit::SharedShape(on) => self.terrain_paint.shared_shape = on,
             Edit::AddRule(mask) => {
-                if !RULE_MASKS.contains(&mask.as_str())
-                    || self.terrain_paint.rules.len() >= MAX_RULES
-                {
+                let known = RULE_MASKS.contains(&mask.as_str())
+                    || self.terrain_paint.masks.iter().any(|m| m.name == mask);
+                if !known || self.terrain_paint.rules.len() >= MAX_RULES {
                     return;
                 }
                 let corners = match mask.as_str() {
                     "slope" => [0.3, 0.4, 1.0, 1.0],
                     "height" => [0.6, 0.7, 1.0, 1.0],
-                    _ => [0.55, 0.6, 1.0, 1.0],
+                    "curvature" => [0.55, 0.6, 1.0, 1.0],
+                    // On the terrain's own mask, where it is painted.
+                    _ => [0.3, 0.7, 1.0, 1.0],
                 };
                 let layer = self.terrain_paint.selected;
                 self.terrain_paint.rules.push(AutoRule {

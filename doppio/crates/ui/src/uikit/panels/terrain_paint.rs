@@ -703,6 +703,7 @@ pub fn view<'a, Message: Clone + 'a>(
             RULE_MASKS
                 .iter()
                 .map(|m| (*m).to_owned())
+                .chain(view.masks.iter().map(|m| m.name.clone()))
                 .collect::<Vec<_>>(),
             None,
             move |picked: String| rule_add_emit(Edit::AddRule(picked)),

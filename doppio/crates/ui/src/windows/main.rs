@@ -540,6 +540,17 @@ enum Message {
         parent: Option<u32>,
     },
     SaveScene,
+    /// The selected entity goes to the viewport's point of view.
+    AlignWithView,
+    /// The viewport goes to the selected entity's point of view.
+    ViewFromSelection,
+    /// A file that ships with Doppio goes into the project's assets.
+    ImportExampleFile {
+        path: String,
+        bytes: &'static [u8],
+    },
+    /// Stops building the example project.
+    StopExample,
     RenderViewport,
     ViewportTick,
     ViewportPressed(mouse::Button),
@@ -867,6 +878,7 @@ struct App {
     asset_selected: Option<usize>,
     asset_edit: Option<panels::assetmanager::FileEdit>,
     project: project_manager::State,
+    example_run: Option<examples::Run>,
     project_recent_file: std::path::PathBuf,
     script: script::State,
     dryad: dryad::State,
@@ -1290,6 +1302,7 @@ impl App {
             asset_root_override: None,
             asset_selected: None,
             asset_edit: None,
+            example_run: None,
             project: project_manager::State::new(
                 project::default_projects_directory().display().to_string(),
             ),
@@ -2680,6 +2693,8 @@ impl App {
                     && self.project.browse_results.is_empty()
                 {
                     self.scan_project_browse();
+                } else if tab == project_manager::Tab::Examples {
+                    self.refresh_examples();
                 }
             }
             Edit::Name(value) => {
@@ -2771,7 +2786,67 @@ impl App {
                     self.project.error = Some("Select a scanned project first".to_owned());
                 }
             }
+            Edit::ExampleOpen(index) => {
+                let built = self.project.examples.get(index).cloned().flatten();
+                if let Some((info, _)) = built {
+                    self.open_project_path(&info.root);
+                }
+            }
+            Edit::ExampleBuild(index) => self.build_example(index),
         }
+    }
+
+    fn align_with_view(&mut self) {
+        let Some(id) = self.entities.get(self.selected).map(|entity| entity.id) else {
+            self.log(LogLevel::Ui, "Select the entity to align first");
+            return;
+        };
+        let ahead = view_direction(self.camera.yaw, self.camera.pitch);
+        let eye = [0, 1, 2].map(|k| self.camera.focus[k] - ahead[k] * self.camera.distance);
+        // Entities look down their own -Z.
+        let rotation = [
+            -self.camera.pitch.to_degrees(),
+            (self.camera.yaw + std::f32::consts::PI).to_degrees(),
+            0.0,
+        ];
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        let moved = engine
+            .set_position(id, eye)
+            .and_then(|()| engine.set_rotation(id, rotation));
+        if let Err(error) = moved {
+            self.log(LogLevel::Error, format!("Align with view: {error:?}"));
+            return;
+        }
+        self.sync_selected_transform();
+        self.refresh_components();
+        self.commit("Align with view", None);
+    }
+
+    fn view_from_selection(&mut self) {
+        let Some(entity) = self.entities.get(self.selected) else {
+            self.log(LogLevel::Ui, "Select an entity to look from first");
+            return;
+        };
+        // The entity's own -Z. The engine may hand back any of the angle triples of one orientation, so all three count.
+        let [x, y, z] = entity.rotation.map(f32::to_radians);
+        let (side, up) = (-y.sin() * x.cos(), x.sin());
+        let ahead = [
+            side * z.cos() - up * z.sin(),
+            side * z.sin() + up * z.cos(),
+            -y.cos() * x.cos(),
+        ];
+        let yaw = ahead[0].atan2(ahead[2]);
+        let pitch = -ahead[1].clamp(-1.0, 1.0).asin();
+        let distance = 2.0;
+        self.camera = doppio_engine::Camera {
+            yaw,
+            pitch,
+            distance,
+            focus: [0, 1, 2].map(|k| entity.position[k] + ahead[k] * distance),
+        };
+        self.apply_camera();
     }
 
     fn scan_project_browse(&mut self) {
@@ -8118,6 +8193,10 @@ impl App {
             Message::SetParent { entity, parent } => {
                 self.set_entity_parent(entity, parent);
             }
+            Message::AlignWithView => self.align_with_view(),
+            Message::ViewFromSelection => self.view_from_selection(),
+            Message::ImportExampleFile { path, bytes } => self.import_example_file(&path, bytes),
+            Message::StopExample => self.example_run = None,
             Message::SaveScene => {
                 if let Some(engine) = self.engine.as_mut() {
                     match engine.scene_path() {
@@ -8167,6 +8246,7 @@ impl App {
                 self.pump_generator_preview();
                 self.pump_texgen_export(false);
                 self.update_material_preview();
+                self.pump_example();
             }
             Message::ViewportHover(hovered) => {
                 self.viewport_hovered = hovered;
@@ -8515,6 +8595,18 @@ impl App {
                         label: "Dryad Nodes…",
                         shortcut: Some("Ctrl+Shift+D"),
                         message: Message::OpenDryadNodes,
+                    },
+                    menu::Item {
+                        id: id::ALIGN_WITH_VIEW,
+                        label: "Align Selection with View",
+                        shortcut: None,
+                        message: Message::AlignWithView,
+                    },
+                    menu::Item {
+                        id: id::VIEW_FROM_SELECTION,
+                        label: "View from Selection",
+                        shortcut: None,
+                        message: Message::ViewFromSelection,
                     },
                     menu::Item {
                         id: id::SAVE_SCENE,
@@ -8900,6 +8992,12 @@ impl App {
                     on_browse_open: Box::new(|index| {
                         Message::Project(project_manager::Edit::BrowseOpen(index))
                     }),
+                    on_example_open: Box::new(|index| {
+                        Message::Project(project_manager::Edit::ExampleOpen(index))
+                    }),
+                    on_example_build: Box::new(|index| {
+                        Message::Project(project_manager::Edit::ExampleBuild(index))
+                    }),
                     on_close: Message::Project(project_manager::Edit::Close),
                     on_dismiss_error: Message::Project(project_manager::Edit::DismissError),
                 },
@@ -8916,6 +9014,25 @@ impl App {
             )
             .on_press(Message::Project(project_manager::Edit::Close));
             iced::widget::stack([base, scrim.into(), overlay.into()]).into()
+        } else if let Some(run) = self.example_run.as_ref() {
+            // Nothing else may be clicked meanwhile, but the scene stays in sight.
+            let card = panels::example_build::view(
+                run.title(),
+                run.error.clone().unwrap_or_else(|| run.label()),
+                run.fraction(),
+                run.error.is_some(),
+                Message::StopExample,
+            );
+            let shield = iced::widget::mouse_area(
+                container(card)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(40)
+                    .align_x(iced::Alignment::Center)
+                    .align_y(iced::Alignment::End),
+            )
+            .on_press(Message::Noop);
+            iced::widget::stack([base, shield.into()]).into()
         } else if self.wizard.open {
             let root = self.asset_root_dir();
             let destination = if self.asset_directory.is_empty() {
@@ -10691,6 +10808,15 @@ fn unique_name_among(taken: &HashSet<String>, base: &str) -> String {
     name
 }
 
+/// Where the viewport camera looks: yaw 0 is +Z, a positive pitch looks down.
+fn view_direction(yaw: f32, pitch: f32) -> [f32; 3] {
+    [
+        yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ]
+}
+
 fn component_type_id(engine: &doppio_engine::Engine, name: &str) -> Option<u32> {
     engine
         .component_types()
@@ -10905,6 +11031,15 @@ fn create_prefab_entity(
         prefabs::Kind::Environment => {
             return Err("the environment is handled by its own tab".to_owned());
         }
+        prefabs::Kind::Sky => {
+            add_component(engine, id, "Skybox")?;
+            // Without diffuse sky light every shadow is black.
+            let features = add_component(engine, id, "Forward Render Features")?;
+            let on = doppio_engine::FieldValue::Bool(true);
+            set_component_field(engine, id, features, "Ibl: Enabled", on)?;
+            let full = doppio_engine::FieldValue::F32(1.0);
+            set_component_field(engine, id, features, "Ibl: Diffuse", full)?;
+        }
     }
     Ok(id)
 }
@@ -10975,6 +11110,7 @@ mod assetref;
 mod audio;
 mod detach;
 mod environment;
+mod examples;
 mod filebrowser;
 mod naturegen;
 mod panelpalette;

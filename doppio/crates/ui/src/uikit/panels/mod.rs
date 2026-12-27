@@ -4,6 +4,7 @@ pub mod audio;
 pub mod console;
 pub mod dryad_nodes;
 pub mod environment;
+pub mod example_build;
 pub mod file_browser;
 pub mod hierarchy;
 pub mod inspector;

@@ -93,9 +93,9 @@ impl SpeciesNumber {
 
     pub fn range(self) -> std::ops::RangeInclusive<f32> {
         match self {
-            SpeciesNumber::Density => 0.0..=20000.0,
+            SpeciesNumber::Density => 0.0..=50000.0,
             SpeciesNumber::Radius => 0.0..=30.0,
-            SpeciesNumber::Priority => -10.0..=10.0,
+            SpeciesNumber::Priority => -100.0..=100.0,
             SpeciesNumber::MinScale | SpeciesNumber::MaxScale => 0.05..=20.0,
             SpeciesNumber::Tilt | SpeciesNumber::Jitter => 0.0..=1.0,
             SpeciesNumber::Sink => -2.0..=5.0,
@@ -531,15 +531,19 @@ pub fn view<'a, Message: Clone + 'a>(
         ));
         content = content.push(card("Selected species", body.into()));
 
+        // The built-in masks and the terrain's own (painted, or written by Terrain Path).
+        let mask_options: Vec<String> = if view.masks.is_empty() {
+            RULE_MASKS.iter().map(|m| (*m).to_owned()).collect()
+        } else {
+            view.masks.to_vec()
+        };
+
         // Where it may stand.
         let rule_add_emit = emit.clone();
         let mut rules = column![dropdown::property(
             id::TV_RULE_ADD,
             "Add rule on",
-            RULE_MASKS
-                .iter()
-                .map(|m| (*m).to_owned())
-                .collect::<Vec<_>>(),
+            mask_options.clone(),
             None,
             move |picked: String| rule_add_emit(Edit::AddRule(picked)),
         )]
@@ -590,11 +594,6 @@ pub fn view<'a, Message: Clone + 'a>(
         // How the ground changes it.
         let scale_add_emit = emit.clone();
         let tint_add_emit = emit.clone();
-        let mask_options: Vec<String> = if view.masks.is_empty() {
-            RULE_MASKS.iter().map(|m| (*m).to_owned()).collect()
-        } else {
-            view.masks.to_vec()
-        };
         let mut adapt = column![
             dropdown::property(
                 id::TV_ADAPT_SCALE_ADD,

@@ -160,6 +160,11 @@ pub const PROJECT_CLOSE: UiId = UiId::fixed("project.manager.close");
 pub const PROJECT_TAB_CREATE: UiId = UiId::fixed("project.manager.tab.create");
 pub const PROJECT_TAB_RECENT: UiId = UiId::fixed("project.manager.tab.recent");
 pub const PROJECT_TAB_BROWSE: UiId = UiId::fixed("project.manager.tab.browse");
+pub const PROJECT_TAB_EXAMPLES: UiId = UiId::fixed("project.manager.tab.examples");
+pub const EXAMPLE_BUILD_PROGRESS: UiId = UiId::fixed("project.example.progress");
+pub const EXAMPLE_BUILD_STOP: UiId = UiId::fixed("project.example.stop");
+pub const ALIGN_WITH_VIEW: UiId = UiId::fixed("editor.menu.scene.align_with_view");
+pub const VIEW_FROM_SELECTION: UiId = UiId::fixed("editor.menu.scene.view_from_selection");
 pub const PROJECT_NAME: UiId = UiId::fixed("project.create.name");
 pub const PROJECT_LOCATION: UiId = UiId::fixed("project.create.location");
 pub const PROJECT_CREATE: UiId = UiId::fixed("project.create.submit");
@@ -1212,6 +1217,16 @@ pub fn asset_crumb(index: usize) -> UiId {
 
 pub fn project_template(index: usize) -> UiId {
     UiId::dynamic(format!("project.create.template.{index}"))
+}
+
+/// Opens the built copy of an example project.
+pub fn project_example_open(index: usize) -> UiId {
+    UiId::dynamic(format!("project.example.open.{index}"))
+}
+
+/// Builds an example project.
+pub fn project_example_build(index: usize) -> UiId {
+    UiId::dynamic(format!("project.example.build.{index}"))
 }
 
 pub fn project_recent_row(index: usize) -> UiId {
@@ -3715,6 +3730,41 @@ pub const CATALOG: &[UiMeta] = &[
         id: PROJECT_TAB_BROWSE,
         description: "Project manager tab for scanning a folder.",
         kind: "pane_tab",
+    },
+    UiMeta {
+        id: PROJECT_TAB_EXAMPLES,
+        description: "Project manager tab with the example projects.",
+        kind: "pane_tab",
+    },
+    UiMeta {
+        id: UiId::fixed("project.example.open"),
+        description: "Opens the copy of an example that was already built; examples use the .N suffix.",
+        kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("project.example.build"),
+        description: "Builds an example project with the editor's own tools; examples use the .N suffix.",
+        kind: "button",
+    },
+    UiMeta {
+        id: EXAMPLE_BUILD_PROGRESS,
+        description: "Progress of the example project being built.",
+        kind: "progress",
+    },
+    UiMeta {
+        id: EXAMPLE_BUILD_STOP,
+        description: "Stops building the example, or closes the message when a step failed.",
+        kind: "button",
+    },
+    UiMeta {
+        id: ALIGN_WITH_VIEW,
+        description: "Moves the selected entity to the viewport's point of view (cameras and lights).",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: VIEW_FROM_SELECTION,
+        description: "Moves the viewport to where the selected entity stands and looks.",
+        kind: "menu_item",
     },
     UiMeta {
         id: PROJECT_NAME,

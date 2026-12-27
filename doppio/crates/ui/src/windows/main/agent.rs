@@ -2819,6 +2819,7 @@ fn project_json(app: &App) -> Value {
         project_manager::Tab::Create => "create",
         project_manager::Tab::Recent => "recent",
         project_manager::Tab::Browse => "browse",
+        project_manager::Tab::Examples => "examples",
     };
     let asset_view = match app.asset_view_mode {
         crate::uikit::panels::assetmanager::ViewMode::Grid => "grid",

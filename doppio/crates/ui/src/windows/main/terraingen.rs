@@ -653,21 +653,21 @@ impl App {
                     _ => path.clone(),
                 };
                 // A slot is a material (its albedo map paints the layer) or, as before, a picture.
-                let picture = if path.ends_with(".mat") {
+                let resolved = if path.ends_with(".mat") {
                     let file = layer_root
                         .as_ref()
                         .map(|root| root.join(path))
                         .unwrap_or_else(|| std::path::PathBuf::from(path));
                     match engine.load_material(&file.to_string_lossy()) {
+                        // A material names its maps from the project already.
                         Ok(material) if !material.albedo_map.is_empty() => material.albedo_map,
                         _ => continue,
                     }
                 } else {
-                    path.clone()
+                    engine
+                        .asset_project_path(path)
+                        .unwrap_or_else(|_| path.clone())
                 };
-                let resolved = engine
-                    .asset_project_path(&picture)
-                    .unwrap_or_else(|_| picture.clone());
                 let _ = super::set_component_field(
                     engine,
                     id,

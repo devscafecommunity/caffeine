@@ -18262,6 +18262,7 @@ mod panel_palette {
     }
 }
 
+mod example_projects;
 mod forest_benchmark;
 mod leaf_grid;
 

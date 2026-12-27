@@ -1,0 +1,222 @@
+//! The example projects: built by clicking, reopened from disk, looked at through their own cameras.
+
+use super::*;
+use crate::uikit::example_projects::{self, EXAMPLES};
+
+fn open_tab(harness: &mut Harness, root: &Path) {
+    std::fs::create_dir_all(root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.app.project.location = root.display().to_string();
+    harness.dispatch(Message::Project(project_manager::Edit::Open));
+    harness.click(id::PROJECT_TAB_EXAMPLES);
+}
+
+#[test]
+fn the_examples_tab_offers_to_build_and_then_to_open() {
+    let root = test_temp_root("examples-tab");
+    let mut harness = Harness::empty();
+    open_tab(&mut harness, &root);
+    assert_eq!(harness.app.project.tab, project_manager::Tab::Examples);
+    let button = |id: id::UiId| iced::widget::Id::from(id);
+    assert!(harness.has(button(id::project_example_build(0))));
+    assert!(!harness.has(button(id::project_example_open(0))));
+    // Without the engine it says so and leaves no half-made project behind.
+    harness.click(id::project_example_build(0));
+    assert!(harness.app.project.error.is_some());
+    assert!(!root.join("Forest").exists());
+
+    let built = project::create_project(&root, "Forest", "3D").unwrap();
+    example_projects::mark_built(&built.root, &EXAMPLES[0]).unwrap();
+    harness.dispatch(Message::Project(project_manager::Edit::Tab(
+        project_manager::Tab::Examples,
+    )));
+    harness.click(id::project_example_open(0));
+    let active = harness.app.project.active.as_ref().expect("opened");
+    assert_eq!(active.name, "Forest");
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn a_camera_aligned_with_the_view_gives_the_same_view_back() {
+    // Both halves of the circle: past a quarter turn the engine reports the angles in another form.
+    for yaw in [0.7, 2.6, -2.0, 4.0] {
+        align_and_return(yaw);
+    }
+}
+
+fn align_and_return(yaw: f32) {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let view = doppio_engine::Camera {
+        yaw,
+        pitch: 0.3,
+        distance: 5.0,
+        focus: [3.0, 2.0, -4.0],
+    };
+    let camera = create_prefab_labelled(&mut harness, "Camera");
+    harness.dispatch(Message::SetCamera(view));
+    harness.dispatch(Message::AlignWithView);
+    let ahead = view_direction(view.yaw, view.pitch);
+    let eye = [0, 1, 2].map(|k| view.focus[k] - ahead[k] * view.distance);
+    let entity = harness
+        .app
+        .entities
+        .iter()
+        .find(|e| e.id == camera)
+        .unwrap();
+    for (at, wanted) in entity.position.iter().zip(eye) {
+        assert!((at - wanted).abs() < 1e-3);
+    }
+    // As a reopened scene has them.
+    harness.app.entities = projectloader::read_entities(harness.app.engine.as_ref().unwrap());
+    harness.dispatch(Message::ResetCamera);
+    harness.dispatch(Message::ViewFromSelection);
+    let back = harness.app.camera;
+    let looks = view_direction(back.yaw, back.pitch);
+    for k in 0..3 {
+        assert!((looks[k] - ahead[k]).abs() < 1e-3, "looks the same way");
+        let from = back.focus[k] - looks[k] * back.distance;
+        assert!((from - eye[k]).abs() < 1e-3, "from the same place");
+    }
+}
+
+/// Builds every example for real: `scripts/build-examples.sh`. Minutes long, so it is not part of the normal run.
+#[test]
+fn examples_build_with_the_editor_tools() {
+    let Ok(out) = std::env::var("DOPPIO_EXAMPLES_OUT") else {
+        return;
+    };
+    let out = std::path::PathBuf::from(out);
+    let mut harness = engine_harness().expect("building needs libcaffeine-capi and a GPU");
+    open_tab(&mut harness, &out);
+    for (index, example) in EXAMPLES.iter().enumerate() {
+        harness.dispatch(Message::Project(project_manager::Edit::Open));
+        harness.dispatch(Message::Project(project_manager::Edit::Tab(
+            project_manager::Tab::Examples,
+        )));
+        harness.dispatch(Message::Project(project_manager::Edit::ExampleBuild(index)));
+        assert_eq!(harness.app.project.error, None);
+        let mut last = String::new();
+        while let Some(run) = &harness.app.example_run {
+            assert_eq!(run.error, None, "{}", example.name);
+            let label = run.label();
+            if label != last {
+                println!("{label}");
+                last = label;
+            }
+            harness.app.pump_generator_bake();
+            harness.app.pump_example();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        for entry in &harness.app.log {
+            if entry.level == LogLevel::Error {
+                println!("LOGGED {}", entry.text);
+            }
+        }
+        let root = harness.app.project.active.as_ref().unwrap().root.clone();
+        let before = harness.app.entities.len();
+
+        // Reopened from disk it is the same scene, and its cameras show it.
+        harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+            root.display().to_string(),
+        )));
+        assert_eq!(harness.app.entities.len(), before);
+        harness.dispatch(Message::ShowTerrainVegetation);
+        let species = harness.app.terrain_vegetation.species.clone();
+        assert!(!species.is_empty(), "the plants came back");
+        let cameras: Vec<(usize, String)> = harness
+            .app
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.name.starts_with("Camera"))
+            .map(|(i, e)| (i, e.name.clone()))
+            .collect();
+        assert!(!cameras.is_empty());
+        for (index, name) in cameras {
+            harness.dispatch(Message::SelectEntity(index));
+            harness.dispatch(Message::ViewFromSelection);
+            let at = harness.app.entities[index].position;
+            let terrain = harness.app.terrain_vegetation.entity.unwrap();
+            let engine = harness.app.engine.as_ref().unwrap();
+            let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+            let ground = engine
+                .terrain_height(terrain, at[0] + half[0], at[2] + half[1])
+                .unwrap();
+            assert!(at[1] > ground + 0.5, "{name} is under the ground");
+            let engine = harness.app.engine.as_mut().unwrap();
+            for species in &species {
+                for path in species.meshes.iter().chain(&species.slot_materials) {
+                    let file = engine.resolve_path(path).unwrap();
+                    assert!(Path::new(&file).is_file(), "{}: {path}", species.name);
+                }
+            }
+            let mut settings = engine.viewport_settings().unwrap();
+            settings.show_grid = false;
+            settings.render_scale = 1.0;
+            engine.set_viewport_settings(settings).unwrap();
+            let mut pixels = Vec::new();
+            for _ in 0..12 {
+                pixels = render_entity_view_sized(engine, 1920, 1080);
+            }
+            let slug = crate::uikit::nature::slug(&name);
+            let file = out.join(format!("{}_{slug}.png", example.key));
+            image::save_buffer(file, &pixels, 1920, 1080, image::ColorType::Rgba8).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_placed_terrain_finds_its_layer_pictures_in_the_project() {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("terrain-layer-pictures");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Ground".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    harness.dispatch(Message::TerrainGen(
+        crate::uikit::panels::terrain_generator::Edit::Place,
+    ));
+    harness.dispatch(Message::ShowTerrainPaint);
+    harness.dispatch(Message::TerrainPaint(
+        crate::uikit::panels::terrain_paint::Edit::EnableLayers(true),
+    ));
+    let palette = &harness.app.terrain_paint.palette;
+    assert_eq!(palette.len(), 4);
+    let engine = harness.app.engine.as_ref().unwrap();
+    for layer in palette {
+        let file = engine.resolve_path(&layer.albedo).unwrap();
+        assert!(
+            Path::new(&file).is_file(),
+            "{}: {}",
+            layer.name,
+            layer.albedo
+        );
+    }
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn a_build_shows_its_progress_and_can_be_stopped() {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("example-stop");
+    open_tab(&mut harness, &root);
+    harness.click(id::project_example_build(0));
+    let progress = || iced::widget::Id::from(id::EXAMPLE_BUILD_PROGRESS);
+    assert!(harness.has(progress()));
+    harness.click(id::EXAMPLE_BUILD_STOP);
+    assert!(harness.app.example_run.is_none());
+    assert!(!harness.has(progress()));
+    // What was built so far stays open, but it is not offered as a finished example.
+    assert!(harness.app.project.active.is_some());
+    assert!(example_projects::find_built(&root, &EXAMPLES[0]).is_none());
+    std::fs::remove_dir_all(root).ok();
+}

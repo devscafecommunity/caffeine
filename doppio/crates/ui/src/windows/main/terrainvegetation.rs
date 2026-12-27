@@ -494,10 +494,11 @@ impl App {
                 );
             }
             Edit::AddRule(mask) => {
-                if !RULE_MASKS.contains(&mask.as_str()) {
-                    self.terrain_vegetation.status = Some(format!(
-                        "No mask called {mask}: use slope, height or curvature"
-                    ));
+                let known = RULE_MASKS.contains(&mask.as_str())
+                    || self.terrain_vegetation.masks.contains(&mask);
+                if !known {
+                    self.terrain_vegetation.status =
+                        Some(format!("The terrain has no mask called {mask}"));
                     return;
                 }
                 self.edit_selected_species("Add species rule", "rules", |s| {
@@ -505,7 +506,9 @@ impl App {
                         let (rise0, rise1, fall1, fall0) = match mask.as_str() {
                             "slope" => (0.0, 0.0, 0.3, 0.4),
                             "height" => (0.0, 0.0, 0.7, 0.8),
-                            _ => (0.4, 0.5, 1.0, 1.0),
+                            "curvature" => (0.4, 0.5, 1.0, 1.0),
+                            // A mask of the terrain's own marks a place (a path, a clearing) to keep off.
+                            _ => (0.0, 0.0, 0.2, 0.4),
                         };
                         s.rules.push(VegRule {
                             mask,
