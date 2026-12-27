@@ -1899,3 +1899,170 @@ fn strata_and_fracture_carve_the_rock_and_stay_deterministic() {
         );
     }
 }
+
+#[test]
+fn colonized_trees_follow_the_growth_curve_and_leonardos_rule() {
+    use super::colonize::{grow, maturity, ColonyParams};
+    assert!(maturity(10.0) < maturity(40.0) && maturity(40.0) < maturity(120.0));
+    assert!((maturity(120.0) - 1.0).abs() < 1e-4);
+    let params = |age: f32| ColonyParams {
+        age,
+        ..ColonyParams::default()
+    };
+    let young = grow(&params(15.0));
+    let old = grow(&params(120.0));
+    assert!(
+        young.height < old.height,
+        "{} < {}",
+        young.height,
+        old.height
+    );
+    assert_eq!(old.branches[0].level, 0);
+    assert!(
+        old.branches.len() > 20,
+        "the crown forks: {}",
+        old.branches.len()
+    );
+    // Deterministic for the seed.
+    let again = grow(&params(120.0));
+    assert_eq!(old.branches.len(), again.branches.len());
+    assert_eq!(old.branches[3].points, again.branches[3].points);
+    // Leonardo: the trunk is thicker than any limb, and every radius is positive and never grows along a branch tip.
+    let trunk = old.branches[0].radii[0];
+    for b in &old.branches {
+        assert!(b.points.len() == b.radii.len() && b.radii.iter().all(|r| *r > 0.0));
+        assert!(b.radii.last().unwrap() <= &(trunk + 1e-4));
+    }
+    assert!(old.branches.iter().skip(1).all(|b| b.radii[0] < trunk));
+}
+
+#[test]
+fn wood_shoots_and_leaves_are_separate_parts_with_a_material_each() {
+    let graph = preset("Natural Oak").graph();
+    let before = graph.build(Quality::Balanced).unwrap();
+    let names: Vec<&str> = before.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["trunk", "branches", "leaves"]);
+    assert_eq!(before.parts[0].material, before.parts[1].material);
+    assert_ne!(before.parts[0].material, before.parts[2].material);
+    for part in &before.parts {
+        assert!(part.triangle_count() > 500, "{} is bare", part.name);
+    }
+    // A crown is one mesh: it must not become one scene entity per leaf.
+    assert!(before.parts[2].instances.is_none());
+
+    // Each stage can be changed alone.
+    let node = |g: &NatureGraph, op: &str| g.nodes.iter().find(|n| n.op == op).unwrap().id;
+    let changed = |op: &str, param: &str, value: f32| {
+        let mut g = graph.clone();
+        g.set(node(&g, op), param, value);
+        let after = g.build(Quality::Balanced).unwrap();
+        [0, 1, 2].map(|i| before.parts[i].positions != after.parts[i].positions)
+    };
+    assert_eq!(changed("leaf", "length", 0.3), [false, false, true]);
+    assert_eq!(changed("leaf_sites", "density", 6.0), [false, false, true]);
+    assert_eq!(changed("twigs", "length", 0.9), [false, true, true]);
+}
+
+#[test]
+fn leaves_grow_from_the_shoots_and_face_the_light() {
+    use super::colonize::{grow, ColonyParams};
+    use super::foliage::*;
+    let wood = grow(&ColonyParams::default());
+    let shoots = twigs(
+        &wood,
+        &TwigParams {
+            density: 5.0,
+            length: 0.5,
+            angle: 48.0,
+            max_parent: 0.25,
+            thickness: 0.008,
+            lift: 0.25,
+            budget: 900,
+            seed: 3,
+        },
+    );
+    assert!(shoots.branches.len() > 300 && shoots.branches.len() <= 900);
+    let params = SiteParams {
+        arrangement: Phyllotaxis::Spiral,
+        density: 14.0,
+        angle: 58.0,
+        light: 1.0,
+        start: 0.15,
+        variation: 0.2,
+        budget: 4000,
+        seed: 3,
+    };
+    let sites = leaf_sites(&shoots, &params);
+    assert!(sites.len() > 1000 && sites.len() <= 4000, "{}", sites.len());
+    // Every leaf is attached: its stalk is on a shoot.
+    for site in sites.iter().step_by(37) {
+        let nearest = shoots
+            .branches
+            .iter()
+            .flat_map(|b| (0..=60).map(|k| b.at(k as f32 / 60.0).0))
+            .map(|q| length(sub(q, site.position)))
+            .fold(f32::MAX, f32::min);
+        assert!(nearest < 0.02, "a leaf floats {nearest} m off its shoot");
+    }
+    let one = leaf(&LeafParams {
+        outline: Outline::Ovate,
+        length: 0.14,
+        width: 0.6,
+        fold: 0.3,
+        droop: 0.3,
+        stalk: 0.1,
+        rows: 2,
+    });
+    assert_eq!(one.triangle_count(), 4);
+    let up = sites
+        .iter()
+        .filter(|s| {
+            let face = super::ops::rotate_y([0.0, 0.0, 1.0], s.yaw);
+            super::ops::rotate_up_to(face, s.normal)[1] > 0.0
+        })
+        .count();
+    assert!(up * 10 > sites.len() * 8, "{up} of {} face up", sites.len());
+    // A budget thins the whole crown: it still reaches as high and as wide.
+    let place_with = |budget| {
+        place(
+            &one,
+            &sites,
+            &PlaceParams {
+                variation: 0.4,
+                shade: 0.4,
+                budget,
+                atlas: (1, 1),
+                seed: 1,
+            },
+        )
+    };
+    let (full, thin) = (place_with(100_000), place_with(2_000));
+    assert_eq!(full.triangle_count(), sites.len() * 4);
+    assert!(thin.triangle_count() <= 2_000 && thin.triangle_count() > 1_800);
+    let (a, b) = (full.bounds(), thin.bounds());
+    assert!((a.1[1] - b.1[1]).abs() < 0.8 && (a.0[0] - b.0[0]).abs() < 0.8);
+}
+
+#[test]
+fn a_node_of_the_wood_never_piles_up_the_same_shoot() {
+    use super::colonize::{grow, ColonyParams};
+    for seed in 0..12 {
+        for age in [15.0, 80.0] {
+            let wood = grow(&ColonyParams {
+                seed,
+                age,
+                ..ColonyParams::default()
+            });
+            let mut forks = std::collections::HashMap::new();
+            for b in wood.branches.iter().filter(|b| b.level > 0) {
+                *forks.entry(b.points[0].map(f32::to_bits)).or_insert(0) += 1;
+            }
+            // The trunk or limb goes on with one child, so at most two others start at a node.
+            let most = forks.values().copied().max().unwrap_or(0);
+            assert!(
+                most <= 2,
+                "seed {seed} age {age}: {most} branches start at one node"
+            );
+        }
+    }
+}

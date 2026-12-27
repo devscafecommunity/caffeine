@@ -5,6 +5,7 @@
 //! (blades, fronds, bushes, stems, petals), **Scatter** (points on a surface, instances) and
 //! **Output** (Part, Output).
 
+use super::foliage::{self, Outline, Phyllotaxis};
 use super::graph::*;
 use super::mesh::*;
 use super::plant;
@@ -698,7 +699,7 @@ const TRANSFORM_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("z", "Move Z", -30.0, 30.0, 0.0, 0.01),
 ];
 
-fn rotate_y(v: V3, radians: f32) -> V3 {
+pub(super) fn rotate_y(v: V3, radians: f32) -> V3 {
     let (s, c) = radians.sin_cos();
     [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]
 }
@@ -883,6 +884,74 @@ fn eval_grow(a: &Args) -> Vec<Value> {
     vec![Value::Skeleton(tree::grow(&params))]
 }
 
+const COLONY_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("height", "Mature height (m)", 0.8, 40.0, 9.0, 0.1),
+    float(
+        "trunk_radius",
+        "Mature trunk radius (m)",
+        0.02,
+        2.0,
+        0.3,
+        0.01,
+    ),
+    float("age", "Age (years)", 1.0, 300.0, 80.0, 1.0),
+    float("crown_base", "Crown starts at", 0.05, 0.9, 0.3, 0.01),
+    float(
+        "crown_width",
+        "Crown width (of height)",
+        0.2,
+        1.8,
+        0.9,
+        0.01,
+    ),
+    choice("shape", "Crown shape", &CrownShape::LABELS, 1),
+    int("points", "Attraction points", 100, 4000, 900),
+    float("reach", "Sensing reach", 0.15, 1.2, 0.55, 0.01),
+    float("gaps", "Gaps in the crown", 0.0, 0.9, 0.3, 0.01),
+    float("gnarl", "Gnarl", 0.0, 1.0, 0.35, 0.01),
+    float("tropism", "Pull to the light", -0.3, 0.8, 0.18, 0.01),
+    float("droop", "Droop", -0.3, 0.8, 0.12, 0.01),
+    float("exponent", "Leonardo exponent", 1.6, 3.0, 2.0, 0.01),
+    float("flare", "Trunk flare", 0.0, 2.0, 0.8, 0.01),
+    int("max_nodes", "Node budget", 300, 8000, 3500),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+/// A tree grown by space colonization: attraction points fill the crown, branches compete for them, the pipe model
+/// sets the thickness and a growth curve of the age sets the size.
+fn eval_colony(a: &Args) -> Vec<Value> {
+    let budget = match a.quality {
+        super::Quality::Stylized => a.u(14).min(600),
+        super::Quality::Balanced => a.u(14),
+        super::Quality::Detailed => a.u(14) * 3 / 2,
+    };
+    let share = match a.quality {
+        super::Quality::Stylized => 0.4,
+        super::Quality::Balanced => 1.0,
+        super::Quality::Detailed => 1.4,
+    };
+    let params = super::colonize::ColonyParams {
+        height: a.f(0),
+        trunk_radius: a.f(1),
+        age: a.f(2),
+        crown_base: a.f(3),
+        crown_width: a.f(4),
+        shape: CrownShape::from_index(a.u(5) as usize),
+        points: (a.u(6) as f32 * share) as u32,
+        reach: a.f(7),
+        gaps: a.f(8),
+        gnarl: a.f(9),
+        tropism: a.f(10),
+        droop: a.f(11),
+        exponent: a.f(12),
+        flare: a.f(13),
+        step: 0.0,
+        max_nodes: budget,
+        seed: a.u(15).wrapping_add(a.salt),
+    };
+    vec![Value::Skeleton(super::colonize::grow(&params))]
+}
+
 const ROOTS_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("count", "Roots", 0, 14, 6),
     float("length", "Length (m)", 0.1, 5.0, 0.9, 0.05),
@@ -954,7 +1023,9 @@ fn eval_tubes(a: &Args) -> Vec<Value> {
     let sides = match a.quality {
         super::Quality::Stylized => a.u(0).min(5),
         super::Quality::Balanced => a.u(0),
-        super::Quality::Detailed => a.u(0) + 4,
+        // Twigs of three or four sides stay so: there are thousands of them.
+        super::Quality::Detailed if a.u(0) > 4 => a.u(0) + 4,
+        super::Quality::Detailed => a.u(0),
     };
     // A low-poly conifer is a trunk inside tiered cones: its branches would only poke through them.
     let max_level = if a.stylized() && skeleton.conifer {
@@ -1030,6 +1101,137 @@ fn eval_leaves(a: &Args) -> Vec<Value> {
             twigs,
         },
         seed,
+    ))
+}
+
+// ------------------------------------------------------------------ foliage, stage by stage
+
+/// How much of a foliage budget a quality spends: a low-poly crown is a few hundred large leaves.
+fn foliage_share(a: &Args) -> f32 {
+    match a.quality {
+        super::Quality::Stylized => 0.12,
+        super::Quality::Balanced => 1.0,
+        super::Quality::Detailed => 1.6,
+    }
+}
+
+const TWIGS_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("density", "Shoots per metre", 0.5, 20.0, 5.0, 0.1),
+    float("length", "Length (m)", 0.05, 2.0, 0.5, 0.01),
+    float("angle", "Angle", 5.0, 90.0, 48.0, 1.0),
+    float(
+        "max_parent",
+        "Grow on wood up to (of trunk)",
+        0.02,
+        1.0,
+        0.25,
+        0.01,
+    ),
+    float("thickness", "Thickness (m)", 0.001, 0.05, 0.008, 0.001),
+    float("lift", "Turn to the light", -1.0, 1.0, 0.25, 0.01),
+    int("budget", "Shoots at most", 10, 6000, 1600),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_twigs(a: &Args) -> Vec<Value> {
+    let Some(wood) = a.skeleton(0) else {
+        return vec![Value::Skeleton(Default::default())];
+    };
+    vec![Value::Skeleton(foliage::twigs(
+        wood,
+        &foliage::TwigParams {
+            density: a.f(0),
+            length: a.f(1),
+            angle: a.f(2),
+            max_parent: a.f(3),
+            thickness: a.f(4),
+            lift: a.f(5),
+            budget: (a.f(6) * foliage_share(a)) as u32,
+            seed: a.u(7).wrapping_add(a.salt),
+        },
+    ))]
+}
+
+const SITES_P: &[crate::uikit::procedural::ParamSpec] = &[
+    choice("arrangement", "Arrangement", &Phyllotaxis::LABELS, 1),
+    float("density", "Nodes per metre", 1.0, 80.0, 16.0, 0.5),
+    float("angle", "Angle from the shoot", 5.0, 120.0, 58.0, 1.0),
+    float("light", "Face the light", 0.0, 1.0, 0.7, 0.01),
+    float("start", "Bare base", 0.0, 0.9, 0.15, 0.01),
+    float("variation", "Size variation", 0.0, 0.8, 0.25, 0.01),
+    int("budget", "Leaves at most", 10, 40000, 9000),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_leaf_sites(a: &Args) -> Vec<Value> {
+    let Some(shoots) = a.skeleton(0) else {
+        return vec![Value::Points(Vec::new())];
+    };
+    vec![Value::Points(foliage::leaf_sites(
+        shoots,
+        &foliage::SiteParams {
+            arrangement: Phyllotaxis::from_index(a.u(0) as usize),
+            density: a.f(1),
+            angle: a.f(2),
+            light: a.f(3),
+            start: a.f(4),
+            variation: a.f(5),
+            budget: (a.f(6) * foliage_share(a)) as u32,
+            seed: a.u(7).wrapping_add(a.salt),
+        },
+    ))]
+}
+
+const LEAF_P: &[crate::uikit::procedural::ParamSpec] = &[
+    choice("outline", "Outline", &Outline::LABELS, 1),
+    float("length", "Length (m)", 0.01, 2.0, 0.14, 0.005),
+    float("width", "Width (of length)", 0.05, 1.5, 0.62, 0.01),
+    float("fold", "Fold along the midrib", 0.0, 1.0, 0.3, 0.01),
+    float("droop", "Droop", 0.0, 1.0, 0.35, 0.01),
+    float("stalk", "Stalk (of length)", 0.0, 1.0, 0.12, 0.01),
+    int("rows", "Segments", 2, 8, 2),
+];
+
+fn eval_leaf(a: &Args) -> Vec<Value> {
+    let extra = u32::from(a.quality == super::Quality::Detailed);
+    mesh_out(foliage::leaf(&foliage::LeafParams {
+        outline: Outline::from_index(a.u(0) as usize),
+        length: a.f(1),
+        width: a.f(2),
+        fold: a.f(3),
+        droop: a.f(4),
+        stalk: a.f(5),
+        rows: a.u(6) + extra,
+    }))
+}
+
+const PLACE_IN: &[PortDef] = &[
+    port("Leaf", Kind::Mesh),
+    port("Sites", Kind::Points),
+    port("Texture", Kind::Material),
+];
+const PLACE_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("variation", "Colour variation", 0.0, 1.0, 0.4, 0.01),
+    float("shade", "Shade inside the crown", 0.0, 1.0, 0.3, 0.01),
+    int("budget", "Triangle budget", 200, 100000, 40000),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_place(a: &Args) -> Vec<Value> {
+    let (Some(template), Some(sites)) = (a.mesh(0), a.points(1)) else {
+        return mesh_out(empty());
+    };
+    mesh_out(foliage::place(
+        template,
+        sites,
+        &foliage::PlaceParams {
+            variation: a.f(0),
+            shade: a.f(1),
+            budget: (a.f(2) * foliage_share(a)) as u32,
+            // Only a texture that holds several leaves needs wiring here: it says how many cells there are.
+            atlas: a.material(2).map_or((1, 1), atlas_of),
+            seed: a.u(3).wrapping_add(a.salt),
+        },
     ))
 }
 
@@ -1226,7 +1428,7 @@ const INSTANCE_P: &[crate::uikit::procedural::ParamSpec] = &[
 ];
 
 /// Rotates `v` so that +Y becomes `target`.
-fn rotate_up_to(v: V3, target: V3) -> V3 {
+pub(super) fn rotate_up_to(v: V3, target: V3) -> V3 {
     let up = [0.0, 1.0, 0.0];
     let axis = cross(up, target);
     let s = length(axis);
@@ -1826,6 +2028,15 @@ pub static NODES: &[NodeDef] = &[
         GROW_P,
         eval_grow
     ),
+    node!(
+        "colony",
+        "Grow (Space Colonization)",
+        "Trees",
+        NONE,
+        SKEL_OUT,
+        COLONY_P,
+        eval_colony
+    ),
     node!("roots", "Roots", "Trees", SKEL_IN, SKEL_OUT, ROOTS_P, eval_roots),
     node!(
         "tubes",
@@ -1844,6 +2055,26 @@ pub static NODES: &[NodeDef] = &[
         MESH_OUT,
         LEAVES_P,
         eval_leaves
+    ),
+    node!("twigs", "Twigs", "Trees", SKEL_IN, SKEL_OUT, TWIGS_P, eval_twigs),
+    node!(
+        "leaf_sites",
+        "Leaf Sites",
+        "Trees",
+        SKEL_IN,
+        POINTS_OUT,
+        SITES_P,
+        eval_leaf_sites
+    ),
+    node!("leaf", "Leaf", "Trees", NONE, MESH_OUT, LEAF_P, eval_leaf),
+    node!(
+        "place_leaves",
+        "Place Leaves",
+        "Trees",
+        PLACE_IN,
+        MESH_OUT,
+        PLACE_P,
+        eval_place
     ),
     node!(
         "blades",

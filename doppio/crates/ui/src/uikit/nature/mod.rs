@@ -10,6 +10,8 @@
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
 pub mod bake;
+pub mod colonize;
+pub mod foliage;
 pub mod graph;
 pub mod mesh;
 pub mod ops;
@@ -717,6 +719,52 @@ fn tree(t: TreeSpec) -> NatureGraph {
     g
 }
 
+/// What a separately built tree is made of. Each stage has its own node settings; wood, shoots and leaves are three
+/// parts with a material each.
+struct StagedTree<'a> {
+    grow: &'a [(&'a str, f32)],
+    twigs: &'a [(&'a str, f32)],
+    sites: &'a [(&'a str, f32)],
+    leaf: &'a [(&'a str, f32)],
+    bark: &'a str,
+    foliage: &'a str,
+}
+
+/// Wood by space colonization, then shoots on the wood, leaf sites on the shoots and a leaf copied to the sites.
+fn staged_tree(t: StagedTree) -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let wood = g.add_with("colony", at(0.0, 0.0), t.grow);
+    let trunk_tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", 9.0)]);
+    let trunk_part = part(&mut g, 4.0, 0.0, "trunk", t.bark);
+    chain(&mut g, &[wood, trunk_tubes, trunk_part]);
+
+    let twigs = g.add_with("twigs", at(1.0, 1.5), t.twigs);
+    let twig_tubes = g.add_with("tubes", at(2.0, 1.5), &[("sides", 3.0)]);
+    let twig_part = part(&mut g, 4.0, 1.5, "branches", t.bark);
+    chain(&mut g, &[wood, twigs, twig_tubes, twig_part]);
+
+    let sites = g.add_with("leaf_sites", at(2.0, 3.0), t.sites);
+    let leaf = g.add_with("leaf", at(2.0, 4.5), t.leaf);
+    let place = g.add_with("place_leaves", at(3.0, 3.5), &[("budget", 42000.0)]);
+    let leaf_part = part(&mut g, 4.0, 3.5, "leaves", t.foliage);
+    assert!(g.connect(twigs, 0, sites, 0));
+    assert!(g.connect(leaf, 0, place, 0));
+    assert!(g.connect(sites, 0, place, 1));
+    assert!(g.connect(place, 0, leaf_part, 0));
+    // A picture with several leaves is wired to Place Leaves too, which picks a cell for each.
+    if t.foliage.contains("atlas") {
+        let picture = g
+            .links
+            .iter()
+            .find(|l| l.to == leaf_part && l.input == 1)
+            .map(|l| l.from)
+            .expect("the part has a material");
+        assert!(g.connect(picture, 0, place, 2));
+    }
+    finish(&mut g, 5.0, &[trunk_part, twig_part, leaf_part]);
+    g
+}
+
 fn oak() -> TreeSpec {
     TreeSpec {
         height: 8.0,
@@ -959,6 +1007,54 @@ pub fn presets() -> Vec<NaturePreset> {
             "Blocky granite split by cracks.",
             Quality::Balanced,
             || geological_rock([1.9, 1.3, 1.6], None, Some((2.6, 0.55)), "Rock · Cliff Granite", 11.0),
+        ),
+        p(
+            "Natural Oak",
+            "Trees",
+            "Wood by space colonization, then shoots, then leaves: three parts, each with its own material.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("seed", 5.0)],
+                    twigs: &[("density", 6.0), ("budget", 1500.0), ("seed", 5.0)],
+                    sites: &[("density", 9.0), ("budget", 6000.0), ("seed", 5.0)],
+                    leaf: &[("outline", 0.0), ("length", 0.62), ("width", 0.8), ("fold", 0.15), ("stalk", 0.0)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Broadleaf Sprigs (atlas)",
+                })
+            },
+        ),
+        p(
+            "Orchard Tree",
+            "Trees",
+            "A low, wide, twisted crown on a short thick trunk, with gaps for the light.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("seed", 9.0)],
+                    twigs: &[("density", 7.0), ("length", 0.38), ("budget", 1500.0), ("seed", 9.0)],
+                    sites: &[("density", 20.0), ("budget", 15000.0), ("seed", 9.0)],
+                    leaf: &[("outline", 0.0), ("length", 0.18), ("width", 0.8)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Green",
+                })
+            },
+        ),
+        p(
+            "Young Tree",
+            "Trees",
+            "The Natural Oak at 15 years: the age sets the size and thickness by a growth curve, the leaves stay the same size.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("seed", 5.0)],
+                    twigs: &[("length", 0.3), ("seed", 5.0)],
+                    sites: &[("density", 18.0), ("budget", 15000.0), ("seed", 5.0)],
+                    leaf: &[("length", 0.14)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Green",
+                })
+            },
         ),
         p(
             "Cut Stone",
