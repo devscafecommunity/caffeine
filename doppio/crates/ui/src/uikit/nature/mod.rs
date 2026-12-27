@@ -743,7 +743,7 @@ fn oak() -> TreeSpec {
 
 fn ancient_oak() -> NatureGraph {
     let t = TreeSpec {
-        height: 11.0,
+        height: 12.0,
         trunk: 0.62,
         branches: 5.0,
         angle: 60.0,
@@ -752,7 +752,7 @@ fn ancient_oak() -> NatureGraph {
         taper: 0.78,
         gnarl: 0.55,
         droop: 0.28,
-        start: 0.22,
+        start: 0.4,
         scaffold: 4.0,
         lift: 0.25,
         shape: 3.0,
@@ -1171,8 +1171,8 @@ pub fn presets() -> Vec<NaturePreset> {
                     flare: 0.3,
                     reach: 0.12,
                     segments: 2600.0,
-                    leaf_density: 16.0,
-                    leaf_size: 0.36,
+                    leaf_density: 26.0,
+                    leaf_size: 0.4,
                     leaf_budget: 32000.0,
                     bark: "Bark · Birch",
                     seed: 5.0,
