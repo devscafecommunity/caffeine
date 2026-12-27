@@ -9,6 +9,8 @@
 #include "render/PostProcessRenderer.hpp"
 #include "render/CoarseOcclusion.hpp"
 #include "render/InstanceBatch.hpp"
+#include "render/TerrainVegetationGpu.hpp"
+#include "render/VegetationLod.hpp"
 #include "micromesh/Micromesh.hpp"
 #include "render/ForwardRenderFeatures.hpp"
 #include "debug/Profiler.hpp"
@@ -231,6 +233,9 @@ struct TerrainMaterialUBO {
     float worldSize[4];
     float flags[4];
     float modelInv[16];
+    // Layered painting: metres per repeat and turn (radians) of each of up to 64 array slices (std140: four to a vec4).
+    float layerTile[64];
+    float layerRot[64];
 };
 
 Mat4 buildLocalMatrix(const ECS::Transform& t) {
@@ -682,6 +687,15 @@ void GpuSceneRenderer::shutdown() {
         if (m_shadowCutoutPipeline) m_device->destroyPipeline(m_shadowCutoutPipeline);
         if (m_foliageVert) m_device->destroyShader(m_foliageVert);
         releaseMicromeshes();
+        for (Assets::Mesh3D* lodMesh : vegetationLodMeshes()) {
+            // Coarser copies of vegetation meshes: ours to free (the cache outlives a renderer).
+            if (lodMesh->gpuDeviceSerial != m_device->serial()) continue;
+            if (lodMesh->vertexBuffer) m_device->destroyBuffer(lodMesh->vertexBuffer);
+            if (lodMesh->indexBuffer) m_device->destroyBuffer(lodMesh->indexBuffer);
+            if (lodMesh->colorBuffer) m_device->destroyBuffer(lodMesh->colorBuffer);
+            lodMesh->vertexBuffer = lodMesh->indexBuffer = lodMesh->colorBuffer = nullptr;
+        }
+        clearVegetationLods();
         if (m_micromeshVert) m_device->destroyShader(m_micromeshVert);
         if (m_micromeshPipeline) m_device->destroyPipeline(m_micromeshPipeline);
         if (m_shadowMicromeshVert) m_device->destroyShader(m_shadowMicromeshVert);
@@ -692,6 +706,12 @@ void GpuSceneRenderer::shutdown() {
         if (m_foliageInstancedVert) m_device->destroyShader(m_foliageInstancedVert);
         if (m_foliageInstancedPipeline) m_device->destroyPipeline(m_foliageInstancedPipeline);
         if (m_shadowFoliageVert) m_device->destroyShader(m_shadowFoliageVert);
+        if (m_shadowInstancedVert) m_device->destroyShader(m_shadowInstancedVert);
+        if (m_shadowFoliageInstancedVert) m_device->destroyShader(m_shadowFoliageInstancedVert);
+        for (RHI::Pipeline* pipeline : {m_shadowInstancedPipeline, m_shadowInstancedCutoutPipeline, m_shadowFoliageInstancedPipeline,
+                                         m_shadowFoliageInstancedCutoutPipeline}) {
+            if (pipeline) m_device->destroyPipeline(pipeline);
+        }
         if (m_foliagePipeline) m_device->destroyPipeline(m_foliagePipeline);
         if (m_shadowFoliagePipeline) m_device->destroyPipeline(m_shadowFoliagePipeline);
         if (m_shadowFoliageCutoutPipeline) m_device->destroyPipeline(m_shadowFoliageCutoutPipeline);
@@ -748,6 +768,12 @@ void GpuSceneRenderer::shutdown() {
     m_foliageInstancedVert = nullptr;
     m_foliageInstancedPipeline = nullptr;
     m_shadowFoliageVert = nullptr;
+    m_shadowInstancedVert = nullptr;
+    m_shadowFoliageInstancedVert = nullptr;
+    m_shadowInstancedPipeline = nullptr;
+    m_shadowInstancedCutoutPipeline = nullptr;
+    m_shadowFoliageInstancedPipeline = nullptr;
+    m_shadowFoliageInstancedCutoutPipeline = nullptr;
     m_foliagePipeline = nullptr;
     m_shadowFoliagePipeline = nullptr;
     m_shadowFoliageCutoutPipeline = nullptr;
@@ -807,7 +833,7 @@ bool GpuSceneRenderer::createPipelines() {
     m_instancedVert = createBuiltinShader(m_device, BuiltinShader::SceneInstancedVertex,
                                           RHI::ShaderStage::Vertex, 1);
     m_terrainFrag = createBuiltinShader(m_device, BuiltinShader::TerrainLitFragment,
-                                        RHI::ShaderStage::Fragment, 3, 12);
+                                        RHI::ShaderStage::Fragment, 3, 15);
     m_shadowVert = createBuiltinShader(m_device, BuiltinShader::ShadowDepthVertex,
                                        RHI::ShaderStage::Vertex, 1);
     m_shadowFrag = createBuiltinShader(m_device, BuiltinShader::ShadowDepthFragment,
@@ -819,6 +845,9 @@ bool GpuSceneRenderer::createPipelines() {
     m_waterVert = createBuiltinShader(m_device, BuiltinShader::WaterVertex, RHI::ShaderStage::Vertex, 1);
     m_shadowFoliageVert = createBuiltinShader(m_device, BuiltinShader::ShadowFoliageVertex,
                                               RHI::ShaderStage::Vertex, 1);
+    m_shadowInstancedVert = createBuiltinShader(m_device, BuiltinShader::ShadowInstancedVertex, RHI::ShaderStage::Vertex, 1);
+    m_shadowFoliageInstancedVert =
+        createBuiltinShader(m_device, BuiltinShader::ShadowFoliageInstancedVertex, RHI::ShaderStage::Vertex, 1);
     m_shadowCutoutFrag = createBuiltinShader(m_device, BuiltinShader::ShadowCutoutFragment,
                                              RHI::ShaderStage::Fragment, 1, 1);
     m_fullscreenVert = createBuiltinShader(m_device, BuiltinShader::FullscreenVertex,
@@ -1028,6 +1057,46 @@ bool GpuSceneRenderer::createPipelines() {
         }
     }
 
+    // Instanced vegetation into the shadow maps: the same two streams as the colour pass (and the colour stream for wind).
+    if (m_shadowInstancedVert) {
+        RHI::VertexBufferLayoutDesc layouts[3]{};
+        layouts[0] = {0, kVertexStride, false};
+        layouts[1] = {1, sizeof(float) * 16, true};
+        layouts[2] = {2, static_cast<u32>(sizeof(float) * 4), false};
+        RHI::VertexAttributeDesc attrs[9]{};
+        attrs[0] = {0, 0, RHI::VertexFormat::Float3, 0};
+        attrs[1] = {1, 0, RHI::VertexFormat::Float3, 12};
+        attrs[2] = {2, 0, RHI::VertexFormat::Float2, 24};
+        attrs[3] = {3, 0, RHI::VertexFormat::Float4, 32};
+        attrs[4] = {4, 1, RHI::VertexFormat::Float4, 0};
+        attrs[5] = {5, 1, RHI::VertexFormat::Float4, 16};
+        attrs[6] = {6, 1, RHI::VertexFormat::Float4, 32};
+        attrs[7] = {7, 1, RHI::VertexFormat::Float4, 48};
+        attrs[8] = {8, 2, RHI::VertexFormat::Float4, 0};
+        RHI::GraphicsPipelineDesc plain = shadowDesc;
+        plain.vertexBuffers = layouts;
+        plain.numVertexBuffers = 2;
+        plain.attributes = attrs;
+        plain.numAttributes = 8;
+        m_shadowInstancedPipeline = m_device->createGraphicsPipeline(m_shadowInstancedVert, m_shadowFrag, plain);
+        if (m_shadowCutoutFrag) {
+            m_shadowInstancedCutoutPipeline = m_device->createGraphicsPipeline(m_shadowInstancedVert, m_shadowCutoutFrag, plain);
+        }
+        if (m_shadowFoliageInstancedVert) {
+            RHI::GraphicsPipelineDesc coloured = shadowDesc;
+            coloured.vertexBuffers = layouts;
+            coloured.numVertexBuffers = 3;
+            coloured.attributes = attrs;
+            coloured.numAttributes = 9;
+            m_shadowFoliageInstancedPipeline =
+                m_device->createGraphicsPipeline(m_shadowFoliageInstancedVert, m_shadowFrag, coloured);
+            if (m_shadowCutoutFrag) {
+                m_shadowFoliageInstancedCutoutPipeline =
+                    m_device->createGraphicsPipeline(m_shadowFoliageInstancedVert, m_shadowCutoutFrag, coloured);
+            }
+        }
+    }
+
     if (m_instancedPipeline) {
         RHI::BufferDesc instanceDesc;
         instanceDesc.size = 256ull * sizeof(float) * 16ull;
@@ -1055,6 +1124,43 @@ void GpuSceneRenderer::pushShadowDraw(RHI::CommandBuffer* cmd, const MeshDraw& d
                                       const Mat4& mvp, const Vec3& lightPos, int mode,
                                       u32 indexCount, u32 firstIndex) {
     if (!m_shadowPipeline || !draw.mesh || indexCount == 0) return;
+
+    if (draw.indirectArgs && draw.batchBuffer) {
+        // Instanced vegetation the GPU culled for this cascade: matrices from the compacted list, count from the arguments.
+        if (!m_shadowInstancedPipeline) return;
+        ShadowUBO ubo{};
+        std::memcpy(ubo.mvp, mvp.data(), sizeof(ubo.mvp));
+        std::memcpy(ubo.model, Mat4::identity().data(), sizeof(ubo.model));
+        ubo.lightPos[0] = lightPos.x;
+        ubo.lightPos[1] = lightPos.y;
+        ubo.lightPos[2] = lightPos.z;
+        ubo.mode = mode;
+        setWind(ubo.wind, draw);
+        RHI::Texture* cutoutTex = nullptr;
+        if (draw.alphaMode == 1 && m_shadowInstancedCutoutPipeline) {
+            cutoutTex = resolveMeshAlbedo(m_device, draw.mesh, draw.meshPath, m_shadowProjectRoot, draw.customTexturePath, 0,
+                                          textureQualityTier(draw.viewerDistance, m_shadowTextureQuality))
+                            .texture;
+        }
+        const bool coloured = draw.mesh->colorBuffer && m_shadowFoliageInstancedPipeline;
+        if (cutoutTex) {
+            float cutout[8] = {draw.alphaCutoff, 0.0f, 0.0f, 0.0f, draw.uvTiling.x, draw.uvTiling.y, draw.uvOffset.x, draw.uvOffset.y};
+            RHI::Pipeline* pipeline = coloured && m_shadowFoliageInstancedCutoutPipeline ? m_shadowFoliageInstancedCutoutPipeline
+                                                                                         : m_shadowInstancedCutoutPipeline;
+            cmd->bindPipeline(pipeline);
+            cmd->bindTexture(cutoutTex, 0, m_repeatSampler);
+            cmd->pushUniformData(RHI::ShaderStage::Fragment, 0, cutout, sizeof(cutout));
+        } else {
+            cmd->bindPipeline(coloured ? m_shadowFoliageInstancedPipeline : m_shadowInstancedPipeline);
+        }
+        cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &ubo, sizeof(ubo));
+        cmd->bindVertexBuffer(vertexBufferFor(draw), 0);
+        cmd->bindVertexBuffer(draw.batchBuffer, 1, 0);
+        if (coloured) cmd->bindVertexBuffer(draw.mesh->colorBuffer, 2);
+        cmd->bindIndexBuffer(draw.mesh->indexBuffer);
+        cmd->drawIndexedIndirect(draw.indirectArgs, draw.indirectOffset, 1);
+        return;
+    }
 
     if (draw.displaced && m_shadowDisplacePipeline && draw.displacementTexture) {
         DisplaceShadowUBO dubo{};
@@ -1231,7 +1337,6 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
                                                 const Scene::SceneLighting& lighting,
                                                 const std::vector<MeshDraw>& draws,
                                                 const GpuSceneCamera& camera) {
-    (void)world;
     if (!m_shadowPipeline || draws.empty()) return;
 
     const f32 cascadeSize =
@@ -1273,6 +1378,19 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
                 params.cone = false;
                 params.viewDependent = false;
                 microViews[cascade] = cullMicromeshView(cmd, params);
+            }
+        }
+
+        // Terrain vegetation casts too: its plants are culled per cascade on the GPU (compute, before the render pass).
+        std::vector<MeshDraw> vegetationShadows[GpuDirectionalShadowMap::kMaxCascades];
+        if (m_vegetationShadows && !m_inReflectionPass) {
+            for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+                std::array<Vec4, 6> sides = planesFromViewProj(cascadeVPs[cascade]);
+                // Only the sides: a caster toward the light, outside the box's depth range, still shades what is inside it.
+                sides[4] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                sides[5] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+                appendVegetationDraws(cmd, world, camera.position, Spatial::Frustum{}, sides, m_shadowProjectRoot,
+                                      vegetationShadows[cascade], 1 + cascade, std::max(dir.shadowDistance, 1.0f));
             }
         }
 
@@ -1320,6 +1438,11 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
                 }
                 pushShadowDrawsForMesh(cmd, draw, cascadeVPs[cascade] * draw.worldMatrix,
                                        camera.focus, 1);
+            }
+            for (const MeshDraw& draw : vegetationShadows[cascade]) {
+                if (!draw.mesh) continue;
+                ++m_building.shadowDraws;
+                pushShadowDrawsForMesh(cmd, draw, cascadeVPs[cascade], camera.focus, 1);
             }
         }
         cmd->endRenderPass();
@@ -1881,7 +2004,12 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             }
             const Terrain::TerrainGpuTextures* gpu =
                 Terrain::TerrainCache::instance().gpuTexturesFor(draw.entity);
-            if (gpu && gpu->useSplatmap) {
+            const bool layered = gpu && gpu->useLayers && gpu->layerArray && gpu->indexMap && gpu->weightMap;
+            if (layered) {
+                mat.flags[2] = 1.0f;
+                std::memcpy(mat.layerTile, gpu->layerTile, sizeof(mat.layerTile));
+                std::memcpy(mat.layerRot, gpu->layerRotation, sizeof(mat.layerRot));
+            } else if (gpu && gpu->useSplatmap) {
                 mat.flags[0] = 1.0f;
             } else if (gpu && (!gpu->cachedAlbedoPath.empty() || gpu->albedo)) {
                 mat.flags[1] = 1.0f;
@@ -1897,7 +2025,15 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 for (u32 slot = 0; slot < 6; ++slot) {
                     if (whiteTex) cmd->bindTexture(whiteTex, slot, m_repeatSampler);
                 }
-                if (gpu && gpu->useSplatmap) {
+                // The layered maps (slots 12 to 14) are always bound, plain white when there are none: a pipeline
+                // must find every sampler it declares.
+                RHI::Texture* whiteArray = Render::GpuTextureCache::instance().whiteTextureArray(m_device);
+                cmd->bindTexture(layered ? gpu->indexMap : whiteTex, 12, m_pointSampler);
+                cmd->bindTexture(layered ? gpu->weightMap : whiteTex, 13, m_pointSampler);
+                if (layered ? gpu->layerArray != nullptr : whiteArray != nullptr) {
+                    cmd->bindTexture(layered ? gpu->layerArray : whiteArray, 14, m_repeatSampler);
+                }
+                if (gpu && gpu->useSplatmap && !layered) {
                     if (gpu->splatMap) cmd->bindTexture(gpu->splatMap, 0, m_sampler);
                     for (u32 i = 0; i < ECS::kTerrainSplatLayerCount; ++i) {
                         RHI::Texture* layerTex = whiteTex;
@@ -2080,7 +2216,8 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 }
                 return;
             }
-            const bool instanced = !wireframe && !displaced && draw.batchCount > 1 && m_instanceBuffer &&
+            RHI::Buffer* const instanceSource = draw.batchBuffer ? draw.batchBuffer : m_instanceBuffer;
+            const bool instanced = !wireframe && !displaced && draw.batchCount > 1 && instanceSource &&
                                    (coloured ? m_foliageInstancedPipeline : m_instancedPipeline);
             if (instanced) {
                 VertexUBO instUbo{};
@@ -2089,13 +2226,18 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 cmd->bindPipeline(coloured ? m_foliageInstancedPipeline : m_instancedPipeline);
                 cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &instUbo, sizeof(instUbo));
                 cmd->bindVertexBuffer(draw.mesh->vertexBuffer, 0);
-                cmd->bindVertexBuffer(m_instanceBuffer, 1, draw.batchByteOffset);
+                cmd->bindVertexBuffer(instanceSource, 1, draw.batchByteOffset);
                 if (coloured) cmd->bindVertexBuffer(draw.mesh->colorBuffer, 2);
                 cmd->bindIndexBuffer(draw.mesh->indexBuffer);
-                cmd->drawIndexedInstanced(indexCount, draw.batchCount, firstIndex, 0, 0);
+                if (draw.indirectArgs) {
+                    // Vegetation the GPU culled: the instance count is in the arguments (triangles are not counted: unknown here).
+                    cmd->drawIndexedIndirect(draw.indirectArgs, draw.indirectOffset, 1);
+                } else {
+                    cmd->drawIndexedInstanced(indexCount, draw.batchCount, firstIndex, 0, 0);
+                    m_building.triangles += static_cast<u64>(indexCount / 3) * draw.batchCount;
+                }
                 ++m_building.drawCalls;
                 ++m_building.instancedDrawCalls;
-                m_building.triangles += static_cast<u64>(indexCount / 3) * draw.batchCount;
             } else {
                 cmd->drawIndexed(indexCount, firstIndex, 0);
                 ++m_building.drawCalls;
@@ -3430,6 +3572,170 @@ void GpuSceneRenderer::applyCoarseOcclusion(std::vector<MeshDraw>& draws, const 
     draws.swap(kept);
 }
 
+void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World& world, const Vec3& cameraPos,
+                                             const Spatial::Frustum& frustum, const std::array<Vec4, 6>& planes,
+                                             const std::string& projectRoot, std::vector<MeshDraw>& draws, u32 slot, f32 distanceCap) {
+    if (!m_instancedPipeline) return;
+    ECS::ComponentQuery q;
+    q.with<ECS::TerrainComponent>();
+    world.forEach<ECS::TerrainComponent>(q, [&](ECS::Entity entity, ECS::TerrainComponent& terrain) {
+        if (!terrain.useVegetation || Scene::isEffectivelyDisabled(world, entity)) return;
+        auto& cache = Terrain::TerrainCache::instance();
+        const Terrain::TerrainVegetation* veg = cache.vegetationFor(entity);
+        if (!veg) return;
+        const Mat4 worldMatrix = entityMatrix(world, entity);
+
+        // The draw of one sub-mesh of a species variant: its material, wind and tint; the caller sets what batches it.
+        auto makeDraw = [&](const Terrain::VegetationSpecies& species, Assets::Mesh3D* mesh, const std::string& meshPath, usize slot) {
+            const std::string& materialPath =
+                slot < species.slotMaterials.size() && !species.slotMaterials[slot].empty() ? species.slotMaterials[slot] : species.material;
+            MeshDraw draw;
+            draw.entity = entity;
+            draw.mesh = mesh;
+            draw.onlySubMesh = mesh->subMeshes.size() > 1 ? static_cast<i32>(slot) : -1;
+            draw.castShadows = false;  // the shadow cascades have draws of their own (appendVegetationDraws with a slot)
+            draw.receiveShadows = true;
+            draw.meshPath = Assets::MeshCache::getInstance().getResolvedPath().empty() ? meshPath : Assets::MeshCache::getInstance().getResolvedPath();
+            draw.modTint = Vec3(species.tint[0], species.tint[1], species.tint[2]);
+            if (!mesh->materials.empty()) {
+                u8 mode = 0;
+                f32 cutoff = 0.5f;
+                for (const Assets::MeshSurfaceMaterial& material : mesh->materials) {
+                    if (material.alphaMode > mode) mode = material.alphaMode;
+                    if (material.alphaMode != 0) cutoff = material.alphaCutoff;
+                }
+                draw.alphaMode = mode;
+                draw.alphaCutoff = cutoff;
+            }
+            if (!materialPath.empty()) {
+                const Assets::MaterialSurface surface = Assets::MaterialCache::instance().resolve(materialPath, projectRoot);
+                if (surface.valid) {
+                    draw.hasAuthoredMaterial = true;
+                    const Vec3 albedo = srgbToLinear(Vec3(surface.albedo.x, surface.albedo.y, surface.albedo.z));
+                    draw.albedo = Vec4(albedo.x, albedo.y, albedo.z, std::clamp(surface.albedo.w, 0.0f, 1.0f));
+                    draw.metallic = std::clamp(surface.metallic, 0.0f, 1.0f);
+                    draw.roughness = std::clamp(surface.roughness, 0.02f, 1.0f);
+                    draw.reflectance = std::clamp(surface.reflectance, 0.0f, 1.0f);
+                    draw.customTexturePath = surface.albedoMap;
+                    draw.customNormalPath = surface.normalMap;
+                    draw.ormMapPath = surface.ormMap;
+                    draw.uvTiling = surface.uvTiling;
+                    draw.uvOffset = surface.uvOffset;
+                    draw.alphaMode = static_cast<u8>(surface.alphaMode);
+                    draw.alphaCutoff = surface.alphaCutoff;
+                    draw.windStrength = surface.windStrength;
+                    draw.windSpeed = surface.windSpeed;
+                    draw.windFlutter = surface.windFlutter;
+                    draw.translucency = surface.translucency;
+                    if (draw.alphaMode == 0 && draw.albedo.w < 1.0f) draw.albedo.w = 1.0f;
+                }
+            }
+            return draw;
+        };
+        auto meshOf = [&](const Terrain::VegetationSpecies& species, u32 variant, std::string& path) -> Assets::Mesh3D* {
+            if (species.meshes.empty()) return nullptr;
+            path = species.meshes[variant % species.meshes.size()];
+            Assets::Mesh3D* mesh = Assets::MeshCache::getInstance().getMesh(path, projectRoot);
+            if (!mesh || mesh->vertices.empty() || !ensureMeshUploaded(mesh) || !mesh->vertexBuffer || !mesh->indexBuffer) return nullptr;
+            return mesh;
+        };
+
+        if (cmd && TerrainVegetationGpu::gpuCullSupported(m_device)) {
+            // GPU-driven: the compute pass culls every plant; one indirect draw per species variant and sub-mesh.
+            VegetationGpuFrame frame;
+            const VegetationMeshLookup lookup = [&](u32 speciesIndex, u32 variant, VegetationMeshInfo& info) {
+                if (speciesIndex >= veg->species().size()) return false;
+                std::string path;
+                Assets::Mesh3D* mesh = meshOf(veg->species()[speciesIndex], variant, path);
+                if (!mesh) return false;
+                Vec3 lo = mesh->bounds.min, hi = mesh->bounds.max;
+                if (hi.x <= lo.x && hi.y <= lo.y && hi.z <= lo.z) {
+                    lo = Vec3(1e30f, 1e30f, 1e30f);
+                    hi = Vec3(-1e30f, -1e30f, -1e30f);
+                    for (const Assets::Vertex3D& v : mesh->vertices) {
+                        lo = Vec3(std::min(lo.x, v.position.x), std::min(lo.y, v.position.y), std::min(lo.z, v.position.z));
+                        hi = Vec3(std::max(hi.x, v.position.x), std::max(hi.y, v.position.y), std::max(hi.z, v.position.z));
+                    }
+                }
+                info.centre = (lo + hi) * 0.5f;
+                info.radius = (hi - lo).length() * 0.5f;
+                info.lods.clear();
+                // The full mesh and the coarser cuts of it (built once per mesh): each level draws with its own buffers.
+                const VegetationLods& levels = vegetationLods(mesh);
+                for (const VegetationLodLevel& level : levels.levels) {
+                    Assets::Mesh3D* levelMesh = level.mesh ? level.mesh.get() : mesh;
+                    if (level.mesh && (!ensureMeshUploaded(levelMesh) || !levelMesh->vertexBuffer || !levelMesh->indexBuffer)) break;
+                    VegetationMeshInfo::Lod lod;
+                    lod.error = level.error;
+                    if (levelMesh->subMeshes.size() > 1) {
+                        for (const Assets::SubMesh& sub : levelMesh->subMeshes) lod.slots.push_back({sub.indexOffset, sub.indexCount});
+                    } else {
+                        lod.slots.push_back({0, static_cast<u32>(levelMesh->indices.size())});
+                    }
+                    info.lods.push_back(std::move(lod));
+                    if (info.lods.size() >= VegetationMeshInfo::kMaxLods) break;
+                }
+                return !info.lods.empty();
+            };
+            if (TerrainVegetationGpu::instance().collectGpu(m_device, cmd, entity, terrain, cache, worldMatrix, cameraPos, planes, lookup,
+                                                           frame, nullptr, slot == 0 ? 6u : 0u, slot, distanceCap,
+                                                           m_vegetationLodThreshold) &&
+                frame.args && frame.visible) {
+                for (const VegetationDrawGroup& group : frame.groups) {
+                    const Terrain::VegetationSpecies& species = veg->species()[group.species];
+                    std::string meshPath;
+                    Assets::Mesh3D* fullMesh = meshOf(species, group.variant, meshPath);
+                    if (!fullMesh) continue;
+                    // The level's own mesh (the same sub-meshes, fewer triangles); the materials are the species'.
+                    Assets::Mesh3D* mesh = fullMesh;
+                    if (group.lod > 0) {
+                        const VegetationLods& levels = vegetationLods(fullMesh);
+                        if (group.lod >= levels.levels.size() || !levels.levels[group.lod].mesh) continue;
+                        mesh = levels.levels[group.lod].mesh.get();
+                    }
+                    for (u32 slot = 0; slot < group.argsCount; ++slot) {
+                        MeshDraw draw = makeDraw(species, mesh, meshPath, slot);
+                        draw.worldMatrix = Mat4::identity();
+                        draw.batchCount = std::max<u32>(group.instances, 2u);
+                        draw.batchBuffer = frame.visible;
+                        draw.batchByteOffset = 0;
+                        draw.indirectArgs = frame.args;
+                        draw.indirectOffset = (group.argsFirst + slot) * static_cast<u32>(sizeof(RHI::IndirectIndexedDrawArgs));
+                        draw.viewerDistance = group.distance;
+                        draws.push_back(draw);
+                    }
+                }
+            }
+            return;
+        }
+        if (slot != 0) return;  // shadows from vegetation need the GPU path
+
+        std::vector<VegetationBatch> batches;
+        TerrainVegetationGpu::instance().collect(m_device, entity, terrain, cache, worldMatrix, cameraPos, frustum, batches, nullptr);
+        for (const VegetationBatch& batch : batches) {
+            if (batch.species >= veg->species().size()) continue;
+            const Terrain::VegetationSpecies& species = veg->species()[batch.species];
+            std::string meshPath;
+            Assets::Mesh3D* mesh = meshOf(species, batch.variant, meshPath);
+            if (!mesh) continue;
+            // One draw per sub-mesh: a tree's bark and its leaves have their own materials (`slotMaterials`, in sub-mesh order).
+            const usize slots = std::max<usize>(mesh->subMeshes.size(), 1);
+            for (usize slot = 0; slot < slots; ++slot) {
+                MeshDraw draw = makeDraw(species, mesh, meshPath, slot);
+                // A batch of one is a plain mesh at its own matrix; more are one instanced draw from the chunk's buffer.
+                draw.worldMatrix = batch.count == 1 ? batch.first : Mat4::identity();
+                if (batch.count > 1) {
+                    draw.batchCount = batch.count;
+                    draw.batchBuffer = batch.buffer;
+                    draw.batchByteOffset = 0;
+                }
+                draw.viewerDistance = batch.distance;
+                draws.push_back(draw);
+            }
+        }
+    });
+}
+
 void GpuSceneRenderer::assignInstanceBatches(std::vector<MeshDraw>& draws,
                                              const GpuSceneRenderOptions& options,
                                              std::vector<float>& instanceMatrices) const {
@@ -3942,6 +4248,12 @@ u32 GpuSceneRenderer::renderSceneHdr(RHI::CommandBuffer* cmd, ECS::World& world,
     if (!instanceMatrices.empty() && m_instanceBuffer) {
         m_device->uploadBuffer(m_instanceBuffer, instanceMatrices.data(),
                                instanceMatrices.size() * sizeof(float));
+    }
+    // Terrain vegetation has instance buffers of its own: appended after the batching, which would reset their counts.
+    if (!opts.wireframeMeshes && !m_inReflectionPass) {
+        // A level of detail is used where its error stays under a pixel and a half.
+        m_vegetationLodThreshold = 1.5f * 2.0f / (std::max(std::abs(camera.proj(1, 1)), 1e-4f) * static_cast<f32>(std::max(height, 1u)));
+        appendVegetationDraws(cmd, world, camera.position, frustum, planesFromViewProj(pass.viewProj), projectRoot, draws);
     }
 
     if (!m_inReflectionPass) beginMicromeshFrame(cmd, draws);

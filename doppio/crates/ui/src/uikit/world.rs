@@ -992,7 +992,10 @@ override pin boulder 5 5 2
         assert!(text.contains("\n1 cell 3 -4 b/rock.obj cutout on\n"));
         assert!(text.contains("\n0 1 a/oak_leaves.obj slots m/leaf.mat cutout on\n"));
         assert!(text.contains("\n0 0 a/oak_bark.obj slots m/bark.mat;m/moss.mat\n"));
-        assert!(text.contains("\n0 3 a/oak_x.obj\n"), "a path with a space is left out");
+        assert!(
+            text.contains("\n0 3 a/oak_x.obj\n"),
+            "a path with a space is left out"
+        );
         assert!(is_cutout_part("oak_leaves.obj"));
         assert!(!is_cutout_part("oak_trunk.obj"));
     }

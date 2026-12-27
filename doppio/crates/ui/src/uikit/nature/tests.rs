@@ -390,6 +390,36 @@ fn nature_presets_dump_for_review() {
         return;
     };
     std::fs::create_dir_all(&dir).unwrap();
+    // The twig atlases, as the baker composes them (before the leaf lift).
+    for name in [
+        super::sprigs::BROADLEAF_SPRIGS,
+        super::sprigs::AUTUMN_SPRIGS,
+    ] {
+        let (_, _, graphs) =
+            crate::uikit::texture_graph::atlas(super::sprigs::source_leaves(name).unwrap())
+                .unwrap();
+        let pictures: Vec<Vec<u8>> = graphs
+            .into_iter()
+            .map(|mut g| {
+                g.resolution = 128;
+                g.bake_texture_with(&crate::uikit::generators::TextureMap::new(), None, None)
+                    .unwrap()
+                    .rgba8
+            })
+            .collect();
+        let (pixels, w, h) = super::sprigs::sprig_atlas(name, &pictures, 128, 256);
+        image::RgbaImage::from_raw(w, h, pixels)
+            .unwrap()
+            .save(format!("{dir}/{}.png", slug(name)))
+            .unwrap();
+    }
+    for (long, file) in [(false, "conifer_sprays"), (true, "pine_needles")] {
+        let (pixels, w, h) = super::sprigs::needle_atlas(256, long);
+        image::RgbaImage::from_raw(w, h, pixels)
+            .unwrap()
+            .save(format!("{dir}/{file}.png"))
+            .unwrap();
+    }
     for preset in presets() {
         let model = preset.graph().build(preset.quality).unwrap();
         let pixels = preview::render(&model, 320, 320, preview::View::default());
@@ -397,7 +427,29 @@ fn nature_presets_dump_for_review() {
             .unwrap()
             .save(format!("{dir}/{}.png", slug(preset.name)))
             .unwrap();
-        eprintln!("{:<16} {:>6} triangles", preset.name, model.triangles());
+        let graph = preset.graph();
+        let levels = graph
+            .nodes
+            .iter()
+            .find(|n| n.op == "grow")
+            .and_then(|n| graph.evaluate(n.id, preset.quality).ok())
+            .and_then(|mut v| match v.remove(0) {
+                super::graph::Value::Skeleton(s) => Some(s),
+                _ => None,
+            })
+            .map(|s| {
+                let mut count = [0usize; 6];
+                for b in &s.branches {
+                    count[(b.level as usize).min(5)] += 1;
+                }
+                format!("branches per level {:?}", count)
+            })
+            .unwrap_or_default();
+        eprintln!(
+            "{:<16} {:>6} triangles {levels}",
+            preset.name,
+            model.triangles()
+        );
     }
 }
 
@@ -566,6 +618,10 @@ fn leaf_atlas_gives_varied_folded_drooping_leaves() {
         droop: 0.0,
         rows: 1,
         shade_cell: None,
+        young_cell: None,
+        rare_cell: None,
+        cluster: 1,
+        twigs: false,
     };
 
     // The atlas image holds eight different leaves: tiles are not copies of each other.
@@ -1228,7 +1284,7 @@ fn the_colour_grade_moves_colours_the_way_its_sliders_say() {
 }
 
 #[test]
-fn the_oak_has_a_round_crown_of_many_main_limbs_and_other_trees_are_unchanged() {
+fn the_oak_has_a_round_crown_of_many_main_limbs_and_scaffold_adds_limbs() {
     use super::tree::{grow, GrowParams, TreeStyle};
     let level_one = |graph: &NatureGraph| -> usize {
         let model_skeleton = graph
@@ -1247,11 +1303,9 @@ fn the_oak_has_a_round_crown_of_many_main_limbs_and_other_trees_are_unchanged() 
         }
     };
     let oak = level_one(&preset("Oak").graph());
-    let birch = level_one(&preset("Birch").graph());
     assert!(oak >= 8, "the oak has {oak} main limbs");
-    assert!(birch <= 4, "the birch keeps its {birch}");
 
-    // The new parameters are neutral at 0: a skeleton without them is the one made before they existed.
+    // Scaffold limbs are extra main limbs; 0 adds none.
     let base = GrowParams {
         style: TreeStyle::Broadleaf,
         height: 5.0,
@@ -1269,6 +1323,7 @@ fn the_oak_has_a_round_crown_of_many_main_limbs_and_other_trees_are_unchanged() 
         seed: 1,
         scaffold: 0,
         lift: 0.0,
+        ..GrowParams::default()
     };
     let plain = grow(&base);
     let again = grow(&base);
@@ -1279,6 +1334,14 @@ fn the_oak_has_a_round_crown_of_many_main_limbs_and_other_trees_are_unchanged() 
         ..base
     });
     assert!(with.branches.len() > plain.branches.len());
+    let main_limbs = |s: &super::tree::Skeleton| s.branches.iter().filter(|b| b.level == 1).count();
+    assert_eq!(
+        main_limbs(&grow(&GrowParams {
+            scaffold: 3,
+            ..base
+        })),
+        main_limbs(&plain) + 3
+    );
     // Lifted limbs end higher than limbs that are not.
     let mean_tip = |s: &super::tree::Skeleton| {
         let tips: Vec<f32> = s
@@ -1369,4 +1432,369 @@ fn set_exposed_clamps_to_the_range_and_refuses_unknown_names() {
         .is_err());
     assert!(graph.unexpose("rough"));
     assert!(graph.set_exposed("rough", 0.5).is_err());
+}
+
+// ------------------------------------------------- credible vegetation (crown, twigs, leaves)
+
+use super::mesh::{cross, dot, length, normalize, sub};
+
+/// The skeleton a preset's Grow Branches node makes at a quality.
+fn skeleton_of(name: &str, quality: Quality) -> super::tree::Skeleton {
+    let graph = preset(name).graph();
+    let grow = graph.nodes.iter().find(|n| n.op == "grow").unwrap().id;
+    match graph.evaluate(grow, quality).unwrap().remove(0) {
+        Value::Skeleton(s) => s,
+        _ => panic!("no skeleton"),
+    }
+}
+
+fn base_params() -> super::tree::GrowParams {
+    super::tree::GrowParams {
+        height: 8.0,
+        trunk_radius: 0.3,
+        levels: 3,
+        branches: 4,
+        scaffold: 3,
+        max_segments: 4000,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_crown_shape_sets_the_length_of_the_main_limbs() {
+    use super::tree::{grow, CrownShape, GrowParams, TreeStyle};
+    // Mean length of the main limbs in the lower and the upper half of the crown.
+    let halves = |p: &GrowParams| {
+        let s = grow(p);
+        let mut limbs: Vec<(f32, f32)> = s
+            .branches
+            .iter()
+            .filter(|b| b.level == 1)
+            .map(|b| (b.points[0][1], b.length()))
+            .collect();
+        limbs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = limbs.len() / 2;
+        let mean = |l: &[(f32, f32)]| l.iter().map(|x| x.1).sum::<f32>() / l.len().max(1) as f32;
+        (mean(&limbs[..half]), mean(&limbs[half..]))
+    };
+    let cone = GrowParams {
+        shape: CrownShape::Cone,
+        ..base_params()
+    };
+    let (low, high) = halves(&cone);
+    assert!(
+        low > high * 1.6,
+        "a cone is wide at the bottom: {low} vs {high}"
+    );
+    let vase = GrowParams {
+        shape: CrownShape::Vase,
+        ..base_params()
+    };
+    let (low, high) = halves(&vase);
+    assert!(
+        high > low * 1.3,
+        "a vase is wide at the top: {low} vs {high}"
+    );
+    // Auto is a cone for a conifer and round for a broadleaf.
+    assert!(CrownShape::Auto.envelope(TreeStyle::Conifer, 0.0) > 0.9);
+    assert!(CrownShape::Auto.envelope(TreeStyle::Broadleaf, 0.0) < 0.6);
+    assert!(CrownShape::Round.envelope(TreeStyle::Broadleaf, 0.45) > 0.95);
+    for shape in 0..CrownShape::LABELS.len() {
+        for r in [0.0, 0.3, 0.7, 1.0] {
+            let e = CrownShape::from_index(shape).envelope(TreeStyle::Broadleaf, r);
+            assert!(e > 0.0 && e <= 1.0001, "{shape} at {r}: {e}");
+        }
+    }
+}
+
+#[test]
+fn main_limbs_spread_evenly_round_the_trunk_and_up_it() {
+    let s = super::tree::grow(&base_params());
+    let limbs: Vec<&super::tree::Branch> = s.branches.iter().filter(|b| b.level == 1).collect();
+    assert!(limbs.len() >= 9, "{} main limbs", limbs.len());
+    // Round the trunk: no side of the tree is bare (golden-angle azimuths, not random ones).
+    let mut azimuths: Vec<f32> = limbs
+        .iter()
+        .map(|b| {
+            let d = sub(b.points[2], b.points[0]);
+            d[2].atan2(d[0])
+        })
+        .collect();
+    azimuths.sort_by(f32::total_cmp);
+    let mut widest = azimuths[0] + std::f32::consts::TAU - azimuths[azimuths.len() - 1];
+    for w in azimuths.windows(2) {
+        widest = widest.max(w[1] - w[0]);
+    }
+    assert!(
+        widest.to_degrees() < 100.0,
+        "a {}° gap round the trunk",
+        widest.to_degrees()
+    );
+    // Up the trunk: the limbs are spread over the crown, not bunched.
+    let mut heights: Vec<f32> = limbs.iter().map(|b| b.points[0][1]).collect();
+    heights.sort_by(f32::total_cmp);
+    let span = heights[heights.len() - 1] - heights[0];
+    let gap = heights
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .fold(0.0f32, f32::max);
+    assert!(gap < span * 0.3, "gap {gap} over {span}");
+}
+
+#[test]
+fn branches_taper_into_thin_twigs_and_the_trunk_flares() {
+    use super::tree::{grow, GrowParams};
+    let s = grow(&base_params());
+    let mean_radius = |level: u32| {
+        let r: Vec<f32> = s
+            .branches
+            .iter()
+            .filter(|b| b.level == level)
+            .map(|b| b.radii[0])
+            .collect();
+        r.iter().sum::<f32>() / r.len() as f32
+    };
+    let (r0, r1, r2) = (mean_radius(0), mean_radius(1), mean_radius(2));
+    assert!(r0 > r1 * 1.5 && r1 > r2 * 1.5, "{r0} {r1} {r2}");
+    // Every branch narrows towards its tip.
+    for b in &s.branches {
+        assert!(b.radii.last().unwrap() < &b.radii[0]);
+    }
+    // The flare widens the base of the trunk; without it the base is the trunk radius.
+    assert!(s.branches[0].radii[0] > 0.3 * 1.3);
+    let straight = grow(&GrowParams {
+        flare: 0.0,
+        ..base_params()
+    });
+    assert!((straight.branches[0].radii[0] - 0.3).abs() < 1e-4);
+}
+
+#[test]
+fn branches_are_smooth_curves_without_kinks() {
+    for name in ["Oak", "Ancient Oak", "Birch", "Pine"] {
+        let s = skeleton_of(name, Quality::Balanced);
+        for b in s.branches.iter().filter(|b| b.points.len() > 2) {
+            for w in b.points.windows(3) {
+                let (a, c) = (normalize(sub(w[1], w[0])), normalize(sub(w[2], w[1])));
+                let angle = dot(a, c).clamp(-1.0, 1.0).acos().to_degrees();
+                // Broken stubs end in a short cap; everything else bends gently.
+                assert!(angle < 35.0, "{name}: a {angle}° kink on level {}", b.level);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_small_segment_budget_thins_the_whole_crown_evenly() {
+    use super::tree::{grow, GrowParams};
+    let tight = grow(&GrowParams {
+        levels: 4,
+        max_segments: 500,
+        ..base_params()
+    });
+    let limbs: Vec<usize> = tight
+        .branches
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.level == 1)
+        .map(|(i, _)| i)
+        .collect();
+    // Every main limb still carries leaves: either it has twigs or it became the leaf-bearing end.
+    let terminal_limbs = limbs
+        .iter()
+        .filter(|i| tight.branches[**i].terminal)
+        .count();
+    let twigs = tight.branches.iter().filter(|b| b.level >= 2).count();
+    assert!(twigs > 0);
+    assert!(
+        terminal_limbs < limbs.len(),
+        "the budget left {terminal_limbs} of {} limbs bare of twigs",
+        limbs.len()
+    );
+    let total: usize = tight.branches.iter().map(|b| b.points.len() - 1).sum();
+    assert!(total <= 500 + 40, "{total} segments");
+}
+
+#[test]
+fn leaves_grow_on_the_twigs_turned_to_the_light() {
+    let mut graph = preset("Oak").graph();
+    // Single-leaf cards (not twig cards) so every card is one leaf.
+    let texture = graph.nodes.iter().find(|n| n.op == "mat_cards").unwrap().id;
+    let index = super::ops::CARD_LABELS
+        .iter()
+        .position(|l| *l == "Leaves · Broadleaf Mix (atlas)")
+        .unwrap();
+    graph.set(texture, "card", index as f32);
+    let model = graph.build(Quality::Balanced).unwrap();
+    let leaves = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    // Faces lean up: the mean |normal.y| of the leaf triangles is above that of random cards (0.5).
+    let mut up = 0.0;
+    let mut n = 0.0;
+    for tri in leaves.indices.chunks_exact(3) {
+        let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| leaves.positions[i as usize]);
+        let normal = normalize(cross(sub(b, a), sub(c, a)));
+        if normal.iter().all(|v| v.is_finite()) {
+            up += normal[1].abs();
+            n += 1.0;
+        }
+    }
+    assert!(up / n > 0.6, "mean |n.y| {}", up / n);
+    // Dry leaves (cell 6: column 2, row 1) stay an exception, not one leaf in eight.
+    // (Midrib vertices only: an edge vertex sits on the border with the next cell.)
+    let midribs: Vec<&[f32; 2]> = leaves.uvs.iter().skip(1).step_by(3).collect();
+    let dry = midribs
+        .iter()
+        .filter(|uv| (uv[0] * 4.0) as u32 == 2 && (uv[1] * 2.0) as u32 == 1)
+        .count() as f32
+        / midribs.len() as f32;
+    assert!(dry < 0.05, "dry share {dry}");
+    // Leaves sit on the outer twigs: their mean height is inside the crown, above the trunk's fork.
+    let (lo, hi) = leaves.bounds();
+    let trunk = model.parts.iter().find(|p| p.name == "trunk").unwrap();
+    let (tlo, thi) = trunk.bounds();
+    assert!(
+        lo[1] > tlo[1] + (thi[1] - tlo[1]) * 0.15,
+        "leaves reach the ground"
+    );
+    assert!(hi[1] > thi[1] * 0.9);
+}
+
+#[test]
+fn leaves_come_in_clusters_and_twig_cards_carry_whole_sprigs() {
+    use super::tree::{leaf_cards, LeafCards};
+    let s = skeleton_of("Oak", Quality::Balanced);
+    let cards = |cluster: u32, twigs: bool| LeafCards {
+        density: 10.0,
+        size: 0.3,
+        inner_share: 0.5,
+        max_triangles: 1_000_000,
+        atlas: (4, 2),
+        fold: 0.5,
+        droop: 0.3,
+        rows: 2,
+        shade_cell: Some(4),
+        young_cell: Some(5),
+        rare_cell: Some(6),
+        cluster,
+        twigs,
+    };
+    // Same number of leaves, grouped at fewer points along the twigs.
+    let sites = |part: &super::mesh::Part| {
+        let per_leaf = 9; // 3 x (rows + 1) vertices
+        let mut bases = std::collections::HashSet::new();
+        for leaf in part.positions.chunks(per_leaf) {
+            let m = leaf[1];
+            bases.insert([
+                (m[0] * 20.0) as i32,
+                (m[1] * 20.0) as i32,
+                (m[2] * 20.0) as i32,
+            ]);
+        }
+        bases.len()
+    };
+    let single = leaf_cards(&s, cards(1, false), 1);
+    let clustered = leaf_cards(&s, cards(4, false), 1);
+    assert_eq!(single.triangle_count(), clustered.triangle_count());
+    assert!(
+        sites(&clustered) < sites(&single),
+        "clusters share their nodes"
+    );
+    // A twig card is a rectangle: its width does not narrow at the stalk like a leaf's.
+    let twig = leaf_cards(&s, cards(1, true), 1);
+    let width = |part: &super::mesh::Part, row: usize| {
+        let p = &part.positions;
+        length(sub(p[row * 3 + 2], p[row * 3]))
+    };
+    assert!(width(&twig, 0) > width(&twig, 1) * 0.9);
+    assert!(width(&single, 0) < width(&single, 1) * 0.5);
+    // The presets use the twig atlases, and the leaves node knows them once baked into a project.
+    let oak = preset("Oak").graph().build(Quality::Balanced).unwrap();
+    let foliage = oak.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(
+        matches!(&foliage.material, MaterialSpec::Cards(n) if *n == super::sprigs::BROADLEAF_SPRIGS)
+    );
+    assert!(super::ops::is_twig_material(&foliage.material));
+    assert!(super::ops::is_twig_material(&MaterialSpec::Project(
+        "Materials/Nature/atlas___pine_needles.mat".into(),
+        (4, 2)
+    )));
+    assert!(!super::ops::is_twig_material(&MaterialSpec::Cards(
+        "Atlas · Broadleaf"
+    )));
+    for (name, atlas) in [
+        ("Pine", super::sprigs::PINE_NEEDLES),
+        ("Spruce", super::sprigs::CONIFER_SPRAYS),
+        ("Autumn Maple", super::sprigs::AUTUMN_SPRIGS),
+    ] {
+        let model = preset(name).graph().build(Quality::Balanced).unwrap();
+        let leaves = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+        assert!(
+            matches!(&leaves.material, MaterialSpec::Cards(n) if *n == atlas),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn shrubs_grow_stems_from_the_ground_and_dead_trees_keep_broken_stubs() {
+    let shrub = skeleton_of("Shrub", Quality::Balanced);
+    assert!(
+        shrub.branches.iter().all(|b| b.level > 0),
+        "a bush has no trunk"
+    );
+    let stems = shrub
+        .branches
+        .iter()
+        .filter(|b| b.points[0][1].abs() < 1e-4)
+        .count();
+    assert!(stems >= 4, "{stems} stems from the ground");
+    let model = preset("Shrub").graph().build(Quality::Balanced).unwrap();
+    let (lo, hi) = model.bounds();
+    assert!(hi[1] < 2.5 && hi[0] - lo[0] > 0.8, "{lo:?} {hi:?}");
+    // A dead tree has some blunt stubs: their tip is still thick.
+    let dead = skeleton_of("Dead Tree", Quality::Balanced);
+    let stubs = dead
+        .branches
+        .iter()
+        .filter(|b| b.level > 0 && b.radii[b.radii.len() - 2] > b.radii[0] * 0.45)
+        .count();
+    assert!(stubs >= 2, "{stubs} broken stubs");
+}
+
+#[test]
+fn low_poly_crowns_are_solid_clumps_and_tiered_cones() {
+    // The pine is a trunk inside tiered cones: no branch tubes poke through them.
+    let pine = preset("Low-poly Pine")
+        .graph()
+        .build(Quality::Stylized)
+        .unwrap();
+    let trunk = pine.parts.iter().find(|p| p.name == "trunk").unwrap();
+    let cones = pine.parts.iter().find(|p| p.name == "leaves").unwrap();
+    let (tlo, thi) = trunk.bounds();
+    assert!(thi[0] - tlo[0] < 1.0, "only the trunk: {tlo:?} {thi:?}");
+    let (clo, chi) = cones.bounds();
+    assert!(chi[0] - clo[0] > 2.0 && chi[1] > thi[1] * 0.9);
+    assert!(cones.triangle_count() < 400);
+    // A library material baked into a project stays a solid colour in low poly.
+    assert!(super::ops::library_colour_of("Materials/Nature/atlas___broadleaf.mat").is_some());
+    let bark = super::ops::spec_for_label("Bark · Oak", Quality::Balanced).slug();
+    assert!(super::ops::library_colour_of(&format!("Materials/Nature/{bark}.mat")).is_some());
+    assert!(super::ops::library_colour_of("Materials/mine.mat").is_none());
+    let mut graph = preset("Low-poly Tree").graph();
+    let cards = graph.nodes.iter().find(|n| n.op == "mat_cards").unwrap().id;
+    let node = graph.node_mut(cards).unwrap();
+    node.op = "mat_project";
+    node.params = vec![4.0, 2.0];
+    node.strings = vec!["Materials/Nature/atlas___broadleaf.mat".into()];
+    let low = graph.build(Quality::Stylized).unwrap();
+    let crown = low.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(
+        matches!(crown.material, MaterialSpec::Solid { .. }),
+        "{:?}",
+        crown.material
+    );
+    // The same node is the project's own material at the other qualities.
+    let mid = graph.build(Quality::Balanced).unwrap();
+    let crown = mid.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(matches!(crown.material, MaterialSpec::Project(..)));
 }

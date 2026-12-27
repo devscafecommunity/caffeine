@@ -5,8 +5,8 @@ use crate::uikit::asset_kind::AssetKind;
 use crate::uikit::asset_wizard;
 use crate::uikit::behaviour;
 use crate::uikit::components::{
-    behaviour_picker, button, dock_overlay, gizmo, menu, panel, prefab_palette, scene_markers,
-    status, tabs, toolbar, transport, viewport_shader,
+    behaviour_picker, button, dock_overlay, gizmo, menu, panel, panel_palette, prefab_palette,
+    scene_markers, status, tabs, toolbar, transport, viewport_shader,
 };
 use crate::uikit::dryad;
 use crate::uikit::generators::{self, MaterialGraph};
@@ -78,6 +78,7 @@ fn is_passive(message: &Message) -> bool {
                 | Message::ViewportResized(_, _)
                 | Message::ViewportMoved(_)
                 | Message::TerrainBrushCursor { .. }
+                | Message::TerrainModifiers { .. }
                 | Message::PointerReleased
                 | Message::TabEnter(_, _)
                 | Message::TabExit(_, _)
@@ -237,6 +238,13 @@ fn keyboard_event_message(event: iced::keyboard::Event) -> Option<Message> {
                         return Some(Message::GizmoShortcut(key));
                     }
                 }
+                if let iced::keyboard::Key::Character(character) = key.as_ref() {
+                    match character {
+                        "[" => return Some(Message::TerrainBrushRadius(1.0 / 1.15)),
+                        "]" => return Some(Message::TerrainBrushRadius(1.15)),
+                        _ => {}
+                    }
+                }
                 if matches!(
                     key.as_ref(),
                     iced::keyboard::Key::Character(character)
@@ -266,6 +274,13 @@ fn keyboard_event_message(event: iced::keyboard::Event) -> Option<Message> {
                         && modifiers.shift() =>
                 {
                     Some(Message::OpenDryadNodes)
+                }
+                iced::keyboard::Key::Character(character)
+                    if character.eq_ignore_ascii_case("p")
+                        && modifiers.control()
+                        && !modifiers.shift() =>
+                {
+                    Some(Message::TogglePanelPalette)
                 }
                 iced::keyboard::Key::Character(character)
                     if character.eq_ignore_ascii_case("o") && modifiers.control() =>
@@ -323,6 +338,11 @@ fn keyboard_event_message(event: iced::keyboard::Event) -> Option<Message> {
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter) => {
                     Some(Message::TogglePlay)
                 }
+                iced::keyboard::Key::Named(
+                    iced::keyboard::key::Named::Backspace | iced::keyboard::key::Named::Delete,
+                ) => Some(Message::TerrainPath(
+                    crate::uikit::panels::terrain_path::Edit::RemoveLast,
+                )),
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::F5) => {
                     Some(Message::AssetRefresh)
                 }
@@ -342,7 +362,9 @@ fn keyboard_event_message(event: iced::keyboard::Event) -> Option<Message> {
                 fly_key(&key).map(|key| Message::ViewportKey(key, false))
             }
         }
-        _ => None,
+        iced::keyboard::Event::ModifiersChanged(modifiers) => Some(Message::TerrainModifiers {
+            ctrl: modifiers.control(),
+        }),
     }
 }
 
@@ -448,6 +470,10 @@ enum PaneKind {
     Environment,
     Audio,
     Performance,
+    TerrainBrush,
+    TerrainPaint,
+    TerrainVegetation,
+    TerrainPath,
     PhaseShift,
     Rig2d,
     Profiler,
@@ -543,6 +569,9 @@ enum Message {
     #[cfg_attr(not(feature = "agent"), allow(dead_code))]
     CloseScene,
     ToggleMenu(MenuId),
+    TogglePanelPalette,
+    PanelPaletteSearch(String),
+    GoToPane(PaneKind),
     CloseMenu,
     ToggleConsoleFilter(LogLevel),
     Layout(LayoutPreset),
@@ -667,6 +696,57 @@ enum Message {
     ShowAudio,
     Performance(crate::uikit::panels::performance::Edit),
     ShowPerformance,
+    /// An edit of the Terrain Brush panel (library, brush settings, the tool's switch).
+    TerrainBrush(crate::uikit::panels::terrain_brush::Edit),
+    ShowTerrainBrush,
+    /// An edit of the Terrain Paint panel (palette, paint brush, auto-layering, the tool's switch).
+    TerrainPaint(crate::uikit::panels::terrain_paint::Edit),
+    ShowTerrainPaint,
+    /// An edit of the Terrain Vegetation panel (species, brush, procedural source, the tool's switch).
+    TerrainVegetation(crate::uikit::panels::terrain_vegetation::Edit),
+    ShowTerrainVegetation,
+    TerrainPath(crate::uikit::panels::terrain_path::Edit),
+    ShowTerrainPath,
+    /// Bakes the selected species' recipe (the `terrain_vegetation_bake_recipe` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainVegetationBakeRecipe {
+        variants: Option<u32>,
+    },
+    /// One whole vegetation stroke along world-space points, metres (the `terrain_vegetation_stroke` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainVegetationStroke {
+        terrain: Option<u32>,
+        points: Vec<[f64; 3]>,
+    },
+    /// Removes every auto-layering rule (the `terrain_paint_rule` agent action with `clear`).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainPaintClearRules,
+    /// Applies the rules, with a fallback layer when given (the `terrain_paint_autolayer` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainPaintApplyRules {
+        fallback: Option<usize>,
+    },
+    /// One whole paint stroke along world-space points, metres (the `terrain_paint_stroke` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainPaintStroke {
+        terrain: Option<u32>,
+        points: Vec<[f64; 3]>,
+    },
+    /// One whole sculpting stroke along world-space points, metres (the `terrain_brush_stroke` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainBrushStroke {
+        terrain: Option<u32>,
+        points: Vec<[f64; 3]>,
+    },
+    /// `[` and `]`: the brush radius is multiplied by this.
+    TerrainBrushRadius(f32),
+    /// Selects the library brush with this name (the `terrain_brush_select` agent action).
+    #[cfg_attr(not(feature = "agent"), allow(dead_code))]
+    TerrainBrushSelectNamed(String),
+    /// Ctrl is held or released (inverts the brush's mode).
+    TerrainModifiers {
+        ctrl: bool,
+    },
     PhaseShift(phaseshift_panel::Edit),
     ShowPhaseShift,
     Rig2d(rig2d_panel::Edit),
@@ -828,6 +908,10 @@ struct App {
     viewport_frames: u32,
     viewport_hovered: bool,
     terrain_cursor: terraincursor::State,
+    terrain_editor: terraineditor::State,
+    terrain_paint: terrainpaint::State,
+    terrain_vegetation: terrainvegetation::State,
+    terrain_path: terrainpath::State,
     /// The scene holds a water surface, so the editor keeps stepping the engine for it.
     has_water: bool,
     water_scan: u32,
@@ -892,6 +976,8 @@ struct App {
     material_environment_search: String,
     /// Script picker opened by the inspector's "Add Behaviour".
     behaviour_picker: bool,
+    /// The Go to panel list: the search text while it is open.
+    panel_palette: Option<String>,
     behaviour_search: String,
     material_asset_picker: bool,
     material_asset_search: String,
@@ -994,6 +1080,10 @@ impl PaneKind {
             PaneKind::Environment => "Environment",
             PaneKind::Audio => "Audio",
             PaneKind::Performance => "Performance",
+            PaneKind::TerrainBrush => "Terrain Brush",
+            PaneKind::TerrainPaint => "Terrain Paint",
+            PaneKind::TerrainVegetation => "Terrain Vegetation",
+            PaneKind::TerrainPath => "Terrain Path",
             PaneKind::PhaseShift => "PhaseShift",
             PaneKind::Rig2d => "Rig 2D",
             PaneKind::Profiler => "Profiler",
@@ -1023,6 +1113,10 @@ impl PaneKind {
             PaneKind::Environment => id::PANE_TAB_ENVIRONMENT,
             PaneKind::Audio => id::PANE_TAB_AUDIO,
             PaneKind::Performance => id::PANE_TAB_PERFORMANCE,
+            PaneKind::TerrainBrush => id::PANE_TAB_TERRAIN_BRUSH,
+            PaneKind::TerrainPaint => id::PANE_TAB_TERRAIN_PAINT,
+            PaneKind::TerrainVegetation => id::PANE_TAB_TERRAIN_VEGETATION,
+            PaneKind::TerrainPath => id::PANE_TAB_TERRAIN_PATH,
             PaneKind::PhaseShift => id::PANE_TAB_PHASESHIFT,
             PaneKind::Rig2d => id::PANE_TAB_RIG2D,
             PaneKind::Profiler => id::PANE_TAB_PROFILER,
@@ -1078,6 +1172,10 @@ impl App {
                         PaneKind::Inspector,
                         PaneKind::Profiler,
                         PaneKind::Performance,
+                        PaneKind::TerrainBrush,
+                        PaneKind::TerrainPaint,
+                        PaneKind::TerrainVegetation,
+                        PaneKind::TerrainPath,
                         PaneKind::Photon,
                         PaneKind::Environment,
                         PaneKind::Audio,
@@ -1232,6 +1330,10 @@ impl App {
             viewport_frames: 0,
             viewport_hovered: false,
             terrain_cursor: terraincursor::State::default(),
+            terrain_editor: terraineditor::State::default(),
+            terrain_paint: terrainpaint::State::default(),
+            terrain_vegetation: terrainvegetation::State::default(),
+            terrain_path: terrainpath::State::default(),
             has_water: false,
             water_scan: 0,
             viewport_last_tick: None,
@@ -1293,6 +1395,7 @@ impl App {
             material_environment_picker: false,
             material_environment_search: String::new(),
             behaviour_picker: false,
+            panel_palette: None,
             behaviour_search: String::new(),
             material_asset_picker: false,
             material_asset_search: String::new(),
@@ -1887,14 +1990,27 @@ impl App {
         self.refresh_components();
     }
 
+    /// Applies one step of the timeline: a terrain stroke moves only its record (the scene is the same on both
+    /// sides of it); anything else restores the scene snapshot.
+    fn apply_history_move(&mut self, moved: &history::Moved) {
+        match moved.stroke {
+            Some(stroke) => self.move_terrain_stroke(stroke),
+            None => self.apply_history_state(moved.state.clone()),
+        }
+        // The palette, the layer map and the vegetation are edited by records and by scene restores: read them again.
+        self.refresh_paint_state();
+        self.refresh_vegetation_state();
+    }
+
     fn undo(&mut self) {
         if self.generator_is_active() {
             self.undo_generator();
             return;
         }
-        if let Some((name, state)) = self.history.undo() {
-            self.apply_history_state(state);
-            self.log(LogLevel::Action, format!("Undo {name}"));
+        self.finish_terrain_stroke();
+        if let Some(moved) = self.history.undo_step() {
+            self.apply_history_move(&moved);
+            self.log(LogLevel::Action, format!("Undo {}", moved.name));
         }
     }
 
@@ -1903,9 +2019,10 @@ impl App {
             self.redo_generator();
             return;
         }
-        if let Some((name, state)) = self.history.redo() {
-            self.apply_history_state(state);
-            self.log(LogLevel::Action, format!("Redo {name}"));
+        self.finish_terrain_stroke();
+        if let Some(moved) = self.history.redo_step() {
+            self.apply_history_move(&moved);
+            self.log(LogLevel::Action, format!("Redo {}", moved.name));
         }
     }
 
@@ -7402,6 +7519,7 @@ impl App {
                 self.hierarchy_root_hover = false;
             }
             Message::PointerReleased => {
+                self.finish_terrain_stroke();
                 self.finish_tab_drag();
                 self.finish_hierarchy_drag();
                 self.asset_drag = None;
@@ -7688,6 +7806,65 @@ impl App {
             Message::ShowAudio => self.show_audio_pane(),
             Message::Performance(edit) => self.edit_performance(edit),
             Message::ShowPerformance => self.show_performance_pane(),
+            Message::TerrainBrush(edit) => self.edit_terrain_brush(edit),
+            Message::ShowTerrainBrush => self.show_terrain_brush_pane(),
+            Message::TerrainPaint(edit) => self.edit_terrain_paint(edit),
+            Message::ShowTerrainPaint => self.show_terrain_paint_pane(),
+            Message::TerrainVegetation(edit) => self.edit_terrain_vegetation(edit),
+            Message::ShowTerrainVegetation => self.show_terrain_vegetation_pane(),
+            Message::TerrainPath(edit) => self.edit_terrain_path(edit),
+            Message::ShowTerrainPath => self.show_terrain_path_pane(),
+            Message::TerrainVegetationBakeRecipe { variants } => {
+                self.refresh_vegetation_state();
+                if let Some(count) = variants {
+                    self.terrain_vegetation.recipe_variants = count.clamp(1, 8);
+                }
+                self.edit_terrain_vegetation(
+                    crate::uikit::panels::terrain_vegetation::Edit::BakeRecipe,
+                );
+            }
+            Message::TerrainVegetationStroke { terrain, points } => {
+                if let Err(error) = self.vegetation_stroke_along(terrain, &points) {
+                    self.log(LogLevel::Error, format!("Terrain vegetation: {error}"));
+                    self.terrain_vegetation.status = Some(format!("Could not plant: {error}"));
+                }
+            }
+            Message::TerrainPaintClearRules => self.terrain_paint.rules.clear(),
+            Message::TerrainPaintApplyRules { fallback } => {
+                if let Some(fallback) = fallback {
+                    self.edit_terrain_paint(crate::uikit::panels::terrain_paint::Edit::Fallback(
+                        fallback,
+                    ));
+                }
+                self.edit_terrain_paint(crate::uikit::panels::terrain_paint::Edit::ApplyRules);
+            }
+            Message::TerrainPaintStroke { terrain, points } => {
+                if let Err(error) = self.paint_stroke_along(terrain, &points) {
+                    self.log(LogLevel::Error, format!("Terrain paint: {error}"));
+                    self.terrain_paint.status = Some(format!("Could not paint: {error}"));
+                }
+            }
+            Message::TerrainBrushStroke { terrain, points } => {
+                if let Err(error) = self.terrain_stroke_along(terrain, &points) {
+                    self.log(LogLevel::Error, format!("Terrain brush: {error}"));
+                    self.terrain_editor.status = Some(format!("Could not sculpt: {error}"));
+                }
+            }
+            Message::TerrainBrushSelectNamed(name) => {
+                if !self.select_terrain_brush_named(&name) {
+                    self.terrain_editor.status = Some(format!("No brush called {name}"));
+                }
+            }
+            Message::TerrainBrushRadius(factor) => {
+                if self.terrain_paint.active {
+                    self.scale_paint_brush(factor);
+                } else if self.terrain_vegetation.active {
+                    self.scale_vegetation_brush(factor);
+                } else if self.terrain_editor.active {
+                    self.scale_terrain_brush(factor);
+                }
+            }
+            Message::TerrainModifiers { ctrl } => self.terrain_editor.invert = ctrl,
             Message::Profiler(edit) => self.edit_profiler(edit),
             Message::ShowProfiler => self.show_profiler_pane(),
             Message::ProfilerRefresh => {
@@ -7874,7 +8051,14 @@ impl App {
                     }
                 }
             }
-            Message::TogglePlay => self.toggle_play(),
+            Message::TogglePlay => {
+                // With the path tool on and a path drawn, Enter applies it instead of starting the game.
+                if self.terrain_path.active && self.terrain_path.points.len() >= 2 {
+                    self.apply_path();
+                } else {
+                    self.toggle_play();
+                }
+            }
             Message::StopPlay => self.stop_play(),
             Message::ShowGameplay => self.show_gameplay_pane(),
             Message::ShowCameraPreview => self.show_camera_preview_pane(),
@@ -7957,6 +8141,10 @@ impl App {
             }
             Message::ViewportTick => {
                 self.poll_pack_job();
+                // A recipe edited in the Nature Generator reaches the plants that use it.
+                if self.terrain_vegetation.info.is_some_and(|i| i.enabled) {
+                    self.sync_vegetation_recipes(false);
+                }
                 let dt = self
                     .viewport_last_tick
                     .map_or(1.0 / 60.0, |last| last.elapsed().as_secs_f32())
@@ -8044,6 +8232,15 @@ impl App {
             }
             Message::ViewportPressed(button) => {
                 self.viewport_hovered = true;
+                if button == mouse::Button::Left {
+                    // With the sculpting tool on, a press on the terrain starts a stroke instead of an orbit.
+                    // The path tool takes the press first: it drops or grabs a point.
+                    if !self.path_press() {
+                        self.begin_terrain_stroke();
+                    }
+                } else if button == mouse::Button::Right {
+                    self.path_right_press();
+                }
                 self.viewport_drag = Some(ViewportDrag {
                     button,
                     last: None,
@@ -8057,6 +8254,10 @@ impl App {
                 }
             }
             Message::ViewportReleased(button) => {
+                if button == mouse::Button::Left {
+                    self.path_release();
+                    self.finish_terrain_stroke();
+                }
                 if button == mouse::Button::Left
                     && self.texture_set_paint_mode
                     && self.texture_set_painting
@@ -8067,7 +8268,10 @@ impl App {
                     self.finish_world_stroke();
                 }
                 if let Some(drag) = self.viewport_drag.take() {
-                    if button == mouse::Button::Right && drag.distance < 4.0 {
+                    if button == mouse::Button::Right
+                        && drag.distance < 4.0
+                        && !std::mem::take(&mut self.terrain_path.swallow_right)
+                    {
                         self.focus_selection();
                     }
                 }
@@ -8075,6 +8279,14 @@ impl App {
             Message::ViewportMoved(point) => {
                 self.viewport_hovered = true;
                 self.update_terrain_cursor(point);
+                // A grabbed path handle follows the ground under the mouse instead of orbiting.
+                if self.path_move(point) {
+                    if let Some(drag) = self.viewport_drag.as_mut() {
+                        drag.distance += 1.0;
+                        drag.last = Some(point);
+                    }
+                    return;
+                }
                 // The World tab's Remove brush paints instead of orbiting.
                 let left_drag = self
                     .viewport_drag
@@ -8084,6 +8296,14 @@ impl App {
                     if let Some(cursor) = self.terrain_cursor_at(point) {
                         self.world_brush_dab(cursor.center);
                     }
+                    if let Some(drag) = self.viewport_drag.as_mut() {
+                        drag.distance += 1.0;
+                        drag.last = Some(point);
+                    }
+                    return;
+                }
+                if self.terrain_editor.stroke.is_some() {
+                    self.extend_terrain_stroke();
                     if let Some(drag) = self.viewport_drag.as_mut() {
                         drag.distance += 1.0;
                         drag.last = Some(point);
@@ -8170,8 +8390,33 @@ impl App {
                 };
             }
             Message::CloseMenu => {
+                let menu_was_open = self.open_menu.is_some()
+                    || self.hierarchy_menu.is_some()
+                    || self.panel_palette.is_some();
+                self.panel_palette = None;
                 self.open_menu = None;
                 self.hierarchy_menu = None;
+                // Escape with nothing to close starts a path over.
+                if !menu_was_open {
+                    self.cancel_path();
+                }
+            }
+            Message::TogglePanelPalette => {
+                self.panel_palette = if self.panel_palette.is_some() {
+                    None
+                } else {
+                    self.open_menu = None;
+                    Some(String::new())
+                };
+            }
+            Message::PanelPaletteSearch(text) => {
+                if self.panel_palette.is_some() {
+                    self.panel_palette = Some(text);
+                }
+            }
+            Message::GoToPane(kind) => {
+                self.panel_palette = None;
+                self.go_to_pane(kind);
             }
             Message::ToggleConsoleFilter(level) => {
                 if !self.console_filters.remove(&level) {
@@ -8184,6 +8429,20 @@ impl App {
                 self.viewport_hovered = false;
                 self.fly_keys.clear();
             }
+        }
+    }
+
+    /// The titles that split a menu into groups: `(index of the first item, title)`.
+    fn menu_headings(menu: MenuId) -> &'static [(usize, &'static str)] {
+        match menu {
+            MenuId::View => &[
+                (0, "Panels"),
+                (10, "Generators"),
+                (15, "Terrain tools"),
+                (19, "Viewport"),
+                (28, "Layout"),
+            ],
+            _ => &[],
         }
     }
 
@@ -8298,16 +8557,10 @@ impl App {
                 341.0,
                 vec![
                     menu::Item {
-                        id: id::SHOW_TERRAIN_GENERATOR,
-                        label: "Terrain Generator",
-                        shortcut: None,
-                        message: Message::ShowTerrainGenerator,
-                    },
-                    menu::Item {
-                        id: id::SHOW_PHOTON,
-                        label: "Photon (Global Illumination)",
-                        shortcut: None,
-                        message: Message::ShowPhoton,
+                        id: id::SHOW_PANEL_PALETTE,
+                        label: "Go to Panel…",
+                        shortcut: Some("Ctrl+P"),
+                        message: Message::TogglePanelPalette,
                     },
                     menu::Item {
                         id: id::SHOW_GAMEPLAY,
@@ -8328,6 +8581,24 @@ impl App {
                         message: Message::ShowPerformance,
                     },
                     menu::Item {
+                        id: id::SHOW_PROFILER,
+                        label: "Profiler (Timed Scopes, GPU)",
+                        shortcut: None,
+                        message: Message::ShowProfiler,
+                    },
+                    menu::Item {
+                        id: id::SHOW_PHOTON,
+                        label: "Photon (Global Illumination)",
+                        shortcut: None,
+                        message: Message::ShowPhoton,
+                    },
+                    menu::Item {
+                        id: id::SHOW_ENVIRONMENT,
+                        label: "Environment (Clouds, Fog, Rain)",
+                        shortcut: None,
+                        message: Message::ShowEnvironment,
+                    },
+                    menu::Item {
                         id: id::SHOW_AUDIO,
                         label: "Audio (Volumetric Sound)",
                         shortcut: None,
@@ -8346,22 +8617,10 @@ impl App {
                         message: Message::ShowRig2d,
                     },
                     menu::Item {
-                        id: id::SHOW_ENVIRONMENT,
-                        label: "Environment (Clouds, Fog, Rain)",
+                        id: id::SHOW_TERRAIN_GENERATOR,
+                        label: "Terrain Generator",
                         shortcut: None,
-                        message: Message::ShowEnvironment,
-                    },
-                    menu::Item {
-                        id: id::SHOW_PROFILER,
-                        label: "Profiler (Timed Scopes, GPU)",
-                        shortcut: None,
-                        message: Message::ShowProfiler,
-                    },
-                    menu::Item {
-                        id: id::SHOW_WATER_GENERATOR,
-                        label: "Water Generator",
-                        shortcut: None,
-                        message: Message::ShowWaterGenerator,
+                        message: Message::ShowTerrainGenerator,
                     },
                     menu::Item {
                         id: id::SHOW_WORLD,
@@ -8376,10 +8635,40 @@ impl App {
                         message: Message::ShowNatureGenerator,
                     },
                     menu::Item {
+                        id: id::SHOW_WATER_GENERATOR,
+                        label: "Water Generator",
+                        shortcut: None,
+                        message: Message::ShowWaterGenerator,
+                    },
+                    menu::Item {
                         id: id::SHOW_TEXTURE_GENERATOR,
                         label: "Texture Generator",
                         shortcut: None,
                         message: Message::ShowTextureGenerator,
+                    },
+                    menu::Item {
+                        id: id::SHOW_TERRAIN_BRUSH,
+                        label: "Terrain Brush (Sculpt)",
+                        shortcut: None,
+                        message: Message::ShowTerrainBrush,
+                    },
+                    menu::Item {
+                        id: id::SHOW_TERRAIN_PAINT,
+                        label: "Terrain Paint (Materials)",
+                        shortcut: None,
+                        message: Message::ShowTerrainPaint,
+                    },
+                    menu::Item {
+                        id: id::SHOW_TERRAIN_VEGETATION,
+                        label: "Terrain Vegetation (Plants)",
+                        shortcut: None,
+                        message: Message::ShowTerrainVegetation,
+                    },
+                    menu::Item {
+                        id: id::SHOW_TERRAIN_PATH,
+                        label: "Terrain Path (Roads and Rivers)",
+                        shortcut: None,
+                        message: Message::ShowTerrainPath,
                     },
                     menu::Item {
                         id: id::FOCUS_SELECTION,
@@ -8760,7 +9049,8 @@ impl App {
         } else if let Some(menu) = self.open_menu {
             let (x, items) = self.menu_items(menu);
             let overlay =
-                iced::widget::mouse_area(menu::overlay(x, items)).on_press(Message::CloseMenu);
+                iced::widget::mouse_area(menu::overlay(x, items, Self::menu_headings(menu)))
+                    .on_press(Message::CloseMenu);
             iced::widget::stack([base, overlay.into()]).into()
         } else if let Some(_node) = self.generator_texture_target {
             let search = self.generator_texture_search.to_lowercase();
@@ -8870,6 +9160,23 @@ impl App {
             .on_press(Message::NatureGen(
                 nature_generator_panel::Edit::PickerClose,
             ));
+            iced::widget::stack([base, overlay.into()]).into()
+        } else if let Some(search) = self.panel_palette.as_deref() {
+            let palette = panel_palette::view(
+                self.panel_palette_sections(search),
+                search,
+                panel_palette::Callbacks {
+                    on_search: Box::new(Message::PanelPaletteSearch),
+                    on_close: Message::TogglePanelPalette,
+                },
+            );
+            let overlay = iced::widget::mouse_area(
+                container(iced::widget::mouse_area(palette).on_press(Message::Noop))
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center(Length::Fill),
+            )
+            .on_press(Message::TogglePanelPalette);
             iced::widget::stack([base, overlay.into()]).into()
         } else if self.behaviour_picker {
             let catalog = behaviour::catalog(&self.component_types, &self.components, &self.assets);
@@ -9180,8 +9487,16 @@ impl App {
             .detach
             .supported
             .then(|| (id::pane_detach(&format!("{pane:?}")), Message::Detach(pane)));
+        // The list of every panel is the way to a tab the strip scrolls out of sight.
+        let more = (group.pages.len() > 3).then(|| {
+            (
+                id::pane_more(&format!("{pane:?}")),
+                Message::TogglePanelPalette,
+            )
+        });
         let controls = |split| {
             tabs::controls(
+                more.clone(),
                 detach.clone(),
                 split,
                 (
@@ -9406,6 +9721,8 @@ impl App {
                     show_markers: self.show_markers && self.engine.is_some(),
                     selected_entity: self.entities.get(self.selected).map(|entity| entity.id),
                     brush_cursor: self.terrain_cursor.cursor.as_ref(),
+                    path: (self.terrain_path.active || !self.terrain_path.points.is_empty())
+                        .then(|| (&self.terrain_path.overlay, self.path_ghost())),
                     target: self
                         .entities
                         .get(self.selected)
@@ -9682,6 +9999,129 @@ impl App {
                 "Camera",
                 None,
                 self.camera_preview_view(),
+            ),
+            PaneKind::TerrainPath => (
+                id::PANE_TERRAIN_PATH,
+                "Terrain Path",
+                Some(panels::terrain_path::summary(
+                    self.terrain_path.active,
+                    self.terrain_path.kind,
+                    self.terrain_path.points.len(),
+                )),
+                {
+                    panels::terrain_path::view(
+                        panels::terrain_path::View {
+                            active: self.terrain_path.active,
+                            terrain: self.terrain_path.terrain_name.as_deref(),
+                            kind: self.terrain_path.kind,
+                            preset: self.terrain_path.preset,
+                            width_m: self.terrain_path.width_m,
+                            shoulder_m: self.terrain_path.shoulder_m,
+                            depth_m: self.terrain_path.depth_m,
+                            smooth_m: self.terrain_path.smooth_m,
+                            grade_percent: self.terrain_path.grade_percent,
+                            layer: self.terrain_path.layer,
+                            layer_names: &self.terrain_path.layer_names,
+                            layer_strength: self.terrain_path.layer_strength,
+                            write_mask: self.terrain_path.write_mask,
+                            mask_name: &self.terrain_path.mask_name,
+                            points: &self.terrain_path.rows,
+                            selected: self.terrain_path.selected,
+                            stats: self.terrain_path.stats.as_ref(),
+                            profile: &self.terrain_path.profile,
+                            status: self.terrain_path.status.as_deref(),
+                        },
+                        Message::TerrainPath,
+                    )
+                },
+            ),
+            PaneKind::TerrainVegetation => (
+                id::PANE_TERRAIN_VEGETATION,
+                "Terrain Vegetation",
+                Some(panels::terrain_vegetation::summary(
+                    self.terrain_vegetation.active,
+                    self.terrain_vegetation.info,
+                )),
+                panels::terrain_vegetation::view(
+                    panels::terrain_vegetation::View {
+                        active: self.terrain_vegetation.active,
+                        terrain: self.terrain_vegetation.terrain_name.as_deref(),
+                        info: self.terrain_vegetation.info,
+                        species: &self.terrain_vegetation.species,
+                        selected: self.terrain_vegetation.selected,
+                        tool: self.terrain_vegetation.tool,
+                        radius: self.terrain_vegetation.radius,
+                        strength: self.terrain_vegetation.strength,
+                        spacing: self.terrain_vegetation.spacing,
+                        per_100m2: self.terrain_vegetation.per_100m2,
+                        amount: self.terrain_vegetation.amount,
+                        only: self.terrain_vegetation.only,
+                        respect_rules: self.terrain_vegetation.respect_rules,
+                        shared_shape: self.terrain_vegetation.shared_shape,
+                        seed: self.terrain_vegetation.seed,
+                        masks: &self.terrain_vegetation.masks,
+                        recipe_variants: self.terrain_vegetation.recipe_variants,
+                        status: self.terrain_vegetation.status.as_deref(),
+                    },
+                    Message::TerrainVegetation,
+                ),
+            ),
+            PaneKind::TerrainPaint => (
+                id::PANE_TERRAIN_PAINT,
+                "Terrain Paint",
+                Some(panels::terrain_paint::summary(
+                    self.terrain_paint.active,
+                    self.terrain_paint.layers,
+                )),
+                panels::terrain_paint::view(
+                    panels::terrain_paint::View {
+                        active: self.terrain_paint.active,
+                        terrain: self.terrain_paint.terrain_name.as_deref(),
+                        layers: self.terrain_paint.layers,
+                        palette: &self.terrain_paint.palette,
+                        selected: self.terrain_paint.selected,
+                        mode: self.terrain_paint.mode,
+                        from_layer: self.terrain_paint.from_layer,
+                        radius: self.terrain_paint.radius,
+                        strength: self.terrain_paint.strength,
+                        spacing: self.terrain_paint.spacing,
+                        falloff: self.terrain_paint.falloff,
+                        shared_shape: self.terrain_paint.shared_shape,
+                        rules: &self.terrain_paint.rules,
+                        fallback: self.terrain_paint.fallback,
+                        status: self.terrain_paint.status.as_deref(),
+                        masks: &self.terrain_paint.masks,
+                        mask_selected: self.terrain_paint.mask_selected.as_deref(),
+                        mask_target: self.terrain_paint.mask_target,
+                        mask_value: self.terrain_paint.mask_value,
+                        new_mask_name: &self.terrain_paint.new_mask_name,
+                    },
+                    Message::TerrainPaint,
+                ),
+            ),
+            PaneKind::TerrainBrush => (
+                id::PANE_TERRAIN_BRUSH,
+                "Terrain Brush",
+                Some(panels::terrain_brush::summary(
+                    self.terrain_editor.active,
+                    &self.terrain_editor.working,
+                )),
+                {
+                    panels::terrain_brush::view(
+                        panels::terrain_brush::View {
+                            active: self.terrain_editor.active,
+                            has_terrain: self.terrain_editor.terrain_present,
+                            search: &self.terrain_editor.search,
+                            categories: self.terrain_editor.categories(),
+                            category: self.terrain_editor.category.as_deref(),
+                            entries: self.terrain_brush_entries(),
+                            selected: Some(self.terrain_editor.selected),
+                            brush: &self.terrain_editor.working,
+                            status: self.terrain_editor.status.as_deref(),
+                        },
+                        Message::TerrainBrush,
+                    )
+                },
             ),
             PaneKind::Performance => (
                 id::PANE_PERFORMANCE,
@@ -10537,6 +10977,7 @@ mod detach;
 mod environment;
 mod filebrowser;
 mod naturegen;
+mod panelpalette;
 mod performance;
 mod phaseshift;
 mod photon;
@@ -10546,8 +10987,12 @@ mod recipes;
 mod scatter;
 mod sceneview;
 mod terraincursor;
+mod terraineditor;
 mod terrainformat;
 mod terraingen;
+mod terrainpaint;
+mod terrainpath;
+mod terrainvegetation;
 mod texturegen;
 mod watergen;
 mod workspace;

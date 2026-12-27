@@ -111,6 +111,17 @@ add_library(caffeine-core
     src/caffeine/terrain/TerrainSculptor.cpp
     src/caffeine/terrain/edit/TerrainTiles.cpp
     src/caffeine/terrain/edit/TerrainStroke.cpp
+    src/caffeine/terrain/edit/BrushStamps.cpp
+    src/caffeine/terrain/edit/BrushPreset.cpp
+    src/caffeine/terrain/paint/TerrainPalette.cpp
+    src/caffeine/terrain/paint/TerrainLayerMap.cpp
+    src/caffeine/terrain/paint/TerrainPaintStroke.cpp
+    src/caffeine/terrain/paint/TerrainMaskPaint.cpp
+    src/caffeine/terrain/spline/TerrainSpline.cpp
+    src/caffeine/terrain/paint/TerrainAutoLayer.cpp
+    src/caffeine/terrain/vegetation/VegetationSpecies.cpp
+    src/caffeine/terrain/vegetation/TerrainVegetation.cpp
+    src/caffeine/terrain/vegetation/VegetationStroke.cpp
     src/caffeine/terrain/TerrainContainer.cpp
     src/caffeine/terrain/TerrainLodSystem.cpp
     src/caffeine/terrain/TerrainSplatmap.cpp
@@ -231,6 +242,8 @@ else()
                 "scene_foliage_vert|vertex|scene_foliage.vert"
                 "scene_foliage_instanced_vert|vertex|scene_foliage_instanced.vert"
                 "shadow_foliage_vert|vertex|shadow_foliage.vert"
+                "shadow_instanced_vert|vertex|shadow_instanced.vert"
+                "shadow_foliage_instanced_vert|vertex|shadow_foliage_instanced.vert"
                 "water_vert|vertex|water.vert"
                 "fullscreen_vert|vertex|fullscreen.vert"
                 "sky_frag|fragment|sky.frag"
@@ -267,6 +280,7 @@ else()
                 "micromesh_compact|compute|micromesh_compact.comp"
                 "micromesh_reset|compute|micromesh_reset.comp"
                 "micromesh_hzb|compute|micromesh_hzb.comp"
+                "vegetation_cull|compute|vegetation_cull.comp"
             )
             set(_caffeine_shader_headers)
             set(_caffeine_shader_cat_commands)
@@ -298,6 +312,8 @@ else()
             src/caffeine/render/ShaderBytecode.cpp
             src/caffeine/render/ShaderCompiler.cpp
             src/caffeine/render/GpuTextureCache.cpp
+            src/caffeine/render/TerrainVegetationGpu.cpp
+            src/caffeine/render/VegetationLod.cpp
             src/caffeine/render/GpuSceneRenderer.cpp
             src/caffeine/render/PostProcessStack.cpp
             src/caffeine/render/MinZPyramid.cpp

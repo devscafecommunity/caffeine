@@ -41,6 +41,11 @@ set(CAFFEINE_TEST_SOURCES
     test_terrain.cpp
     test_terrain_masks.cpp
     test_terrain_edit.cpp
+    test_terrain_brushes.cpp
+    test_terrain_paint.cpp
+    test_terrain_mask_paint.cpp
+    test_terrain_spline.cpp
+    test_terrain_vegetation.cpp
     test_terrain_container.cpp
     test_octree.cpp
     test_skeletal_animation.cpp
@@ -70,6 +75,7 @@ if(SDL3_FOUND)
         test_rhi.cpp
         test_batchrenderer.cpp
         test_audio.cpp
+        test_vegetation_lod.cpp
     )
 endif()
 

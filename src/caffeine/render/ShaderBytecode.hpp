@@ -21,6 +21,8 @@ enum class BuiltinShader : u8 {
     SceneFoliageVertex,
     SceneFoliageInstancedVertex,
     ShadowFoliageVertex,
+    ShadowInstancedVertex,
+    ShadowFoliageInstancedVertex,
     WaterVertex,
     FullscreenVertex,
     SkyFragment,
@@ -57,6 +59,7 @@ enum class BuiltinShader : u8 {
     MicromeshCompact,
     MicromeshReset,
     MicromeshHzb,
+    VegetationCull,
 };
 
 struct ShaderBytecodeView {

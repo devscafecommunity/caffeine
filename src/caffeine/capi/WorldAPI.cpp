@@ -1,4 +1,4 @@
-// World Composer C ABI (v28): a session-free wrapper over src/caffeine/world. See EngineAPI.h.
+// World Composer C ABI (v32): a session-free wrapper over src/caffeine/world. See EngineAPI.h.
 
 #include "caffeine/capi/EngineAPI.h"
 

@@ -49,7 +49,7 @@ namespace IO = SceneSerializerIO;
 
 namespace {
 
-constexpr u32 kTerrainBlobVersion = 11;
+constexpr u32 kTerrainBlobVersion = 13;
 constexpr u32 kTerrainSnapshotMagic = 0x53465443;  // "CTFS"
 constexpr u32 kTerrainSnapshotVersion = 1;
 
@@ -641,6 +641,15 @@ void SceneSerializer::collectTerrainComponents(
             }
         }
 
+        if (terrain.useLayers && !projectRoot.empty()) {
+            std::string error;
+            cache.saveLayers(e, terrain, projectRoot, &error);  // records the palette and layer map paths in the component
+        }
+        if (terrain.useVegetation && !projectRoot.empty()) {
+            std::string error;
+            cache.saveVegetation(e, terrain, projectRoot, &error);  // records the vegetation file's path in the component
+        }
+
         entries.push_back({e.id(), serializeTerrainComponent(terrain)});
     });
 }
@@ -680,6 +689,14 @@ std::vector<u8> SceneSerializer::serializeTerrainComponent(const ECS::TerrainCom
     appendF32(data, terrain.tint.x);
     appendF32(data, terrain.tint.y);
     appendF32(data, terrain.tint.z);
+    // Version 12: layered painting.
+    appendU8(data, terrain.useLayers ? 1 : 0);
+    appendString(data, terrain.palettePath);
+    appendString(data, terrain.layerMapPath);
+    appendU32(data, terrain.layerVramBudgetMb);
+    // Version 13: vegetation.
+    appendU8(data, terrain.useVegetation ? 1 : 0);
+    appendString(data, terrain.vegetationPath);
     return data;
 }
 
@@ -919,6 +936,20 @@ bool SceneSerializer::deserializeTerrainComponent(const u8* data, u32 size,
         if (!readF32(cursor, end, terrain.tint.x)) return false;
         if (!readF32(cursor, end, terrain.tint.y)) return false;
         if (!readF32(cursor, end, terrain.tint.z)) return false;
+    }
+    if (blobVersion >= 12) {
+        u8 useLayers = 0;
+        if (!readU8(cursor, end, useLayers)) return false;
+        terrain.useLayers = useLayers != 0;
+        if (!readString(cursor, end, terrain.palettePath, sizeof(terrain.palettePath))) return false;
+        if (!readString(cursor, end, terrain.layerMapPath, sizeof(terrain.layerMapPath))) return false;
+        if (!readU32(cursor, end, terrain.layerVramBudgetMb)) return false;
+    }
+    if (blobVersion >= 13) {
+        u8 useVegetation = 0;
+        if (!readU8(cursor, end, useVegetation)) return false;
+        terrain.useVegetation = useVegetation != 0;
+        if (!readString(cursor, end, terrain.vegetationPath, sizeof(terrain.vegetationPath))) return false;
     }
 
     return cursor <= end;
@@ -1573,6 +1604,7 @@ bool SceneSerializer::deserializeFromMemory(const std::vector<u8>& buffer, const
     }
 
     // ── Pass 2: create entities with remap ────────────────────
+    std::unordered_map<u32, Terrain::TerrainCache::LayerState> layerStash;
     {
         // Drop terrain cache entries for the world being replaced so undo and
         // scene reloads do not leak old height/splat buffers or GPU textures.
@@ -1580,6 +1612,9 @@ bool SceneSerializer::deserializeFromMemory(const std::vector<u8>& buffer, const
         terrainQuery.with<ECS::TerrainComponent>();
         m_world.forEach<ECS::TerrainComponent>(
             terrainQuery, [&](ECS::Entity entity, ECS::TerrainComponent&) {
+                // The painted layers are edited by records and are not in the snapshot (a map this size is not copied
+                // into every undo step): set them aside, they come back to the same terrain below.
+                layerStash[entity.id()] = Terrain::TerrainCache::instance().takeLayers(entity);
                 Terrain::TerrainCache::instance().removeEntity(entity);
             });
     }
@@ -2015,6 +2050,38 @@ bool SceneSerializer::deserializeFromMemory(const std::vector<u8>& buffer, const
             }
             case kTypeTerrain: {
                 applyTerrainComponent(e, entry.data.data(), static_cast<u32>(entry.data.size()), filepath);
+                if (auto* layered = m_world.get<ECS::TerrainComponent>(e)) {
+                    auto& terrainCache = Terrain::TerrainCache::instance();
+                    // The layers come back to their terrain whether the restored state has them on or off, so turning them
+                    // off and on again (undo, redo) loses no painting.
+                    auto stashed = layerStash.find(entry.eid);
+                    bool haveLayers = false, haveVegetation = false;
+                    if (stashed != layerStash.end()) {
+                        haveLayers = !stashed->second.layers.empty();
+                        haveVegetation = stashed->second.hasVegetation;
+                        if (haveLayers || haveVegetation) {
+                            terrainCache.adoptLayers(e, std::move(stashed->second));
+                            layered->layerRevision++;
+                            layered->vegetationRevision++;
+                        }
+                    }
+                    const std::filesystem::path root = projectRootFromScenePath(filepath);
+                    if (!haveLayers && layered->useLayers) {
+                        std::string layerError;
+                        if (root.empty() || !terrainCache.loadLayers(e, *layered, root, &layerError)) {
+                            // A missing or damaged layer file must not lose the terrain: it falls back to the splat map.
+                            if (!terrainCache.enableLayers(e, *layered)) layered->useLayers = false;
+                        }
+                    }
+                    if (!haveVegetation && layered->useVegetation) {
+                        std::string vegetationError;
+                        if (root.empty() || !terrainCache.loadVegetation(e, *layered, root, &vegetationError)) {
+                            // A missing or damaged file: an empty palette, the terrain stays.
+                            terrainCache.enableVegetation(e, *layered);
+                        }
+                    }
+                    if (layered->useLayers) terrainCache.syncEntity(m_world, e);
+                }
                 auto snapshotIt = terrainSnapshots.find(entry.eid);
                 if (snapshotIt != terrainSnapshots.end()) {
                     if (auto* terrain = m_world.get<ECS::TerrainComponent>(e)) {

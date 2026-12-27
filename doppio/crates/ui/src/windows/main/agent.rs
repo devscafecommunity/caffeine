@@ -23,7 +23,11 @@ use crate::uikit::panels::performance as performance_panel;
 use crate::uikit::panels::photon as photon_panel;
 use crate::uikit::panels::profiler as profiler_panel;
 use crate::uikit::panels::project_manager;
+use crate::uikit::panels::terrain_brush as terrain_brush_panel;
 use crate::uikit::panels::terrain_generator;
+use crate::uikit::panels::terrain_paint as terrain_paint_panel;
+use crate::uikit::panels::terrain_path as terrain_path_panel;
+use crate::uikit::panels::terrain_vegetation as terrain_vegetation_panel;
 use crate::uikit::panels::texture_generator;
 use crate::uikit::panels::texture_set as texture_set_panel;
 use crate::uikit::panels::world_composer;
@@ -343,6 +347,663 @@ pub fn run() -> iced::Result {
                 let field = required_str(args, "field")?;
                 let value = args.get("value").ok_or_else(|| "missing \"value\"".to_owned())?;
                 performance_edit(field, value).map(Message::Performance)
+            },
+        )
+        .query(
+            "terrain_vegetation",
+            "Terrain Vegetation: whether the brush is on, the terrain, whether it has vegetation, the species (uid, name, variants, density per hectare, room, priority, scale, tilt, sink, tint, drawn-to distance, procedural, visible, rules, manual instances), the selected species, the brush, the seed and the counts of manual instances, overrides and GPU bytes.",
+            |app, _| Ok(terrain_vegetation_json(app)),
+        )
+        .query(
+            "terrain_vegetation_instances",
+            "The plants within a radius of a world-space point (up to 200): id, species, variant, manual or grown, position, scale. args: { \"x\": number, \"z\": number, \"radius\"?: number (metres, default 20), \"terrain_id\"?: number }",
+            |app, args| {
+                let x = args.get("x").and_then(Value::as_f64).ok_or("missing \"x\"")?;
+                let z = args.get("z").and_then(Value::as_f64).ok_or("missing \"z\"")?;
+                let radius = optional_f32(args, "radius")?.unwrap_or(20.0);
+                let entity = args
+                    .get("terrain_id")
+                    .and_then(Value::as_u64)
+                    .map(|id| id as u32)
+                    .or(app.terrain_vegetation.entity)
+                    .ok_or("there is no terrain")?;
+                let engine = app.engine.as_ref().ok_or("no engine")?;
+                let (list, total) = engine
+                    .veg_instances(entity, x, z, radius, 200)
+                    .ok_or("that terrain has no vegetation")?;
+                Ok(json!({
+                    "total": total,
+                    "instances": list.iter().map(|i| json!({
+                        "id": i.id.to_string(),
+                        "species": i.species,
+                        "variant": i.variant,
+                        "manual": i.manual,
+                        "position": i.position,
+                        "scale": i.scale,
+                    })).collect::<Vec<_>>(),
+                }))
+            },
+        )
+        .action(
+            "show_terrain_vegetation",
+            "Brings the Terrain Vegetation tab to the front. args: {}",
+            |_| Ok(Message::ShowTerrainVegetation),
+        )
+        .action(
+            "terrain_vegetation_active",
+            "Turns the vegetation brush on or off. args: { \"active\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Active(
+                    args.get("active").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_vegetation_enable",
+            "Vegetation on or off for the terrain (on: an empty palette to fill). One undo step. args: { \"enabled\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Enable(
+                    args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_vegetation_add_species",
+            "Adds a species (and selects it). One undo step. args: { \"name\"?: string, \"meshes\"?: [string] (project paths of the variants), \"tint\"?: [r, g, b], \"density_per_ha\"?: number, \"radius_m\"?: number }",
+            |args| {
+                let tint = args
+                    .get("tint")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).map(|v| v as f32).collect::<Vec<_>>())
+                    .filter(|v| v.len() == 3)
+                    .map_or([1.0, 1.0, 1.0], |v| [v[0], v[1], v[2]]);
+                let meshes = args
+                    .get("meshes")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default();
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::AddSpeciesWith {
+                    name: optional_str(args, "name")?.unwrap_or("Species").to_owned(),
+                    meshes,
+                    tint,
+                    density_per_ha: optional_f32(args, "density_per_ha")?.unwrap_or(200.0),
+                    radius_m: optional_f32(args, "radius_m")?.unwrap_or(1.0),
+                }))
+            },
+        )
+        .action(
+            "terrain_vegetation_select_species",
+            "Selects a species: the one the brush places and the panel edits. args: { \"index\": number }",
+            |args| {
+                let index = args.get("index").and_then(Value::as_u64).ok_or("missing \"index\"")?;
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Select(index as usize)))
+            },
+        )
+        .action(
+            "terrain_vegetation_edit_species",
+            "Edits the selected species: `name`, `material` take a string, `procedural` and `visible` a bool, `add_variant` a project path of a mesh, `remove_variant` an index, and these take a number: density (per hectare), radius, priority, min_scale, max_scale, tilt, sink, tint_jitter, tint_r, tint_g, tint_b, distance. One undo step (a run of edits of one field is one). args: { \"field\": string, \"value\": string | number | bool }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or("missing \"value\"")?;
+                terrain_vegetation_species_edit(field, value).map(Message::TerrainVegetation)
+            },
+        )
+        .action(
+            "terrain_vegetation_bake_recipe",
+            "Bakes the selected species' variants from its recipe now (set it with terrain_vegetation_edit_species `recipe`): other seeds of the same .generator.nature, one OBJ each with the parts as sub-meshes and a material per part. One undo step; every plant of the species follows. The editor also bakes by itself when the recipe file changes. args: { \"variants\"?: number (1 to 8) }",
+            |args| {
+                Ok(Message::TerrainVegetationBakeRecipe {
+                    variants: args.get("variants").and_then(Value::as_u64).map(|count| count as u32),
+                })
+            },
+        )
+        .action(
+            "terrain_vegetation_sync_recipes",
+            "Bakes again every species whose recipe file changed since it was baked. args: {}",
+            |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::SyncRecipes)),
+        )
+        .action(
+            "terrain_vegetation_adapt",
+            "Adds an adaptation to the selected species: a mask makes plants bigger or smaller (`target` \"scale\": at0 and at1 are numbers, the scale at mask 0 and at mask 1) or changes their colour (`target` \"tint\": at0 and at1 are [r, g, b] multipliers). One undo step. args: { \"mask\": string, \"target\"?: \"scale\" | \"tint\" (default scale), \"at0\": number | [r, g, b], \"at1\": number | [r, g, b] }, or { \"remove\": number } to drop one by index",
+            |args| {
+                if let Some(index) = args.get("remove").and_then(Value::as_u64) {
+                    return Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::RemoveAdapt(index as usize)));
+                }
+                let tint = optional_str(args, "target")?.is_some_and(|t| t.eq_ignore_ascii_case("tint"));
+                let triple = |key: &str| -> Result<[f32; 3], String> {
+                    match args.get(key) {
+                        Some(Value::Number(n)) => {
+                            let v = n.as_f64().unwrap_or(1.0) as f32;
+                            Ok([v, v, v])
+                        }
+                        Some(Value::Array(a)) => {
+                            let v: Vec<f32> = a.iter().filter_map(Value::as_f64).map(|x| x as f32).collect();
+                            match v.as_slice() {
+                                [r, g, b] => Ok([*r, *g, *b]),
+                                _ => Err(format!("\"{key}\" is a number or [r, g, b]")),
+                            }
+                        }
+                        _ => Err(format!("missing \"{key}\"")),
+                    }
+                };
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::AddAdaptWith {
+                    mask: required_str(args, "mask")?.to_owned(),
+                    tint,
+                    at0: triple("at0")?,
+                    at1: triple("at1")?,
+                }))
+            },
+        )
+        .action(
+            "terrain_vegetation_remove_species",
+            "Removes the selected species and its manual instances. One undo step. args: {}",
+            |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::RemoveSpecies)),
+        )
+        .action(
+            "terrain_vegetation_rule",
+            "Adds a rule to the selected species: it grows only where the mask is inside a range. args: { \"mask\": \"slope\" | \"height\" | \"curvature\" }, or { \"remove\": number } to drop a rule by index",
+            |args| {
+                if let Some(index) = args.get("remove").and_then(Value::as_u64) {
+                    return Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::RemoveRule(index as usize)));
+                }
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::AddRule(
+                    required_str(args, "mask")?.to_owned(),
+                )))
+            },
+        )
+        .action(
+            "terrain_vegetation_set_rule",
+            "Sets a number of a rule of the selected species: `from`, `full_from`, `full_to`, `to` (0 to 1). args: { \"rule\": number, \"field\": string, \"value\": number }",
+            |args| {
+                use terrain_paint_panel::RuleCorner;
+                let rule = args.get("rule").and_then(Value::as_u64).ok_or("missing \"rule\"")? as usize;
+                let value = args.get("value").and_then(Value::as_f64).ok_or("missing \"value\"")? as f32;
+                let corner = match required_str(args, "field")? {
+                    "from" => RuleCorner::Rise0,
+                    "full_from" => RuleCorner::Rise1,
+                    "full_to" => RuleCorner::Fall1,
+                    "to" => RuleCorner::Fall0,
+                    other => return Err(format!("no rule field called \"{other}\"")),
+                };
+                Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Rule(rule, corner, value)))
+            },
+        )
+        .action(
+            "terrain_vegetation_set",
+            "Sets one vegetation brush setting: `tool` (paint, erase, scale, rotate, tint, replace, thin) takes a name; `radius`, `strength`, `spacing`, `per_100m2`, `amount`, `seed` a number; `only_species` an index (-1 for all); `respect_rules` and `shared_shape` a bool. args: { \"field\": string, \"value\": string | number | bool }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or("missing \"value\"")?;
+                terrain_vegetation_brush_edit(field, value).map(Message::TerrainVegetation)
+            },
+        )
+        .action(
+            "terrain_vegetation_reseed",
+            "Grows the procedural vegetation from the seed in the panel (set it with terrain_vegetation_set `seed`). One undo step. args: {}",
+            |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Reseed)),
+        )
+        .action(
+            "terrain_vegetation_bake",
+            "Turns the selected species' grown plants into manual ones (it stops growing by itself). One undo step. args: {}",
+            |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Bake)),
+        )
+        .action(
+            "terrain_vegetation_rederive",
+            "Removes the baked plants of the selected species and lets it grow by itself again. One undo step. args: {}",
+            |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Rederive)),
+        )
+        .action(
+            "terrain_vegetation_stroke",
+            "Plants or edits along world-space points (metres) with the selected species and the vegetation brush, exactly as dragging the mouse would: one undo step. args: { \"points\": [[x, z] or [x, y, z], ...], \"terrain_id\"?: number (default: the selected terrain) }",
+            |args| {
+                let points = args
+                    .get("points")
+                    .and_then(Value::as_array)
+                    .ok_or("missing \"points\": [[x, z], ...]")?
+                    .iter()
+                    .map(|point| {
+                        let numbers: Vec<f64> = point
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                            .unwrap_or_default();
+                        match numbers.as_slice() {
+                            [x, z] => Ok([*x, 0.0, *z]),
+                            [x, y, z] => Ok([*x, *y, *z]),
+                            _ => Err("a point is [x, z] or [x, y, z] in metres".to_owned()),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Message::TerrainVegetationStroke {
+                    terrain: args.get("terrain_id").and_then(Value::as_u64).map(|id| id as u32),
+                    points,
+                })
+            },
+        )
+        .query(
+            "terrain_paint",
+            "Terrain Paint: whether the paint brush is on, the terrain being edited, whether it has layered painting, the palette (name, picture, tile, rotation, tint, resolution, locked, texels covered, share of the terrain), the selected layer, the brush (mode, radius, strength, spacing, falloff), the auto-layering rules, the GPU array and the status line.",
+            |app, _| Ok(terrain_paint_json(app)),
+        )
+        .query(
+            "terrain_layer_at",
+            "The layers under a world-space point of a terrain, up to four with their weights (what an eyedropper reads). args: { \"x\": number, \"z\": number, \"terrain_id\"?: number }",
+            |app, args| {
+                let x = args.get("x").and_then(Value::as_f64).ok_or("missing \"x\"")?;
+                let z = args.get("z").and_then(Value::as_f64).ok_or("missing \"z\"")?;
+                let entity = args
+                    .get("terrain_id")
+                    .and_then(Value::as_u64)
+                    .map(|id| id as u32)
+                    .or(app.terrain_paint.entity)
+                    .ok_or("there is no terrain")?;
+                let engine = app.engine.as_ref().ok_or("no engine")?;
+                let sample = engine
+                    .terrain_layer_at(entity, [x, 0.0, z])
+                    .ok_or("that point is off the terrain, or its layers are off")?;
+                Ok(json!({
+                    "layers": (0..4).filter(|i| sample.weight[*i] > 0.0).map(|i| json!({
+                        "layer": sample.layer[i],
+                        "name": app.terrain_paint.palette.get(sample.layer[i] as usize).map(|l| l.name.clone()),
+                        "weight": sample.weight[i],
+                    })).collect::<Vec<_>>(),
+                }))
+            },
+        )
+        .action(
+            "show_terrain_paint",
+            "Brings the Terrain Paint tab to the front. args: {}",
+            |_| Ok(Message::ShowTerrainPaint),
+        )
+        .action(
+            "terrain_paint_active",
+            "Turns the paint brush on or off (the brush cursor follows the mouse while it is on). args: { \"active\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::Active(
+                    args.get("active").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_paint_layers",
+            "Layered painting on or off for the terrain (on: a palette of up to 64 layers, starting from its four). One undo step. args: { \"enabled\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::EnableLayers(
+                    args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_paint_add_layer",
+            "Adds a layer to the palette (and selects it). One undo step. args: { \"name\"?: string, \"albedo\"?: string (project path of the picture), \"tint\"?: [r, g, b] (0 to 1), \"tile_size_m\"?: number }",
+            |args| {
+                let tint = args
+                    .get("tint")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).map(|v| v as f32).collect::<Vec<_>>())
+                    .filter(|v| v.len() == 3)
+                    .map_or([0.55, 0.55, 0.55], |v| [v[0], v[1], v[2]]);
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::AddLayerWith {
+                    name: optional_str(args, "name")?.unwrap_or("Layer").to_owned(),
+                    albedo: optional_str(args, "albedo")?.unwrap_or_default().to_owned(),
+                    tint,
+                    tile_size_m: optional_f32(args, "tile_size_m")?.unwrap_or(8.0),
+                }))
+            },
+        )
+        .action(
+            "terrain_paint_select_layer",
+            "Selects a layer of the palette: the one the brush paints. args: { \"index\": number }",
+            |args| {
+                let index = args.get("index").and_then(Value::as_u64).ok_or("missing \"index\"")?;
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::SelectLayer(index as usize)))
+            },
+        )
+        .action(
+            "terrain_paint_edit_layer",
+            "Edits the selected layer: `name`, `albedo` (project path) take a string, `tile`, `rotation`, `tint_r`, `tint_g`, `tint_b` a number, `resolution` 256 to 4096, `locked` a bool. One undo step (a run of edits of one field is one). args: { \"field\": string, \"value\": string | number | bool }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or("missing \"value\"")?;
+                terrain_paint_layer_edit(field, value).map(Message::TerrainPaint)
+            },
+        )
+        .action(
+            "terrain_paint_remove_layer",
+            "Removes the selected layer: its paint goes to the others and the layers after it move down. One undo step. args: {}",
+            |_| Ok(Message::TerrainPaint(terrain_paint_panel::Edit::RemoveLayer)),
+        )
+        .action(
+            "terrain_paint_move_layer",
+            "Moves the selected layer up (negative) or down (positive) by this many places; the painting follows it. args: { \"delta\": number }",
+            |args| {
+                let delta = args.get("delta").and_then(Value::as_i64).ok_or("missing \"delta\"")?;
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::MoveLayer(delta as i32)))
+            },
+        )
+        .action(
+            "terrain_paint_set",
+            "Sets one paint brush setting: `mode` (paint, erase, replace, smooth), `falloff` (smooth, linear, sharp, constant) take a name; `radius`, `strength`, `spacing` a number; `from_layer` an index (Replace); `shared_shape` a bool (use the Terrain Brush's stamp, jitter, symmetry and protection). args: { \"field\": string, \"value\": string | number | bool }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or("missing \"value\"")?;
+                terrain_paint_brush_edit(field, value).map(Message::TerrainPaint)
+            },
+        )
+        .action(
+            "terrain_paint_rule",
+            "Adds an auto-layering rule: the selected layer goes where the mask is inside a trapezoid (0 to 1). Several rules on one layer must all hold. args: { \"mask\": \"slope\" | \"height\" | \"curvature\" } (then `terrain_paint_set_rule`), or { \"clear\": true } to remove every rule",
+            |args| {
+                if args.get("clear").and_then(Value::as_bool).unwrap_or(false) {
+                    return Ok(Message::TerrainPaintClearRules);
+                }
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::AddRule(
+                    required_str(args, "mask")?.to_owned(),
+                )))
+            },
+        )
+        .action(
+            "terrain_paint_set_rule",
+            "Sets a number of an auto-layering rule: `from`, `full_from`, `full_to`, `to` (0 to 1), or `layer` (a palette index). args: { \"rule\": number, \"field\": string, \"value\": number }",
+            |args| {
+                let rule = args.get("rule").and_then(Value::as_u64).ok_or("missing \"rule\"")? as usize;
+                let field = required_str(args, "field")?;
+                let value = args.get("value").and_then(Value::as_f64).ok_or("missing \"value\"")?;
+                use terrain_paint_panel::{Edit, RuleCorner};
+                Ok(Message::TerrainPaint(match field {
+                    "from" => Edit::RuleCorner(rule, RuleCorner::Rise0, value as f32),
+                    "full_from" => Edit::RuleCorner(rule, RuleCorner::Rise1, value as f32),
+                    "full_to" => Edit::RuleCorner(rule, RuleCorner::Fall1, value as f32),
+                    "to" => Edit::RuleCorner(rule, RuleCorner::Fall0, value as f32),
+                    "layer" => Edit::RuleLayer(rule, value as usize),
+                    other => return Err(format!("no rule field called \"{other}\"")),
+                }))
+            },
+        )
+        .action(
+            "terrain_paint_autolayer",
+            "Paints the layers from the rules, with `fallback` (a palette index, default 0) where none applies. One undo step; locked layers keep their weight. args: { \"fallback\"?: number }",
+            |args| {
+                use terrain_paint_panel::Edit;
+                if let Some(fallback) = args.get("fallback").and_then(Value::as_u64) {
+                    return Ok(Message::TerrainPaintApplyRules { fallback: Some(fallback as usize) });
+                }
+                let _ = Edit::ApplyRules;
+                Ok(Message::TerrainPaintApplyRules { fallback: None })
+            },
+        )
+        .action(
+            "terrain_mask_make",
+            "Makes a stored mask on the terrain (a name the species rules, auto-layering and brush protection can use), on the terrain's own grid: empty, or a copy of `from` (slope, height, curvature or another stored mask). One undo step; the new mask becomes the selected one. args: { \"name\"?: string (letters, digits, _ and -; default the next free maskN), \"from\"?: string }",
+            |args| {
+                let name = args.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+                let from = args.get("from").and_then(Value::as_str).map(str::to_owned);
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::MakeMask { name, from }))
+            },
+        )
+        .action(
+            "terrain_mask_select",
+            "Selects the stored mask the mask tools act on. args: { \"name\": string }",
+            |args| {
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::SelectMask(
+                    required_str(args, "name")?.to_owned(),
+                )))
+            },
+        )
+        .action(
+            "terrain_mask_target",
+            "Makes strokes (the mouse and `terrain_paint_stroke`) paint the selected mask instead of the layers, or back. The brush numbers are the paint brush's; its mode Paint moves the mask toward the level, Erase toward 0, Smooth toward the neighbours. args: { \"on\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::MaskTarget(
+                    args.get("on").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_mask_value",
+            "Sets the level (0 to 1) a Paint stroke moves the mask toward, and what Fill sets it to. args: { \"value\": number }",
+            |args| {
+                let value = args.get("value").and_then(Value::as_f64).ok_or("missing \"value\"")?;
+                Ok(Message::TerrainPaint(terrain_paint_panel::Edit::MaskValue(value as f32)))
+            },
+        )
+        .action(
+            "terrain_mask_edit",
+            "Edits the whole selected mask as one undo step: `fill` (to the level), `invert` or `delete`. args: { \"op\": \"fill\" | \"invert\" | \"delete\" }",
+            |args| {
+                use terrain_paint_panel::Edit;
+                Ok(Message::TerrainPaint(match normalized(required_str(args, "op")?).as_str() {
+                    "fill" => Edit::MaskFill,
+                    "invert" => Edit::MaskInvert,
+                    "delete" => Edit::MaskDelete,
+                    other => return Err(format!("no mask edit called \"{other}\"")),
+                }))
+            },
+        )
+        .action(
+            "terrain_paint_stroke",
+            "Paints one stroke with the selected layer (or the selected mask, after `terrain_mask_target`) and the paint brush along world-space points (metres), exactly as dragging the mouse would: one undo step. args: { \"points\": [[x, z] or [x, y, z], ...], \"terrain_id\"?: number (default: the selected terrain) }",
+            |args| {
+                let points = args
+                    .get("points")
+                    .and_then(Value::as_array)
+                    .ok_or("missing \"points\": [[x, z], ...]")?
+                    .iter()
+                    .map(|point| {
+                        let numbers: Vec<f64> = point
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                            .unwrap_or_default();
+                        match numbers.as_slice() {
+                            [x, z] => Ok([*x, 0.0, *z]),
+                            [x, y, z] => Ok([*x, *y, *z]),
+                            _ => Err("a point is [x, z] or [x, y, z] in metres".to_owned()),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(Message::TerrainPaintStroke {
+                    terrain: args.get("terrain_id").and_then(Value::as_u64).map(|id| id as u32),
+                    points,
+                })
+            },
+        )
+        .query(
+            "terrain_path",
+            "The Terrain Path tool: whether it is on, the terrain, the kind (road or river), the preset, every number (width, shoulder, depth, smooth, grade in percent), the surface (layer index or null, layer_strength, write_mask, mask), the control points (world x, y, z and the width at each, 0 for the path's), the selected point, the engine's preview of the path (length, cut, fill, steepest grade, a river's drop, and the elevation profile's ground and path heights) and the status line.",
+            |app, _| Ok(terrain_path_json(app)),
+        )
+        .action(
+            "show_terrain_path",
+            "Brings the Terrain Path tab to the front. args: {}",
+            |_| Ok(Message::ShowTerrainPath),
+        )
+        .action(
+            "terrain_path_active",
+            "Turns the road and river tool on or off (the ring on the ground shows the corridor's half width). args: { \"active\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainPath(terrain_path_panel::Edit::Active(
+                    args.get("active").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_path_kind",
+            "Draws a road or a river from now on; the points stay and the numbers take the kind's first preset. args: { \"kind\": \"road\" | \"river\" }",
+            |args| {
+                use doppio_engine::SplineKind;
+                let kind = match normalized(required_str(args, "kind")?).as_str() {
+                    "road" => SplineKind::Road,
+                    "river" => SplineKind::River,
+                    other => return Err(format!("no path kind called \"{other}\": road or river")),
+                };
+                Ok(Message::TerrainPath(terrain_path_panel::Edit::Kind(kind)))
+            },
+        )
+        .action(
+            "terrain_path_preset",
+            "Applies a ready-made road or river: footpath, dirt road, highway, creek or river (kind, width, shoulder, depth, smoothing, grade and mask name). args: { \"name\": string }",
+            |args| {
+                let wanted = normalized(required_str(args, "name")?);
+                terrain_path_panel::PRESETS
+                    .iter()
+                    .position(|p| normalized(p.name) == wanted)
+                    .map(|i| Message::TerrainPath(terrain_path_panel::Edit::Preset(i)))
+                    .ok_or_else(|| format!("no preset called \"{wanted}\": footpath, dirt road, highway, creek or river"))
+            },
+        )
+        .action(
+            "terrain_path_set",
+            "Sets one number or surface setting of the path: `width`, `shoulder`, `depth`, `smooth`, `grade` (percent), `layer_strength`, `point_width` (the selected point) take a number; `layer` a palette index or null for none; `write_mask` a bool; `mask` a name. args: { \"field\": string, \"value\": number | string | bool | null }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or("missing \"value\"")?;
+                terrain_path_edit(field, value).map(Message::TerrainPath)
+            },
+        )
+        .action(
+            "terrain_path_add_point",
+            "Drops a control point of the path on the terrain at a world position, as a click would (the height is found on the ground). The path is previewed with two or more. args: { \"point\": [x, z] or [x, y, z] }",
+            |args| {
+                let world = path_point(args, "point")?;
+                Ok(Message::TerrainPath(terrain_path_panel::Edit::AddPoint { world }))
+            },
+        )
+        .action(
+            "terrain_path_move_point",
+            "Moves a control point (0 is the first) to a world position on the terrain. args: { \"index\": number, \"point\": [x, z] or [x, y, z] }",
+            |args| {
+                let index = args.get("index").and_then(Value::as_u64).ok_or("missing \"index\"")? as usize;
+                let world = path_point(args, "point")?;
+                Ok(Message::TerrainPath(terrain_path_panel::Edit::MovePoint { index, world }))
+            },
+        )
+        .action(
+            "terrain_path_select_point",
+            "Selects a control point (0 is the first); `terrain_path_set` with `point_width` then changes the width there. args: { \"index\": number }",
+            |args| {
+                let index = args.get("index").and_then(Value::as_u64).ok_or("missing \"index\"")? as usize;
+                Ok(Message::TerrainPath(terrain_path_panel::Edit::SelectPoint(index)))
+            },
+        )
+        .action(
+            "terrain_path_remove_point",
+            "Removes a control point (the last when `index` is left out). args: { \"index\"?: number }",
+            |args| {
+                Ok(Message::TerrainPath(match args.get("index").and_then(Value::as_u64) {
+                    Some(index) => terrain_path_panel::Edit::RemovePoint(index as usize),
+                    None => terrain_path_panel::Edit::RemoveLast,
+                }))
+            },
+        )
+        .action(
+            "terrain_path_reverse",
+            "Turns the path around: the first point becomes the last (a river's source is its first point). args: {}",
+            |_| Ok(Message::TerrainPath(terrain_path_panel::Edit::Reverse)),
+        )
+        .action(
+            "terrain_path_clear",
+            "Throws the control points away. args: {}",
+            |_| Ok(Message::TerrainPath(terrain_path_panel::Edit::Clear)),
+        )
+        .action(
+            "terrain_path_apply",
+            "Shapes the ground along the path, paints the layer and writes the mask: one undo step, exactly as Enter in the viewport. Needs two or more points. args: {}",
+            |_| Ok(Message::TerrainPath(terrain_path_panel::Edit::Apply)),
+        )
+        .query(
+            "terrain_brush",
+            "The Terrain Brush: whether the sculpting tool is on, the library (count, categories, names), the selected brush and the working brush's every setting by key (mode, falloff, symmetry, signed, radius, strength, spacing, rotation, target_height, step, talus, iterations, droplets, offset_x, offset_z, position_jitter, rotation_jitter, size_jitter, opacity_jitter, radial_count, center_x, center_z, pressure), its protection terms, the terrain under the mouse and the status line.",
+            |app, _| Ok(terrain_brush_json(app)),
+        )
+        .action(
+            "show_terrain_brush",
+            "Brings the Terrain Brush tab to the front and loads the brush library. args: {}",
+            |_| Ok(Message::ShowTerrainBrush),
+        )
+        .action(
+            "terrain_brush_active",
+            "Turns the sculpting tool on or off (the brush cursor follows the mouse while it is on). args: { \"active\"?: boolean (default true) }",
+            |args| {
+                Ok(Message::TerrainBrush(terrain_brush_panel::Edit::Active(
+                    args.get("active").and_then(Value::as_bool).unwrap_or(true),
+                )))
+            },
+        )
+        .action(
+            "terrain_brush_select",
+            "Makes a brush of the library the working brush. args: { \"name\": string (case-insensitive) } or { \"index\": number }",
+            |args| {
+                if let Some(index) = args.get("index").and_then(Value::as_u64) {
+                    return Ok(Message::TerrainBrush(terrain_brush_panel::Edit::Select(
+                        index as usize,
+                    )));
+                }
+                Ok(Message::TerrainBrushSelectNamed(
+                    required_str(args, "name")?.to_owned(),
+                ))
+            },
+        )
+        .action(
+            "terrain_brush_set",
+            "Sets one setting of the working brush by its key (see the `terrain_brush` query): the numbers take a number, `mode`, `falloff` and `symmetry` take a name (raise, lower, smooth, flatten, ramp, terrace, pinch, bulge, stamp_absolute, stamp_max, stamp_min, clone, smudge, erode_thermal, erode_hydraulic; smooth, linear, sharp, constant; none, mirror_x, mirror_z, mirror_both, radial), `signed` takes a bool and `name` a string. args: { \"field\": string, \"value\": number | string | bool }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or_else(|| "missing \"value\"".to_owned())?;
+                terrain_brush_edit(field, value).map(Message::TerrainBrush)
+            },
+        )
+        .action(
+            "terrain_brush_protect",
+            "Adds a protection term to the working brush: it acts only where the mask is inside the range (values 0..1; the brush is full between `full_from` and `full_to`, fading to nothing at `from` and `to`). args: { \"mask\": \"slope\" | \"height\" | \"curvature\", \"from\"?: number, \"full_from\"?: number, \"full_to\"?: number, \"to\"?: number } (default: the whole range), or { \"clear\": true } to remove them all",
+            terrain_brush_protect,
+        )
+        .action(
+            "terrain_brush_stroke",
+            "Sculpts one stroke with the working brush along world-space points (metres), exactly as dragging the mouse would: one undo step. args: { \"points\": [[x, y, z], ...] (y is ignored: the stroke follows the ground), \"terrain_id\"?: number (default: the selected entity) }",
+            |args| {
+                let points = args
+                    .get("points")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| "missing \"points\": [[x, y, z], ...]".to_owned())?
+                    .iter()
+                    .map(|point| {
+                        let numbers: Vec<f64> = point
+                            .as_array()
+                            .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                            .unwrap_or_default();
+                        match numbers.as_slice() {
+                            [x, z] => Ok([*x, 0.0, *z]),
+                            [x, y, z] => Ok([*x, *y, *z]),
+                            _ => Err("a point is [x, y, z] in metres".to_owned()),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Message::TerrainBrushStroke {
+                    terrain: args
+                        .get("terrain_id")
+                        .and_then(Value::as_u64)
+                        .map(|id| id as u32),
+                    points,
+                })
+            },
+        )
+        .action(
+            "terrain_brush_save",
+            "Saves the working brush as Brushes/<name>.brush in the project and adds it to the library under Custom. args: {}",
+            |_| Ok(Message::TerrainBrush(terrain_brush_panel::Edit::Save)),
+        )
+        .action(
+            "terrain_brush_search",
+            "Filters the brush library by a text (name, category or mode) and by a category. args: { \"text\"?: string, \"category\"?: string (empty for all) }",
+            |args| {
+                // One message per field is clumsy for an agent: the text is the common one.
+                if let Some(category) = args.get("category").and_then(Value::as_str) {
+                    return Ok(Message::TerrainBrush(terrain_brush_panel::Edit::Category(
+                        (!category.is_empty()).then(|| category.to_owned()),
+                    )));
+                }
+                Ok(Message::TerrainBrush(terrain_brush_panel::Edit::Search(
+                    optional_str(args, "text")?.unwrap_or_default().to_owned(),
+                )))
             },
         )
         .query(
@@ -2970,6 +3631,538 @@ pub(super) fn performance_edit(
             .ok_or_else(|| "\"grid\" takes true or false".to_owned()),
         _ => Err(format!("no performance option named \"{field}\"")),
     }
+}
+
+fn normalized(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn terrain_brush_edit(field: &str, value: &Value) -> Result<terrain_brush_panel::Edit, String> {
+    use doppio_engine::{BrushMode, Falloff, SymmetryKind};
+    use terrain_brush_panel::{Amount, Edit};
+    let text = || {
+        value
+            .as_str()
+            .map(normalized)
+            .ok_or_else(|| format!("\"{field}\" takes a name"))
+    };
+    match normalized(field).as_str() {
+        "mode" => {
+            let wanted = text()?;
+            BrushMode::ALL
+                .iter()
+                .find(|mode| {
+                    normalized(mode.label()) == wanted || normalized(&format!("{mode:?}")) == wanted
+                })
+                .map(|mode| Edit::Mode(*mode))
+                .ok_or_else(|| format!("no brush mode called \"{wanted}\""))
+        }
+        "falloff" => {
+            let wanted = text()?;
+            Falloff::ALL
+                .iter()
+                .find(|f| normalized(f.label()) == wanted)
+                .map(|f| Edit::Falloff(*f))
+                .ok_or_else(|| format!("no falloff called \"{wanted}\""))
+        }
+        "symmetry" => {
+            let wanted = text()?;
+            SymmetryKind::ALL
+                .iter()
+                .find(|k| {
+                    normalized(k.label()) == wanted
+                        || normalized(&format!("{k:?}")) == wanted
+                        || (wanted == "mirrorxz" && **k == SymmetryKind::MirrorBoth)
+                })
+                .map(|k| Edit::Symmetry(*k))
+                .ok_or_else(|| format!("no symmetry called \"{wanted}\""))
+        }
+        "signed" => value
+            .as_bool()
+            .map(Edit::Signed)
+            .ok_or_else(|| "\"signed\" takes a bool".to_owned()),
+        "name" => value
+            .as_str()
+            .map(|name| Edit::Name(name.to_owned()))
+            .ok_or_else(|| "\"name\" takes a string".to_owned()),
+        _ => {
+            let amount = Amount::from_key(field)
+                .ok_or_else(|| format!("no brush setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::Amount(amount, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+fn terrain_brush_protect(args: &Value) -> Result<Message, String> {
+    use terrain_brush_panel::Edit;
+    if args.get("clear").and_then(Value::as_bool).unwrap_or(false) {
+        return Ok(Message::TerrainBrush(Edit::ClearProtect));
+    }
+    let mask = required_str(args, "mask")?;
+    Ok(Message::TerrainBrush(Edit::AddProtectRange(
+        mask.to_owned(),
+        [
+            optional_f32(args, "from")?.unwrap_or(0.0),
+            optional_f32(args, "full_from")?.unwrap_or(0.0),
+            optional_f32(args, "full_to")?.unwrap_or(1.0),
+            optional_f32(args, "to")?.unwrap_or(1.0),
+        ],
+    )))
+}
+
+fn terrain_paint_layer_edit(
+    field: &str,
+    value: &Value,
+) -> Result<terrain_paint_panel::Edit, String> {
+    use terrain_paint_panel::{Edit, LayerNumber};
+    match normalized(field).as_str() {
+        "name" => value
+            .as_str()
+            .map(|v| Edit::LayerName(v.to_owned()))
+            .ok_or_else(|| "\"name\" takes a string".to_owned()),
+        "albedo" | "picture" => value
+            .as_str()
+            .map(|v| Edit::LayerAlbedo(v.to_owned()))
+            .ok_or_else(|| "\"albedo\" takes a project path".to_owned()),
+        "locked" => value
+            .as_bool()
+            .map(Edit::LayerLocked)
+            .ok_or_else(|| "\"locked\" takes a bool".to_owned()),
+        "resolution" | "sharpness" => value
+            .as_u64()
+            .map(|v| Edit::LayerResolution(v as u32))
+            .ok_or_else(|| "\"resolution\" takes a number of pixels".to_owned()),
+        _ => {
+            let number = LayerNumber::from_key(&field.to_lowercase())
+                .ok_or_else(|| format!("no layer setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::LayerNumber(number, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+fn terrain_paint_brush_edit(
+    field: &str,
+    value: &Value,
+) -> Result<terrain_paint_panel::Edit, String> {
+    use doppio_engine::{Falloff, PaintMode};
+    use terrain_paint_panel::{BrushAmount, Edit};
+    let text = || {
+        value
+            .as_str()
+            .map(normalized)
+            .ok_or_else(|| format!("\"{field}\" takes a name"))
+    };
+    match normalized(field).as_str() {
+        "mode" => {
+            let wanted = text()?;
+            PaintMode::ALL
+                .iter()
+                .find(|m| normalized(m.label()) == wanted)
+                .map(|m| Edit::Mode(*m))
+                .ok_or_else(|| format!("no paint mode called \"{wanted}\""))
+        }
+        "falloff" => {
+            let wanted = text()?;
+            Falloff::ALL
+                .iter()
+                .find(|f| normalized(f.label()) == wanted)
+                .map(|f| Edit::Falloff(*f))
+                .ok_or_else(|| format!("no falloff called \"{wanted}\""))
+        }
+        "fromlayer" => value
+            .as_u64()
+            .map(|v| Edit::FromLayer(v as usize))
+            .ok_or_else(|| "\"from_layer\" takes a palette index".to_owned()),
+        "sharedshape" => value
+            .as_bool()
+            .map(Edit::SharedShape)
+            .ok_or_else(|| "\"shared_shape\" takes a bool".to_owned()),
+        _ => {
+            let amount = BrushAmount::from_key(field)
+                .ok_or_else(|| format!("no paint brush setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::Brush(amount, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+fn terrain_vegetation_species_edit(
+    field: &str,
+    value: &Value,
+) -> Result<terrain_vegetation_panel::Edit, String> {
+    use terrain_vegetation_panel::{Edit, SpeciesNumber};
+    match normalized(field).as_str() {
+        "name" => value
+            .as_str()
+            .map(|v| Edit::Name(v.to_owned()))
+            .ok_or_else(|| "\"name\" takes a string".to_owned()),
+        "material" => value
+            .as_str()
+            .map(|v| Edit::Material(v.to_owned()))
+            .ok_or_else(|| "\"material\" takes a project path".to_owned()),
+        "procedural" => value
+            .as_bool()
+            .map(Edit::Procedural)
+            .ok_or_else(|| "\"procedural\" takes a bool".to_owned()),
+        "visible" => value
+            .as_bool()
+            .map(Edit::Visible)
+            .ok_or_else(|| "\"visible\" takes a bool".to_owned()),
+        "recipe" => value
+            .as_str()
+            .map(|v| Edit::Recipe(v.to_owned()))
+            .ok_or_else(|| "\"recipe\" takes a project path of a .generator.nature".to_owned()),
+        "recipevariants" => value
+            .as_u64()
+            .map(|v| Edit::RecipeVariants(v as u32))
+            .ok_or_else(|| "\"recipe_variants\" takes a number".to_owned()),
+        "addvariant" => value
+            .as_str()
+            .map(|v| Edit::AddVariant(v.to_owned()))
+            .ok_or_else(|| "\"add_variant\" takes a project path".to_owned()),
+        "removevariant" => value
+            .as_u64()
+            .map(|v| Edit::RemoveVariant(v as usize))
+            .ok_or_else(|| "\"remove_variant\" takes an index".to_owned()),
+        _ => {
+            let number = SpeciesNumber::from_key(field)
+                .ok_or_else(|| format!("no species setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::Number(number, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+fn terrain_vegetation_brush_edit(
+    field: &str,
+    value: &Value,
+) -> Result<terrain_vegetation_panel::Edit, String> {
+    use doppio_engine::VegTool;
+    use terrain_paint_panel::BrushAmount;
+    use terrain_vegetation_panel::Edit;
+    match normalized(field).as_str() {
+        "tool" => {
+            let wanted = value
+                .as_str()
+                .map(normalized)
+                .ok_or("\"tool\" takes a name")?;
+            VegTool::ALL
+                .iter()
+                .find(|t| {
+                    normalized(t.label()) == wanted || (wanted == "thin" && **t == VegTool::Thin)
+                })
+                .map(|t| Edit::Tool(*t))
+                .ok_or_else(|| format!("no vegetation tool called \"{wanted}\""))
+        }
+        "per100m2" => value
+            .as_f64()
+            .map(|v| Edit::Per100(v as f32))
+            .ok_or_else(|| "\"per_100m2\" takes a number".to_owned()),
+        "amount" => value
+            .as_f64()
+            .map(|v| Edit::Amount(v as f32))
+            .ok_or_else(|| "\"amount\" takes a number".to_owned()),
+        "seed" => value
+            .as_u64()
+            .map(Edit::Seed)
+            .ok_or_else(|| "\"seed\" takes a number".to_owned()),
+        "onlyspecies" => value
+            .as_i64()
+            .map(|v| Edit::Only(v as i32))
+            .ok_or_else(|| "\"only_species\" takes an index".to_owned()),
+        "respectrules" => value
+            .as_bool()
+            .map(Edit::Respect)
+            .ok_or_else(|| "\"respect_rules\" takes a bool".to_owned()),
+        "sharedshape" => value
+            .as_bool()
+            .map(Edit::Shared)
+            .ok_or_else(|| "\"shared_shape\" takes a bool".to_owned()),
+        _ => {
+            let amount = BrushAmount::from_key(field)
+                .ok_or_else(|| format!("no vegetation brush setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::Brush(amount, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+/// One species of the vegetation query (kept apart so `json!` does not recurse too deep).
+fn vegetation_species_json(index: usize, s: &doppio_engine::VegSpecies) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("index".to_owned(), json!(index));
+    out.insert("uid".to_owned(), json!(s.uid));
+    out.insert("name".to_owned(), json!(s.name));
+    out.insert("meshes".to_owned(), json!(s.meshes));
+    out.insert("material".to_owned(), json!(s.material));
+    out.insert("slot_materials".to_owned(), json!(s.slot_materials));
+    out.insert("recipe".to_owned(), json!(s.recipe));
+    out.insert("recipe_hash".to_owned(), json!(s.recipe_hash.to_string()));
+    out.insert("density_per_ha".to_owned(), json!(s.density_per_ha));
+    out.insert("radius_m".to_owned(), json!(s.radius_m));
+    out.insert("priority".to_owned(), json!(s.priority));
+    out.insert("min_scale".to_owned(), json!(s.min_scale));
+    out.insert("max_scale".to_owned(), json!(s.max_scale));
+    out.insert("tilt".to_owned(), json!(s.tilt));
+    out.insert("sink_m".to_owned(), json!(s.sink_m));
+    out.insert("tint".to_owned(), json!(s.tint));
+    out.insert("tint_jitter".to_owned(), json!(s.tint_jitter));
+    out.insert("max_distance_m".to_owned(), json!(s.max_distance_m));
+    out.insert("procedural".to_owned(), json!(s.procedural));
+    out.insert("visible".to_owned(), json!(s.visible));
+    out.insert("manual_instances".to_owned(), json!(s.manual_instances));
+    let rules: Vec<Value> = s
+        .rules
+        .iter()
+        .map(|r| json!({"mask": r.mask, "from": r.rise0, "full_from": r.rise1, "full_to": r.fall1, "to": r.fall0}))
+        .collect();
+    out.insert("rules".to_owned(), json!(rules));
+    let adapt: Vec<Value> = s
+        .adapt
+        .iter()
+        .map(|a| {
+            json!({
+                "mask": a.mask,
+                "target": if matches!(a.target, doppio_engine::VegAdaptTarget::Tint) { "tint" } else { "scale" },
+                "at0": a.at0,
+                "at1": a.at1,
+            })
+        })
+        .collect();
+    out.insert("adapt".to_owned(), json!(adapt));
+    Value::Object(out)
+}
+
+fn terrain_vegetation_json(app: &App) -> Value {
+    let veg = &app.terrain_vegetation;
+    let info = veg.info.unwrap_or_default();
+    json!({
+        "active": veg.active,
+        "terrain": veg.entity,
+        "terrain_name": veg.terrain_name,
+        "enabled": info.enabled,
+        "manual_instances": info.manual_instances,
+        "overrides": info.overrides,
+        "seed": info.seed.to_string(),
+        "gpu_bytes": info.gpu_bytes,
+        "selected": veg.selected,
+        "masks": veg.masks,
+        "recipe_variants": veg.recipe_variants,
+        "species": veg.species.iter().enumerate().map(|(i, s)| vegetation_species_json(i, s)).collect::<Vec<_>>(),
+        "brush": {
+            "tool": veg.tool.label(),
+            "radius": veg.radius,
+            "strength": veg.strength,
+            "spacing": veg.spacing,
+            "per_100m2": veg.per_100m2,
+            "amount": veg.amount,
+            "only_species": veg.only,
+            "respect_rules": veg.respect_rules,
+            "shared_shape": veg.shared_shape,
+            "seed": veg.seed.to_string(),
+        },
+        "status": veg.status,
+    })
+}
+
+/// A world position from `[x, z]` or `[x, y, z]` (the height is found on the terrain).
+fn path_point(args: &Value, key: &str) -> Result<[f64; 3], String> {
+    let numbers: Vec<f64> = args
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    match numbers.as_slice() {
+        [x, z] => Ok([*x, 0.0, *z]),
+        [x, y, z] => Ok([*x, *y, *z]),
+        _ => Err(format!("\"{key}\" is [x, z] or [x, y, z] in metres")),
+    }
+}
+
+fn terrain_path_edit(field: &str, value: &Value) -> Result<terrain_path_panel::Edit, String> {
+    use terrain_path_panel::{Edit, Number};
+    match normalized(field).as_str() {
+        "layer" => {
+            if value.is_null() {
+                return Ok(Edit::Layer(None));
+            }
+            let index = value
+                .as_i64()
+                .ok_or_else(|| "\"layer\" takes a palette index or null".to_owned())?;
+            Ok(Edit::Layer(usize::try_from(index).ok()))
+        }
+        "writemask" => value
+            .as_bool()
+            .map(Edit::WriteMask)
+            .ok_or_else(|| "\"write_mask\" takes a bool".to_owned()),
+        "mask" => value
+            .as_str()
+            .map(|name| Edit::MaskName(name.to_owned()))
+            .ok_or_else(|| "\"mask\" takes a name".to_owned()),
+        _ => {
+            let number = Number::from_key(field)
+                .or_else(|| {
+                    Number::ALL
+                        .into_iter()
+                        .find(|n| normalized(n.key()) == normalized(field))
+                })
+                .ok_or_else(|| format!("no path setting called \"{field}\""))?;
+            value
+                .as_f64()
+                .map(|v| Edit::Number(number, v as f32))
+                .ok_or_else(|| format!("\"{field}\" takes a number"))
+        }
+    }
+}
+
+fn terrain_path_json(app: &App) -> Value {
+    let path = &app.terrain_path;
+    json!({
+        "active": path.active,
+        "terrain": path.entity,
+        "terrain_name": path.terrain_name,
+        "kind_name": if path.kind == doppio_engine::SplineKind::River { "river" } else { "road" },
+        "preset": path.preset.and_then(|i| terrain_path_panel::PRESETS.get(i)).map(|p| p.name),
+        "width": path.width_m,
+        "shoulder": path.shoulder_m,
+        "depth": path.depth_m,
+        "smooth": path.smooth_m,
+        "grade": path.grade_percent,
+        "surface": {
+            "layer": path.layer,
+            "layer_names": path.layer_names,
+            "layer_strength": path.layer_strength,
+            "write_mask": path.write_mask,
+            "mask": path.mask_name,
+        },
+        "points": path.points.iter().map(|p| json!({
+            "x": p.world[0], "y": p.world[1], "z": p.world[2], "width": p.width_m,
+        })).collect::<Vec<_>>(),
+        "selected": path.selected,
+        "preview": path.stats.as_ref().map(|s| json!({
+            "length_m": s.length_m,
+            "cut_m": s.cut_m,
+            "fill_m": s.fill_m,
+            "grade_percent": s.grade_percent,
+            "drop_m": s.drop_m,
+            "ground": path.profile.ground,
+            "path": path.profile.path,
+        })),
+        "status": path.status,
+    })
+}
+
+fn terrain_paint_json(app: &App) -> Value {
+    let paint = &app.terrain_paint;
+    let layers = paint.layers.unwrap_or_default();
+    let total = f64::from(layers.map[0]) * f64::from(layers.map[1]);
+    json!({
+        "active": paint.active,
+        "terrain": paint.entity,
+        "terrain_name": paint.terrain_name,
+        "layers_enabled": layers.enabled,
+        "map": layers.map,
+        "gpu": {
+            "slices": layers.gpu_slices,
+            "array_size": layers.gpu_array_size,
+            "array_bytes": layers.gpu_array_bytes,
+        },
+        "selected": paint.selected,
+        "palette": paint.palette.iter().enumerate().map(|(i, l)| json!({
+            "index": i,
+            "name": l.name,
+            "albedo": l.albedo,
+            "tile_size_m": l.tile_size_m,
+            "rotation_degrees": l.rotation_degrees,
+            "tint": l.tint,
+            "resolution": l.resolution,
+            "locked": l.locked,
+            "texels": l.texels,
+            "share": if total > 0.0 { f64::from(l.texels) / total } else { 0.0 },
+        })).collect::<Vec<_>>(),
+        "brush": {
+            "mode": paint.mode.label(),
+            "from_layer": paint.from_layer,
+            "radius": paint.radius,
+            "strength": paint.strength,
+            "spacing": paint.spacing,
+            "falloff": paint.falloff.label(),
+            "shared_shape": paint.shared_shape,
+        },
+        "rules": paint.rules.iter().map(|r| json!({
+            "layer": r.layer,
+            "mask": r.mask,
+            "from": r.corners[0], "full_from": r.corners[1], "full_to": r.corners[2], "to": r.corners[3],
+        })).collect::<Vec<_>>(),
+        "fallback": paint.fallback,
+        "masks": {
+            "target": paint.mask_target,
+            "selected": paint.mask_selected,
+            "value": paint.mask_value,
+            "stored": paint.masks.iter().map(|m| json!({
+                "name": m.name,
+                "resolution": m.resolution,
+            })).collect::<Vec<_>>(),
+        },
+        "status": paint.status,
+    })
+}
+
+fn terrain_brush_json(app: &App) -> Value {
+    use terrain_brush_panel::Amount;
+    let editor = &app.terrain_editor;
+    let brush = &editor.working;
+    let mut settings = serde_json::Map::new();
+    for amount in Amount::ALL {
+        settings.insert(amount.key().to_owned(), json!(amount.get(brush)));
+    }
+    json!({
+        "active": editor.active,
+        "terrain_present": editor.terrain_present,
+        "stroke_open": editor.stroke.is_some(),
+        "library_count": editor.library.len(),
+        "categories": editor.categories(),
+        "selected": editor.selected,
+        "brushes": editor.library.iter().map(|b| json!({
+            "name": b.name,
+            "category": b.category,
+            "mode": b.mode.label(),
+        })).collect::<Vec<_>>(),
+        "visible": editor.visible(),
+        "search": editor.search,
+        "category": editor.category,
+        "brush": {
+            "name": brush.name,
+            "category": brush.category,
+            "mode": brush.mode.label(),
+            "falloff": brush.falloff.label(),
+            "symmetry": brush.symmetry.label(),
+            "signed": brush.signed_stamp,
+            "stamp": brush.stamp,
+            "settings": Value::Object(settings),
+            "protect": brush.protect.iter().map(|t| json!({
+                "mask": t.mask,
+                "from": t.rise0, "full_from": t.rise1, "full_to": t.fall1, "to": t.fall0,
+            })).collect::<Vec<_>>(),
+        },
+        "cursor": app.terrain_cursor.hit.map(|(entity, hit)| json!({"terrain": entity, "point": hit})),
+        "status": editor.status,
+    })
 }
 
 fn performance_json(app: &App) -> Value {

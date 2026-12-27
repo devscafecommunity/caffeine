@@ -469,18 +469,15 @@ fn asset_relative(root: &Path, path: &str) -> String {
 
 /// True when a `.mat` cuts its shape out of its picture (it says so in its alpha mode).
 fn material_is_cutout(root: &Path, material: &str) -> bool {
-    material
-        .split(';')
-        .filter(|m| !m.is_empty())
-        .any(|m| {
-            let path = Path::new(m);
-            let file = if path.is_absolute() {
-                path.to_path_buf()
-            } else {
-                root.join(path)
-            };
-            std::fs::read_to_string(file).is_ok_and(|text| text.to_lowercase().contains("cutout"))
-        })
+    material.split(';').filter(|m| !m.is_empty()).any(|m| {
+        let path = Path::new(m);
+        let file = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        };
+        std::fs::read_to_string(file).is_ok_and(|text| text.to_lowercase().contains("cutout"))
+    })
 }
 
 /// Bakes the nature models a build needs: the variant pool of each class, or one model per parameter bucket
@@ -678,7 +675,7 @@ impl App {
         let checked = self.engine.as_ref().map(|engine| engine.world_check(&text));
         self.worldgen.problems = match checked {
             Some(Ok(())) => Vec::new(),
-            Some(Err(error)) if !error.contains("C ABI v28") => error
+            Some(Err(error)) if !error.contains("C ABI v32") => error
                 .lines()
                 .filter(|line| !line.trim().is_empty())
                 .map(str::to_owned)
@@ -1225,7 +1222,7 @@ impl App {
             .and_then(doppio_engine::Engine::world_builder)
         else {
             self.worldgen.preview_note =
-                "Preview: the engine library has no World Composer (C ABI v28)".to_owned();
+                "Preview: the engine library has no World Composer (C ABI v32)".to_owned();
             return;
         };
         let path = root.join(&comp.terrain);
@@ -1263,7 +1260,8 @@ impl App {
     /// and brings the Viewport tab to the front.
     pub(super) fn frame_world(&mut self) {
         let Some(corner) = self.worldgen.last_build.as_ref().map(|b| b.corner) else {
-            self.worldgen.status = Some("Build the world first: Frame looks at the last build".to_owned());
+            self.worldgen.status =
+                Some("Build the world first: Frame looks at the last build".to_owned());
             return;
         };
         let size = self.worldgen.size;

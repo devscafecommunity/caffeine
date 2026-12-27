@@ -302,6 +302,145 @@ pub const PERF_RENDER_SCALE: UiId = UiId::fixed("performance.viewport.render_sca
 pub const PERF_ANTI_ALIASING: UiId = UiId::fixed("performance.viewport.anti_aliasing");
 pub const PERF_SHADOWS: UiId = UiId::fixed("performance.viewport.shadows");
 pub const PERF_GRID: UiId = UiId::fixed("performance.viewport.grid");
+pub const PANE_TERRAIN_BRUSH: UiId = UiId::fixed("editor.pane.terrain_brush");
+pub const PANE_TAB_TERRAIN_BRUSH: UiId = UiId::fixed("editor.pane.tab.terrain_brush");
+pub const SHOW_TERRAIN_BRUSH: UiId = UiId::fixed("editor.menu.view.terrain_brush");
+pub const TB_ACTIVE: UiId = UiId::fixed("terrain_brush.tool.active");
+pub const TB_SEARCH: UiId = UiId::fixed("terrain_brush.library.search");
+pub const TB_MODE: UiId = UiId::fixed("terrain_brush.brush.mode");
+pub const TB_FALLOFF: UiId = UiId::fixed("terrain_brush.brush.falloff");
+pub const TB_SIGNED: UiId = UiId::fixed("terrain_brush.brush.signed");
+pub const TB_SYMMETRY: UiId = UiId::fixed("terrain_brush.symmetry.kind");
+pub const TB_PROTECT_ADD: UiId = UiId::fixed("terrain_brush.protect.add");
+pub const TB_NAME: UiId = UiId::fixed("terrain_brush.file.name");
+pub const TB_SAVE: UiId = UiId::fixed("terrain_brush.file.save");
+pub const TB_REVERT: UiId = UiId::fixed("terrain_brush.file.revert");
+pub const TB_RELOAD: UiId = UiId::fixed("terrain_brush.file.reload");
+pub const TB_RADIUS: UiId = UiId::fixed("terrain_brush.amount.radius");
+pub const TB_STRENGTH: UiId = UiId::fixed("terrain_brush.amount.strength");
+pub const TB_SPACING: UiId = UiId::fixed("terrain_brush.amount.spacing");
+pub const TB_ROTATION: UiId = UiId::fixed("terrain_brush.amount.rotation");
+pub const TB_TARGET: UiId = UiId::fixed("terrain_brush.amount.target_height");
+pub const TB_STEP: UiId = UiId::fixed("terrain_brush.amount.step");
+pub const TB_TALUS: UiId = UiId::fixed("terrain_brush.amount.talus");
+pub const TB_ITERATIONS: UiId = UiId::fixed("terrain_brush.amount.iterations");
+pub const TB_DROPLETS: UiId = UiId::fixed("terrain_brush.amount.droplets");
+pub const TB_OFFSET_X: UiId = UiId::fixed("terrain_brush.amount.offset_x");
+pub const TB_OFFSET_Z: UiId = UiId::fixed("terrain_brush.amount.offset_z");
+pub const TB_POSITION_JITTER: UiId = UiId::fixed("terrain_brush.amount.position_jitter");
+pub const TB_ROTATION_JITTER: UiId = UiId::fixed("terrain_brush.amount.rotation_jitter");
+pub const TB_SIZE_JITTER: UiId = UiId::fixed("terrain_brush.amount.size_jitter");
+pub const TB_OPACITY_JITTER: UiId = UiId::fixed("terrain_brush.amount.opacity_jitter");
+pub const TB_RADIAL_COUNT: UiId = UiId::fixed("terrain_brush.amount.radial_count");
+pub const TB_CENTER_X: UiId = UiId::fixed("terrain_brush.amount.center_x");
+pub const TB_CENTER_Z: UiId = UiId::fixed("terrain_brush.amount.center_z");
+pub const TB_PRESSURE: UiId = UiId::fixed("terrain_brush.amount.pressure");
+pub const PANE_TERRAIN_PAINT: UiId = UiId::fixed("editor.pane.terrain_paint");
+pub const PANE_TAB_TERRAIN_PAINT: UiId = UiId::fixed("editor.pane.tab.terrain_paint");
+pub const SHOW_TERRAIN_PAINT: UiId = UiId::fixed("editor.menu.view.terrain_paint");
+pub const TP_ACTIVE: UiId = UiId::fixed("terrain_paint.tool.active");
+pub const TP_ENABLE: UiId = UiId::fixed("terrain_paint.layers.enable");
+pub const TP_DISABLE: UiId = UiId::fixed("terrain_paint.layers.disable");
+pub const TP_ADD: UiId = UiId::fixed("terrain_paint.palette.add");
+pub const TP_ADD_ASSET: UiId = UiId::fixed("terrain_paint.palette.add_asset");
+pub const TP_REMOVE: UiId = UiId::fixed("terrain_paint.layer.remove");
+pub const TP_UP: UiId = UiId::fixed("terrain_paint.layer.up");
+pub const TP_DOWN: UiId = UiId::fixed("terrain_paint.layer.down");
+pub const TP_NAME: UiId = UiId::fixed("terrain_paint.layer.name");
+pub const TP_ALBEDO: UiId = UiId::fixed("terrain_paint.layer.albedo");
+pub const TP_RESOLUTION: UiId = UiId::fixed("terrain_paint.layer.resolution");
+pub const TP_LOCKED: UiId = UiId::fixed("terrain_paint.layer.locked");
+pub const TP_TILE: UiId = UiId::fixed("terrain_paint.layer.tile");
+pub const TP_ROTATION: UiId = UiId::fixed("terrain_paint.layer.rotation");
+pub const TP_TINT_R: UiId = UiId::fixed("terrain_paint.layer.tint_r");
+pub const TP_TINT_G: UiId = UiId::fixed("terrain_paint.layer.tint_g");
+pub const TP_TINT_B: UiId = UiId::fixed("terrain_paint.layer.tint_b");
+pub const TP_MODE: UiId = UiId::fixed("terrain_paint.brush.mode");
+pub const TP_FROM: UiId = UiId::fixed("terrain_paint.brush.from_layer");
+pub const TP_RADIUS: UiId = UiId::fixed("terrain_paint.brush.radius");
+pub const TP_STRENGTH: UiId = UiId::fixed("terrain_paint.brush.strength");
+pub const TP_SPACING: UiId = UiId::fixed("terrain_paint.brush.spacing");
+pub const TP_FALLOFF: UiId = UiId::fixed("terrain_paint.brush.falloff");
+pub const TP_SHARED: UiId = UiId::fixed("terrain_paint.brush.shared");
+pub const TP_MASK_NAME: UiId = UiId::fixed("terrain_paint.mask.name");
+pub const TP_MASK_NEW: UiId = UiId::fixed("terrain_paint.mask.new");
+pub const TP_MASK_COPY: UiId = UiId::fixed("terrain_paint.mask.copy");
+pub const TP_MASK_TARGET: UiId = UiId::fixed("terrain_paint.mask.target");
+pub const TP_MASK_VALUE: UiId = UiId::fixed("terrain_paint.mask.value");
+pub const TP_MASK_FILL: UiId = UiId::fixed("terrain_paint.mask.fill");
+pub const TP_MASK_INVERT: UiId = UiId::fixed("terrain_paint.mask.invert");
+pub const TP_MASK_DELETE: UiId = UiId::fixed("terrain_paint.mask.delete");
+pub const TP_RULE_ADD: UiId = UiId::fixed("terrain_paint.auto.add");
+pub const TP_FALLBACK: UiId = UiId::fixed("terrain_paint.auto.fallback");
+pub const TP_APPLY: UiId = UiId::fixed("terrain_paint.auto.apply");
+pub const PANE_TERRAIN_VEGETATION: UiId = UiId::fixed("editor.pane.terrain_vegetation");
+pub const PANE_TAB_TERRAIN_VEGETATION: UiId = UiId::fixed("editor.pane.tab.terrain_vegetation");
+pub const SHOW_TERRAIN_VEGETATION: UiId = UiId::fixed("editor.menu.view.terrain_vegetation");
+pub const PANE_TERRAIN_PATH: UiId = UiId::fixed("editor.pane.terrain_path");
+pub const PANE_TAB_TERRAIN_PATH: UiId = UiId::fixed("editor.pane.tab.terrain_path");
+pub const SHOW_TERRAIN_PATH: UiId = UiId::fixed("editor.menu.view.terrain_path");
+pub const VIEWPORT_PATH_OVERLAY: UiId = UiId::fixed("viewport.canvas.path_overlay");
+pub const TPATH_ACTIVE: UiId = UiId::fixed("terrain_path.tool.active");
+pub const TPATH_APPLY: UiId = UiId::fixed("terrain_path.apply");
+pub const TPATH_CLEAR: UiId = UiId::fixed("terrain_path.clear");
+pub const TPATH_KIND_ROAD: UiId = UiId::fixed("terrain_path.kind.road");
+pub const TPATH_KIND_RIVER: UiId = UiId::fixed("terrain_path.kind.river");
+pub const TPATH_UNDO_POINT: UiId = UiId::fixed("terrain_path.points.undo");
+pub const TPATH_REVERSE: UiId = UiId::fixed("terrain_path.points.reverse");
+pub const TPATH_REMOVE_POINT: UiId = UiId::fixed("terrain_path.points.remove");
+pub const TPATH_PROFILE: UiId = UiId::fixed("terrain_path.profile");
+pub const TPATH_WIDTH: UiId = UiId::fixed("terrain_path.shape.width");
+pub const TPATH_SHOULDER: UiId = UiId::fixed("terrain_path.shape.shoulder");
+pub const TPATH_DEPTH: UiId = UiId::fixed("terrain_path.shape.depth");
+pub const TPATH_SMOOTH: UiId = UiId::fixed("terrain_path.shape.smooth");
+pub const TPATH_GRADE: UiId = UiId::fixed("terrain_path.shape.grade");
+pub const TPATH_POINT_WIDTH: UiId = UiId::fixed("terrain_path.shape.point_width");
+pub const TPATH_LAYER: UiId = UiId::fixed("terrain_path.surface.layer");
+pub const TPATH_LAYER_STRENGTH: UiId = UiId::fixed("terrain_path.surface.layer_strength");
+pub const TPATH_WRITE_MASK: UiId = UiId::fixed("terrain_path.surface.mask");
+pub const TPATH_MASK_NAME: UiId = UiId::fixed("terrain_path.surface.mask_name");
+pub const TV_ACTIVE: UiId = UiId::fixed("terrain_vegetation.tool.active");
+pub const TV_ENABLE: UiId = UiId::fixed("terrain_vegetation.setup.enable");
+pub const TV_DISABLE: UiId = UiId::fixed("terrain_vegetation.setup.disable");
+pub const TV_ADD: UiId = UiId::fixed("terrain_vegetation.palette.add");
+pub const TV_ADD_ASSET: UiId = UiId::fixed("terrain_vegetation.palette.add_asset");
+pub const TV_VARIANT_ADD: UiId = UiId::fixed("terrain_vegetation.species.add_variant");
+pub const TV_REMOVE: UiId = UiId::fixed("terrain_vegetation.species.remove");
+pub const TV_NAME: UiId = UiId::fixed("terrain_vegetation.species.name");
+pub const TV_MATERIAL: UiId = UiId::fixed("terrain_vegetation.species.material");
+pub const TV_PROCEDURAL: UiId = UiId::fixed("terrain_vegetation.species.procedural");
+pub const TV_VISIBLE: UiId = UiId::fixed("terrain_vegetation.species.visible");
+pub const TV_DENSITY: UiId = UiId::fixed("terrain_vegetation.species.density");
+pub const TV_RADIUS: UiId = UiId::fixed("terrain_vegetation.species.radius");
+pub const TV_PRIORITY: UiId = UiId::fixed("terrain_vegetation.species.priority");
+pub const TV_SCALE_MIN: UiId = UiId::fixed("terrain_vegetation.species.scale_min");
+pub const TV_SCALE_MAX: UiId = UiId::fixed("terrain_vegetation.species.scale_max");
+pub const TV_TILT: UiId = UiId::fixed("terrain_vegetation.species.tilt");
+pub const TV_SINK: UiId = UiId::fixed("terrain_vegetation.species.sink");
+pub const TV_JITTER: UiId = UiId::fixed("terrain_vegetation.species.tint_jitter");
+pub const TV_TINT_R: UiId = UiId::fixed("terrain_vegetation.species.tint_r");
+pub const TV_TINT_G: UiId = UiId::fixed("terrain_vegetation.species.tint_g");
+pub const TV_TINT_B: UiId = UiId::fixed("terrain_vegetation.species.tint_b");
+pub const TV_DISTANCE: UiId = UiId::fixed("terrain_vegetation.species.distance");
+pub const TV_RULE_ADD: UiId = UiId::fixed("terrain_vegetation.species.rule_add");
+pub const TV_TOOL: UiId = UiId::fixed("terrain_vegetation.brush.tool");
+pub const TV_BRADIUS: UiId = UiId::fixed("terrain_vegetation.brush.radius");
+pub const TV_BSTRENGTH: UiId = UiId::fixed("terrain_vegetation.brush.strength");
+pub const TV_BSPACING: UiId = UiId::fixed("terrain_vegetation.brush.spacing");
+pub const TV_PER100: UiId = UiId::fixed("terrain_vegetation.brush.per_100m2");
+pub const TV_AMOUNT: UiId = UiId::fixed("terrain_vegetation.brush.amount");
+pub const TV_ONLY: UiId = UiId::fixed("terrain_vegetation.brush.only");
+pub const TV_RESPECT: UiId = UiId::fixed("terrain_vegetation.brush.respect_rules");
+pub const TV_SHARED: UiId = UiId::fixed("terrain_vegetation.brush.shared");
+pub const TV_SEED: UiId = UiId::fixed("terrain_vegetation.source.seed");
+pub const TV_RESEED: UiId = UiId::fixed("terrain_vegetation.source.reseed");
+pub const TV_BAKE: UiId = UiId::fixed("terrain_vegetation.source.bake");
+pub const TV_REDERIVE: UiId = UiId::fixed("terrain_vegetation.source.rederive");
+pub const TV_RECIPE: UiId = UiId::fixed("terrain_vegetation.species.recipe");
+pub const TV_RECIPE_VARIANTS: UiId = UiId::fixed("terrain_vegetation.species.recipe_variants");
+pub const TV_RECIPE_BAKE: UiId = UiId::fixed("terrain_vegetation.species.recipe_bake");
+pub const TV_ADAPT_SCALE_ADD: UiId = UiId::fixed("terrain_vegetation.species.adapt_scale_add");
+pub const TV_ADAPT_TINT_ADD: UiId = UiId::fixed("terrain_vegetation.species.adapt_tint_add");
 pub const PANE_PERFORMANCE: UiId = UiId::fixed("editor.pane.performance");
 pub const PANE_TAB_PERFORMANCE: UiId = UiId::fixed("editor.pane.tab.performance");
 pub const SHOW_PERFORMANCE: UiId = UiId::fixed("editor.menu.view.performance");
@@ -533,6 +672,21 @@ pub const INSPECTOR_ADD_BEHAVIOUR: UiId = UiId::fixed("inspector.behaviour.add")
 pub const BEHAVIOUR_PICKER: UiId = UiId::fixed("inspector.behaviour.picker");
 pub const BEHAVIOUR_PICKER_CLOSE: UiId = UiId::fixed("inspector.behaviour.picker.close");
 pub const BEHAVIOUR_PICKER_SEARCH: UiId = UiId::fixed("inspector.behaviour.picker.search");
+pub const SHOW_PANEL_PALETTE: UiId = UiId::fixed("editor.view.go_to_panel");
+pub const PANEL_PALETTE: UiId = UiId::fixed("editor.panel_palette");
+pub const PANEL_PALETTE_CLOSE: UiId = UiId::fixed("editor.panel_palette.close");
+pub const PANEL_PALETTE_SEARCH: UiId = UiId::fixed("editor.panel_palette.search");
+
+/// One panel in the Go to panel list.
+pub fn panel_palette_item(index: usize) -> UiId {
+    UiId::dynamic(format!("editor.panel_palette.item.{index}"))
+}
+
+/// The button of a pane that opens the Go to panel list.
+pub fn pane_more(pane: &str) -> UiId {
+    UiId::dynamic(format!("editor.pane.more.{pane}"))
+}
+
 pub const BEHAVIOUR_NEW: UiId = UiId::fixed("inspector.behaviour.new");
 
 /// One script in the behaviour picker.
@@ -974,6 +1128,71 @@ pub fn pane_split(pane: &str) -> UiId {
 /// One row of the hierarchy list.
 pub fn entity_row(index: usize) -> UiId {
     UiId::dynamic(format!("hierarchy.list.entity_row.{index}"))
+}
+
+/// One brush card of the Terrain Brush library.
+pub fn terrain_brush_card(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_brush.library.brush_card.{index}"))
+}
+
+/// One category chip of the Terrain Brush library.
+pub fn terrain_brush_category(name: &str) -> UiId {
+    UiId::dynamic(format!(
+        "terrain_brush.library.category.{}",
+        name.to_lowercase()
+    ))
+}
+
+/// A widget of the `index`-th protection term (`mask`, `rise0`, `rise1`, `fall1`, `fall0`, `remove`).
+pub fn terrain_brush_protect(index: usize, field: &str) -> UiId {
+    UiId::dynamic(format!("terrain_brush.protect.{index}.{field}"))
+}
+
+/// One layer row of the Terrain Paint palette.
+pub fn terrain_paint_layer(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_paint.palette.layer.{index}"))
+}
+
+/// One stored mask row of the Terrain Paint masks card.
+pub fn terrain_paint_mask(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_paint.mask.row.{index}"))
+}
+
+/// A widget of the `index`-th auto-layering rule (`layer`, `rise0`, `rise1`, `fall1`, `fall0`, `remove`).
+pub fn terrain_paint_rule(index: usize, field: &str) -> UiId {
+    UiId::dynamic(format!("terrain_paint.auto.rule.{index}.{field}"))
+}
+
+/// A preset chip of the Terrain Path panel.
+pub fn tpath_preset(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_path.preset.{index}"))
+}
+
+/// One control-point row of the Terrain Path panel.
+pub fn tpath_point(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_path.points.row.{index}"))
+}
+
+/// One species row of the Terrain Vegetation palette.
+pub fn terrain_vegetation_species(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_vegetation.palette.species.{index}"))
+}
+
+/// A widget of the `index`-th variant of the selected species (`path`, `remove`).
+pub fn terrain_vegetation_variant(index: usize, field: &str) -> UiId {
+    UiId::dynamic(format!(
+        "terrain_vegetation.species.variant.{index}.{field}"
+    ))
+}
+
+/// A widget of the `index`-th rule of the selected species (`rise0`, `rise1`, `fall1`, `fall0`, `remove`).
+pub fn terrain_vegetation_rule(index: usize, field: &str) -> UiId {
+    UiId::dynamic(format!("terrain_vegetation.species.rule.{index}.{field}"))
+}
+
+/// A widget of the `index`-th adaptation of the selected species (`s0`, `s1`, `r0`, `g0`, `b0`, `r1`, `g1`, `b1`, `remove`).
+pub fn terrain_vegetation_adapt(index: usize, field: &str) -> UiId {
+    UiId::dynamic(format!("terrain_vegetation.species.adapt.{index}.{field}"))
 }
 
 /// One card in the asset manager grid.
@@ -1521,6 +1740,761 @@ pub const CATALOG: &[UiMeta] = &[
         id: PERF_GRID,
         description: "Shows the ground grid in the editor viewport.",
         kind: "checkbox",
+    },
+    UiMeta {
+        id: PANE_TERRAIN_BRUSH,
+        description: "Terrain Brush: the brush library, the brush's settings and the sculpting tool for terrains.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_TERRAIN_BRUSH,
+        description: "Tab of the Terrain Brush panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_TERRAIN_BRUSH,
+        description: "Brings the Terrain Brush tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: TB_ACTIVE,
+        description: "Terrain Brush: Turns the terrain brush on: a left click or drag on the terrain sculpts it.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TB_SEARCH,
+        description: "Terrain Brush: Searches the brush library by name, category or mode.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TB_MODE,
+        description: "Terrain Brush: What the brush does to the ground: raise, lower, smooth, flatten, ramp, terrace, pinch, bulge, stamp, clone, smudge or erode.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TB_FALLOFF,
+        description: "Terrain Brush: How a stamp's weight falls from its centre to its edge.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TB_SIGNED,
+        description: "Terrain Brush: The stamp is signed: grey does nothing, lighter raises and darker lowers (a crater, a valley).",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TB_SYMMETRY,
+        description: "Terrain Brush: Copies every stamp: mirrored across X, Z or both, or repeated around a centre.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TB_PROTECT_ADD,
+        description: "Terrain Brush: Adds a protection term: the brush acts only where the mask (slope, height or curvature) is inside a range.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TB_NAME,
+        description: "Terrain Brush: The name of the brush when saved as a .brush file.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TB_SAVE,
+        description: "Terrain Brush: Saves the brush as a .brush file in the project's Brushes folder.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TB_REVERT,
+        description: "Terrain Brush: Puts the selected brush back as the library has it.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TB_RELOAD,
+        description: "Terrain Brush: Reads the project's Brushes folder again.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TB_RADIUS,
+        description: "Terrain Brush: Radius (m). Brush radius in metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_STRENGTH,
+        description: "Terrain Brush: Strength. How much one stamp changes the ground: metres of height for raise and lower, a share toward the target for smooth and flatten.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_SPACING,
+        description: "Terrain Brush: Spacing (m). Metres between stamps along the stroke; 0 means a quarter of the radius.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_ROTATION,
+        description: "Terrain Brush: Rotation. Turns the stamp, degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_TARGET,
+        description: "Terrain Brush: Flatten height (m). Flatten: the height to flatten to, in metres; below zero takes the ground under the first stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_STEP,
+        description: "Terrain Brush: Step height (m). Terrace: the height of one step, metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_TALUS,
+        description: "Terrain Brush: Talus angle. Thermal erosion: the steepest slope that stays, degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_ITERATIONS,
+        description: "Terrain Brush: Passes. Thermal erosion: sliding passes per stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_DROPLETS,
+        description: "Terrain Brush: Droplets. Hydraulic erosion: droplets released per stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_OFFSET_X,
+        description: "Terrain Brush: Source X (m). Clone: where the relief is copied from, metres east of the stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_OFFSET_Z,
+        description: "Terrain Brush: Source Z (m). Clone: where the relief is copied from, metres south of the stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_POSITION_JITTER,
+        description: "Terrain Brush: Scatter. Moves each stamp off the path by up to this share of the radius.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_ROTATION_JITTER,
+        description: "Terrain Brush: Turn jitter. Turns each stamp by up to this many degrees either way.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_SIZE_JITTER,
+        description: "Terrain Brush: Size jitter. Varies each stamp's radius.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_OPACITY_JITTER,
+        description: "Terrain Brush: Strength jitter. Weakens each stamp by up to this share.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_RADIAL_COUNT,
+        description: "Terrain Brush: Copies. Radial symmetry: how many copies of every stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_CENTER_X,
+        description: "Terrain Brush: Centre X (m). Symmetry centre, metres from the terrain's centre.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_CENTER_Z,
+        description: "Terrain Brush: Centre Z (m). Symmetry centre, metres from the terrain's centre.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TB_PRESSURE,
+        description: "Terrain Brush: Pen pressure. How much a pen's pressure scales the strength; 0 ignores it.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_brush.library.brush_card"),
+        description: "Terrain Brush: A brush of the library; cards use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_brush.library.category"),
+        description: "Terrain Brush: A category filter of the brush library; chips use the .name suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_brush.protect"),
+        description: "Terrain Brush: A protection term of the brush (mask, four range sliders, remove); widgets use the .N.field suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: PANE_TERRAIN_PAINT,
+        description: "Terrain Paint: the material palette of a terrain (up to 64 layers), the paint brush and auto-layering.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_TERRAIN_PAINT,
+        description: "Tab of the Terrain Paint panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_TERRAIN_PAINT,
+        description: "Brings the Terrain Paint tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: TP_ACTIVE,
+        description: "Terrain Paint: Turns the paint brush on: a left click or drag on the terrain paints the selected layer.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TP_ENABLE,
+        description: "Terrain Paint: Turns layered painting on for the terrain: a palette of up to 64 layers instead of four.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_DISABLE,
+        description: "Terrain Paint: Back to the four-layer splat map (layers 0 to 3 are kept, the others cannot be shown).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_ADD,
+        description: "Terrain Paint: Adds a layer to the palette.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_ADD_ASSET,
+        description: "Terrain Paint: Adds a layer whose picture is the asset selected in the Assets panel.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_REMOVE,
+        description: "Terrain Paint: Removes the selected layer: its paint goes to the other layers, and the layers after it move down.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_UP,
+        description: "Terrain Paint: Moves the selected layer one place up (painting follows it).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_DOWN,
+        description: "Terrain Paint: Moves the selected layer one place down (painting follows it).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_NAME,
+        description: "Terrain Paint: The selected layer's name.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TP_ALBEDO,
+        description: "Terrain Paint: The project path of the selected layer's picture; empty draws its tint as a flat colour.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TP_RESOLUTION,
+        description: "Terrain Paint: How sharp the layer's picture is on the GPU (256 to 4096 pixels); the array falls to a lower class when it would not fit the budget.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_LOCKED,
+        description: "Terrain Paint: A locked layer is never changed by painting or auto-layering.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TP_TILE,
+        description: "Terrain Paint: Metres one repeat of the layer's picture covers.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_ROTATION,
+        description: "Terrain Paint: Turns the layer's picture on the ground, degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_TINT_R,
+        description: "Terrain Paint: Red of the layer's tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_TINT_G,
+        description: "Terrain Paint: Green of the layer's tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_TINT_B,
+        description: "Terrain Paint: Blue of the layer's tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_MODE,
+        description: "Terrain Paint: What a stamp does: paint the layer, erase it, replace another layer with it, or smooth the blend.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_FROM,
+        description: "Terrain Paint: Replace: the layer to be replaced by the selected one.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_RADIUS,
+        description: "Terrain Paint: Paint brush radius in metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_STRENGTH,
+        description: "Terrain Paint: The share of a texel moved per stamp at full weight.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_SPACING,
+        description: "Terrain Paint: Metres between stamps; 0 means a quarter of the radius.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_FALLOFF,
+        description: "Terrain Paint: How a stamp's weight falls from its centre to its edge.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_SHARED,
+        description: "Terrain Paint: Use the stamp picture, jitter, symmetry and protection of the Terrain Brush tab's brush.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TP_RULE_ADD,
+        description: "Terrain Paint: Adds an auto-layering rule on a mask: slope, height or curvature.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_FALLBACK,
+        description: "Terrain Paint: The layer a texel gets when no rule claims it.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_APPLY,
+        description: "Terrain Paint: Paints the layers from the rules (one undo step); locked layers keep their weight.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_MASK_NAME,
+        description: "Terrain Paint: The name the next new mask gets (letters, digits, _ and -; empty picks the next free maskN).",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: TP_MASK_NEW,
+        description: "Terrain Paint: Makes an empty stored mask on the terrain's own grid (one undo step).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_MASK_COPY,
+        description: "Terrain Paint: Makes a mask that is a copy of slope, height, curvature or a stored mask, to paint over (one undo step).",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TP_MASK_TARGET,
+        description: "Terrain Paint: The brush paints the selected mask instead of the layers; the species, rules and protection that name the mask follow it.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TP_MASK_VALUE,
+        description: "Terrain Paint: The level a Paint stroke moves the mask toward, 0 to 1; Erase goes toward 0.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_MASK_FILL,
+        description: "Terrain Paint: Sets the whole selected mask to the paint level (one undo step).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_MASK_INVERT,
+        description: "Terrain Paint: Turns the selected mask into 1 minus itself (one undo step).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TP_MASK_DELETE,
+        description: "Terrain Paint: Deletes the selected mask (one undo step; undo brings it back at the end of the list).",
+        kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_paint.mask.row"),
+        description: "Terrain Paint: A stored mask of the terrain; rows use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_paint.palette.layer"),
+        description: "Terrain Paint: A layer of the palette; rows use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_paint.auto.rule"),
+        description: "Terrain Paint: An auto-layering rule (layer, mask, four sliders, remove); widgets use the .N.field suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: PANE_TERRAIN_PATH,
+        description: "Terrain Path: roads and rivers drawn on a terrain, with an elevation profile, the shape and the surface they get.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_TERRAIN_PATH,
+        description: "Tab of the Terrain Path panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_TERRAIN_PATH,
+        description: "Brings the Terrain Path tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: VIEWPORT_PATH_OVERLAY,
+        description: "The road or river being drawn: the corridor as a ribbon with its edges, a dashed centre line, numbered handles for the points and a leg to the mouse. It only draws; the viewport picks the handles.",
+        kind: "canvas",
+    },
+    UiMeta {
+        id: TPATH_ACTIVE,
+        description: "Terrain Path: Turns the drawing tool on or off: a left click on the terrain drops a point, a drag on a handle moves it, a right click on a handle removes it.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_APPLY,
+        description: "Terrain Path: Shapes the ground along the path, paints the layer and writes the mask, as one undo step (Enter).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_CLEAR,
+        description: "Terrain Path: Throws the points away and starts over (Esc).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_KIND_ROAD,
+        description: "Terrain Path: Draws a road: the ground is levelled to a smoothed, graded profile.",
+        kind: "toggle_chip",
+    },
+    UiMeta {
+        id: TPATH_KIND_RIVER,
+        description: "Terrain Path: Draws a river: a channel whose bed never rises downstream.",
+        kind: "toggle_chip",
+    },
+    UiMeta {
+        id: TPATH_UNDO_POINT,
+        description: "Terrain Path: Drops the last point (Backspace).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_REVERSE,
+        description: "Terrain Path: Turns the path around: the first point becomes the last (a river's source is its first point).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_REMOVE_POINT,
+        description: "Terrain Path: Removes the selected point.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TPATH_PROFILE,
+        description: "Terrain Path: The elevation profile along the path: the ground now and what the path levels or cuts it to.",
+        kind: "canvas",
+    },
+    UiMeta {
+        id: TPATH_WIDTH,
+        description: "Terrain Path: The full width of the corridor, metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_SHOULDER,
+        description: "Terrain Path: The blend into the ground on each side of the corridor, metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_DEPTH,
+        description: "Terrain Path: River: how deep the channel is, metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_SMOOTH,
+        description: "Terrain Path: The window the ground's height along the path is averaged over, metres: more makes a smoother road or river.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_GRADE,
+        description: "Terrain Path: Road: the steepest rise over run of the profile, as a percentage.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_POINT_WIDTH,
+        description: "Terrain Path: The width at the selected point only; 0 follows the path's width.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_LAYER,
+        description: "Terrain Path: The palette layer painted along the path (needs layered painting).",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TPATH_LAYER_STRENGTH,
+        description: "Terrain Path: How strongly the layer is painted on the corridor, 0 to 1.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TPATH_WRITE_MASK,
+        description: "Terrain Path: Writes a stored mask that is 1 on the corridor and falls to 0 over the shoulder, for species rules and brush protection.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TPATH_MASK_NAME,
+        description: "Terrain Path: The name of the mask the path writes (letters, digits, _ and -).",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_path.preset"),
+        description: "Terrain Path: A ready-made road or river (footpath, dirt road, highway, creek, river); chips use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_path.points.row"),
+        description: "Terrain Path: A control point of the path; rows use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: PANE_TERRAIN_VEGETATION,
+        description: "Terrain Vegetation: the species palette of a terrain, the vegetation brush and the procedural source.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_TERRAIN_VEGETATION,
+        description: "Tab of the Terrain Vegetation panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_TERRAIN_VEGETATION,
+        description: "Brings the Terrain Vegetation tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: TV_ACTIVE,
+        description: "Terrain Vegetation: Turns the vegetation brush on: a left click or drag on the terrain places or edits plants.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TV_ENABLE,
+        description: "Terrain Vegetation: Turns vegetation on for the terrain: a species palette and instances drawn by the renderer, not entities.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_DISABLE,
+        description: "Terrain Vegetation: Stops drawing the terrain's vegetation (the species and instances are kept).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_ADD,
+        description: "Terrain Vegetation: Adds a species to the palette.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_ADD_ASSET,
+        description: "Terrain Vegetation: Adds a species whose mesh is the asset selected in the Assets panel.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_VARIANT_ADD,
+        description: "Terrain Vegetation: Adds the asset selected in the Assets panel as another variant (mesh) of the selected species.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_REMOVE,
+        description: "Terrain Vegetation: Removes the selected species and its manual instances.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_NAME,
+        description: "Terrain Vegetation: The selected species' name.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TV_MATERIAL,
+        description: "Terrain Vegetation: A .mat the selected species is drawn with; empty uses the mesh's own materials.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TV_PROCEDURAL,
+        description: "Terrain Vegetation: The species grows by itself by its density, rules and the seed.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TV_VISIBLE,
+        description: "Terrain Vegetation: Draws the species; off hides it without losing anything.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TV_DENSITY,
+        description: "Terrain Vegetation: Instances per hectare where the species grows by itself at full suitability.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_RADIUS,
+        description: "Terrain Vegetation: Metres of room an instance takes: two never overlap.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_PRIORITY,
+        description: "Terrain Vegetation: Higher priority wins a conflict (rocks, then trees, then bushes, then grass).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_SCALE_MIN,
+        description: "Terrain Vegetation: Smallest scale.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_SCALE_MAX,
+        description: "Terrain Vegetation: Largest scale.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_TILT,
+        description: "Terrain Vegetation: How far the plant leans toward the ground's slope (0 stands upright, 1 follows it).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_SINK,
+        description: "Terrain Vegetation: Metres the base sinks into the ground.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_JITTER,
+        description: "Terrain Vegetation: Per-instance colour variation.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_TINT_R,
+        description: "Terrain Vegetation: Red of the species' tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_TINT_G,
+        description: "Terrain Vegetation: Green of the species' tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_TINT_B,
+        description: "Terrain Vegetation: Blue of the species' tint.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_DISTANCE,
+        description: "Terrain Vegetation: Metres beyond which the species is not drawn.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_RULE_ADD,
+        description: "Terrain Vegetation: Adds a rule: the species grows only where the mask (slope, height or curvature) is inside a range.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TV_TOOL,
+        description: "Terrain Vegetation: What a stamp does: place plants, erase them, scale, rotate, tint, replace the species or thin them out.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TV_BRADIUS,
+        description: "Terrain Vegetation: Brush radius in metres.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_BSTRENGTH,
+        description: "Terrain Vegetation: The share of what is under a stamp that an erase, thin or tint takes; placing keeps its acceptance high.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_BSPACING,
+        description: "Terrain Vegetation: Metres between stamps; 0 means half the radius.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_PER100,
+        description: "Terrain Vegetation: Paint: candidate instances per 100 square metres per stamp.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_AMOUNT,
+        description: "Terrain Vegetation: Scale: the share added to the scale; Rotate: degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_ONLY,
+        description: "Terrain Vegetation: Act only on this species, or on all of them.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TV_RESPECT,
+        description: "Terrain Vegetation: Paint only where the species' rules allow; off places on purpose where they do not.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TV_SHARED,
+        description: "Terrain Vegetation: Use the stamp picture, jitter, symmetry and protection of the Terrain Brush tab's brush.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: TV_SEED,
+        description: "Terrain Vegetation: The world seed of the procedural source.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_RESEED,
+        description: "Terrain Vegetation: Grows the procedural vegetation from another seed (edits keyed to the old trees fall away).",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_BAKE,
+        description: "Terrain Vegetation: Turns the selected species' procedural plants into manual ones you can edit one by one.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_REDERIVE,
+        description: "Terrain Vegetation: Removes the baked plants of the selected species and lets it grow by itself again.",
+        kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_vegetation.palette.species"),
+        description: "Terrain Vegetation: A species of the palette; rows use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_vegetation.species.variant"),
+        description: "Terrain Vegetation: A variant (mesh) of the selected species; widgets use the .N.field suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_vegetation.species.rule"),
+        description: "Terrain Vegetation: A rule of the selected species (mask, four sliders, remove); widgets use the .N.field suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: TV_RECIPE,
+        description: "Terrain Vegetation: A .generator.nature recipe the species' variants are baked from; empty uses the meshes as they are.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: TV_RECIPE_VARIANTS,
+        description: "Terrain Vegetation: How many variants (1 to 8) to bake from the recipe: other seeds of the same recipe.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TV_RECIPE_BAKE,
+        description: "Terrain Vegetation: Bakes the variants from the recipe now. The editor also bakes again by itself when the recipe file changes, and every plant of the species follows.",
+        kind: "button",
+    },
+    UiMeta {
+        id: TV_ADAPT_SCALE_ADD,
+        description: "Terrain Vegetation: Adds an adaptation: a mask (slope, height, curvature or a stored one such as wetness) makes the plants bigger or smaller.",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: TV_ADAPT_TINT_ADD,
+        description: "Terrain Vegetation: Adds an adaptation: a mask makes the plants' colour shift (wet is greener).",
+        kind: "dropdown",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_vegetation.species.adapt"),
+        description: "Terrain Vegetation: An adaptation of the selected species (mask, the value at mask 0 and at mask 1, remove); widgets use the .N.field suffix.",
+        kind: "list_row",
     },
     UiMeta {
         id: PANE_PERFORMANCE,
@@ -2935,6 +3909,26 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: BEHAVIOUR_PICKER_SEARCH,
         description: "Filters the behaviour picker by name, detail or group.",
+        kind: "text_input",
+    },
+    UiMeta {
+        id: SHOW_PANEL_PALETTE,
+        description: "View menu: opens the Go to panel list (Ctrl+P).",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: PANEL_PALETTE,
+        description: "Go to panel: a searchable list of every panel, opened with Ctrl+P or the ⋯ button of a pane; picking one brings its tab to the front.",
+        kind: "panel",
+    },
+    UiMeta {
+        id: PANEL_PALETTE_CLOSE,
+        description: "Closes the Go to panel list.",
+        kind: "button",
+    },
+    UiMeta {
+        id: PANEL_PALETTE_SEARCH,
+        description: "Filters the Go to panel list by name or purpose.",
         kind: "text_input",
     },
     UiMeta {

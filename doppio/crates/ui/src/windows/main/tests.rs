@@ -1068,8 +1068,8 @@ fn layout_presets_keep_every_page() {
         assert_eq!(state.len(), 4);
         let pages: usize = state.iter().map(|(_, group)| group.pages.len()).sum();
         assert_eq!(
-            pages, 22,
-            "the Gameplay, Camera and World tabs joined the workspace"
+            pages, 26,
+            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation and Terrain Path tabs joined the workspace"
         );
     }
     let mut harness = Harness::with_entities();
@@ -1092,6 +1092,10 @@ fn layouts_keep_the_right_column_for_inspector_profiler_photon_and_environment()
                 PaneKind::Inspector,
                 PaneKind::Profiler,
                 PaneKind::Performance,
+                PaneKind::TerrainBrush,
+                PaneKind::TerrainPaint,
+                PaneKind::TerrainVegetation,
+                PaneKind::TerrainPath,
                 PaneKind::Photon,
                 PaneKind::Environment,
                 PaneKind::Audio
@@ -9362,6 +9366,204 @@ fn water_animation_frames_for_docs() {
     }
 }
 
+/// Regression: applying a low-poly preset in a project turns its library leaf atlas into a project
+/// material (the golden rule); the blob crown must stay a solid colour, not a see-through atlas, and
+/// a twig atlas must bake into a cut-out picture whose file still says what it holds.
+#[test]
+fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
+    use crate::uikit::nature::mesh::MaterialSpec;
+    use crate::uikit::panels::nature_generator as ng;
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("nature-lowpoly");
+    harness.app.asset_root_override = Some(root.clone());
+    let index = |harness: &Harness, name: &str| {
+        harness
+            .app()
+            .nature
+            .presets
+            .iter()
+            .position(|p| p.name == name)
+            .unwrap()
+    };
+    let low = index(&harness, "Low-poly Tree");
+    harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(low)));
+    let nature = &harness.app().nature;
+    assert!(
+        nature.graph.nodes.iter().any(|n| n.op == "mat_project"),
+        "the golden rule made the materials project files"
+    );
+    let model = nature.graph.build(nature.quality).unwrap();
+    let crown = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(
+        matches!(crown.material, MaterialSpec::Solid { .. }),
+        "{:?}",
+        crown.material
+    );
+    harness.dispatch(Message::NatureGen(ng::Edit::Place));
+    let status = harness.app().nature.status.clone().unwrap_or_default();
+    assert!(status.starts_with("Placed Low-poly Tree ("), "{status}");
+
+    // The Spruce's needle sprays bake to a cut-out picture with the twig atlas in its name.
+    let spruce = index(&harness, "Spruce");
+    harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(spruce)));
+    let nature = &harness.app().nature;
+    let path = nature
+        .graph
+        .nodes
+        .iter()
+        .filter(|n| n.op == "mat_project")
+        .flat_map(|n| n.strings.clone())
+        .find(|p| p.contains("spray"))
+        .expect("the needle sprays became a project material");
+    let model = nature.graph.build(nature.quality).unwrap();
+    let leaves = model.parts.iter().find(|p| p.name == "leaves").unwrap();
+    assert!(crate::uikit::nature::ops::is_twig_material(
+        &leaves.material
+    ));
+    let picture = std::fs::read_dir(root.join("Textures").join("Nature"))
+        .or_else(|_| std::fs::read_dir(root.join("textures").join("nature")))
+        .expect("baked textures")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| {
+            let name = p.to_string_lossy();
+            name.contains("spray") && name.ends_with("_leaf.png")
+        })
+        .unwrap_or_else(|| panic!("no baked spray picture for {path}"));
+    let image = image::open(&picture).unwrap().to_rgba8();
+    assert_eq!((image.width(), image.height()), (2048, 1024));
+    let cut = image.pixels().filter(|p| p[3] == 0).count() as f32 / (2048.0 * 1024.0);
+    assert!(cut > 0.3 && cut < 0.95, "cut-out share {cut}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Engine portraits of the tree and plant presets, one placed model per picture
+/// (`DOPPIO_NATURE_PORTRAITS=<dir>`, optional `DOPPIO_NATURE_PORTRAIT_ONLY=Oak,Pine`): what the
+/// Nature Generator really gives once placed, with bark, leaf atlas, shadows and translucency, for
+/// reviewing the vegetation and for the guide.
+#[test]
+fn nature_engine_portraits_for_review() {
+    use crate::uikit::panels::nature_generator as ng;
+    let Ok(dir) = std::env::var("DOPPIO_NATURE_PORTRAITS") else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let only: Vec<String> = std::env::var("DOPPIO_NATURE_PORTRAIT_ONLY")
+        .map(|s| s.split(',').map(|n| n.trim().to_lowercase()).collect())
+        .unwrap_or_default();
+    let names = [
+        "Oak",
+        "Pine",
+        "Spruce",
+        "Birch",
+        "Autumn Maple",
+        "Dead Tree",
+        "Low-poly Tree",
+        "Low-poly Pine",
+        "Ancient Oak",
+        "Shrub",
+        "Autumn Shrub",
+        "Fern",
+        "Tall Grass",
+    ];
+    for name in names {
+        if !only.is_empty() && !only.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let Some(mut harness) = engine_harness() else {
+            return;
+        };
+        let root = test_temp_root("nature-portrait");
+        harness.app.asset_root_override = Some(root.clone());
+        let light = crate::uikit::prefabs::PREFABS
+            .iter()
+            .position(|p| p.label == "Directional Light")
+            .unwrap();
+        harness.dispatch(Message::CreatePrefab(light));
+        {
+            let id = harness.app().entities[harness.app().selected].id;
+            let engine = harness.app.engine.as_mut().expect("engine");
+            engine.set_position(id, [0.0, 8.0, 0.0]).unwrap();
+            engine.set_rotation(id, [-38.0, 130.0, 0.0]).unwrap();
+        }
+        let plane = crate::uikit::prefabs::PREFABS
+            .iter()
+            .position(|p| p.label == "Plane")
+            .unwrap();
+        harness.dispatch(Message::CreatePrefab(plane));
+        let ground = harness.app().entities[harness.app().selected].id;
+        {
+            let engine = harness.app.engine.as_mut().expect("engine");
+            engine.set_scale(ground, [40.0, 1.0, 40.0]).unwrap();
+            let mut material = engine.new_material().unwrap();
+            material.albedo = [0.24, 0.3, 0.16, 1.0];
+            material.roughness = 0.95;
+            material.uv_object_scale = false;
+            let path = root.join("ground.mat");
+            engine
+                .save_material(&path.to_string_lossy(), &material)
+                .unwrap();
+            engine
+                .apply_material(ground, &path.to_string_lossy())
+                .unwrap();
+        }
+        let index = harness
+            .app()
+            .nature
+            .presets
+            .iter()
+            .position(|p| p.name == name)
+            .unwrap();
+        let (lo, hi) = harness.app().nature.presets[index]
+            .graph()
+            .build(harness.app().nature.presets[index].quality)
+            .unwrap()
+            .bounds();
+        harness.app.camera.focus = [0.0, 0.0, 0.0];
+        if let Some(engine) = harness.app.engine.as_mut() {
+            if let Ok(mut settings) = engine.viewport_settings() {
+                settings.show_grid = false;
+                let _ = engine.set_viewport_settings(settings);
+            }
+        }
+        harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(index)));
+        harness.dispatch(Message::NatureGen(ng::Edit::Place));
+        let size = (hi[0] - lo[0])
+            .max(hi[1] - lo[1])
+            .max(hi[2] - lo[2])
+            .max(0.3);
+        let engine = harness.app.engine.as_mut().expect("engine");
+        engine
+            .set_camera(doppio_engine::Camera {
+                yaw: 0.8,
+                pitch: 0.12,
+                distance: size * 1.1,
+                focus: [
+                    (lo[0] + hi[0]) * 0.5,
+                    (lo[1] + hi[1]) * 0.5,
+                    (lo[2] + hi[2]) * 0.5,
+                ],
+            })
+            .unwrap();
+        for _ in 0..6 {
+            let _ = render_entity_view_sized(engine, 16, 16);
+        }
+        let frame = render_entity_view_sized(engine, 720, 720);
+        let slug = crate::uikit::nature::slug(name);
+        image::save_buffer(
+            format!("{dir}/{slug}.png"),
+            &frame,
+            720,
+            720,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Frames of an oak in the wind for the documentation (`DOPPIO_NATURE_ANIM=<dir>`). The wind is time
 /// based and advances one step per rendered frame, so most frames are rendered small and thrown
 /// away: the GIF is a time-lapse.
@@ -16399,6 +16601,2427 @@ mod terrain_cursor {
     }
 }
 
+mod terrain_editor {
+    use super::*;
+    use crate::history::StrokeMove;
+    use crate::uikit::panels::terrain_brush::{Amount, Corner, Edit};
+
+    /// A flat terrain in front of the camera, with the brush library loaded.
+    fn scene() -> Option<(Harness, u32)> {
+        let mut harness = engine_harness()?;
+        if !harness.app.engine.as_ref()?.has_brush_library() {
+            return None; // a libcaffeine-capi from before the brush library (C ABI 28)
+        }
+        let engine = harness.app.engine.as_mut().unwrap();
+        let id = engine.create_entity("Ground").ok()?;
+        let heights = vec![0.3f32; 129 * 129];
+        engine
+            .set_terrain(
+                id,
+                &doppio_engine::Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 50.0,
+                    ..doppio_engine::Terrain::default()
+                },
+                &heights,
+                None,
+            )
+            .ok()?;
+        harness.app.entities = projectloader::read_entities(harness.app.engine.as_ref().unwrap());
+        harness.app.camera = doppio_engine::Camera {
+            yaw: 0.0,
+            pitch: 1.0,
+            distance: 120.0,
+            focus: [0.0, 12.0, 0.0],
+        };
+        harness.app.viewport_frame_camera = None;
+        harness.rebase_history();
+        Some((harness, id))
+    }
+
+    fn centre(harness: &Harness) -> iced::Point {
+        iced::Point::new(
+            harness.app().viewport_logical.0 * 0.5,
+            harness.app().viewport_logical.1 * 0.5,
+        )
+    }
+
+    /// The ground height at the middle of the terrain, metres.
+    fn middle(harness: &Harness, id: u32) -> f32 {
+        harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .terrain_height(id, 128.0, 128.0)
+            .unwrap()
+    }
+
+    #[test]
+    fn the_pane_is_a_tab_of_the_inspector_group_and_loads_the_library() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        assert!(PaneKind::ALL.contains(&PaneKind::TerrainBrush));
+        assert_eq!(
+            PaneKind::from_name("terrain_brush"),
+            Some(PaneKind::TerrainBrush)
+        );
+        harness.dispatch(Message::ShowTerrainBrush);
+        let group_has = harness
+            .app()
+            .panes
+            .iter()
+            .any(|(_, group)| group.active_kind() == PaneKind::TerrainBrush);
+        assert!(group_has, "the tab is in front");
+        let editor = &harness.app().terrain_editor;
+        assert!(
+            editor.library.len() >= 55,
+            "{} brushes",
+            editor.library.len()
+        );
+        assert!(editor.categories().iter().any(|c| c == "Craters"));
+        assert!(editor.terrain_present);
+        assert_eq!(editor.thumbnails.len(), editor.library.len());
+        assert!(editor.thumbnails.iter().all(Option::is_some));
+        // The panel draws every brush with a card.
+        assert_eq!(
+            harness.app().terrain_brush_entries().len(),
+            editor.library.len()
+        );
+    }
+
+    #[test]
+    fn search_and_category_chips_narrow_the_grid() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainBrush);
+        let all = harness.app().terrain_brush_entries().len();
+        harness.dispatch(Message::TerrainBrush(Edit::Search("crater".to_owned())));
+        let found = harness.app().terrain_brush_entries().len();
+        assert!(found >= 3 && found < all, "{found} of {all}");
+        harness.dispatch(Message::TerrainBrush(Edit::Search(String::new())));
+        harness.dispatch(Message::TerrainBrush(Edit::Category(Some(
+            "Dunes".to_owned(),
+        ))));
+        let dunes = harness.app().terrain_brush_entries().len();
+        assert!(dunes >= 3 && dunes < found + all);
+        harness.dispatch(Message::TerrainBrush(Edit::Category(None)));
+        assert_eq!(harness.app().terrain_brush_entries().len(), all);
+    }
+
+    #[test]
+    fn choosing_a_brush_copies_it_and_edits_leave_the_library_alone() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("crater".to_owned()));
+        let editor = &harness.app().terrain_editor;
+        assert_ne!(editor.selected, 0, "the brush was found");
+        let original = editor.library[editor.selected].clone();
+        assert_eq!(original.stamp, "crater_simple");
+        assert_eq!(editor.working, original);
+
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Radius, 33.0)));
+        harness.dispatch(Message::TerrainBrush(Edit::Mode(
+            doppio_engine::BrushMode::Terrace,
+        )));
+        let editor = &harness.app().terrain_editor;
+        assert_eq!(editor.working.radius_m, 33.0);
+        assert_eq!(
+            editor.library[editor.selected], original,
+            "the library is untouched"
+        );
+
+        harness.dispatch(Message::TerrainBrush(Edit::Revert));
+        assert_eq!(harness.app().terrain_editor.working, original);
+        harness.dispatch(Message::TerrainBrushSelectNamed("no such brush".to_owned()));
+        assert!(harness
+            .app()
+            .terrain_editor
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("No brush called")));
+    }
+
+    #[test]
+    fn dragging_on_the_terrain_sculpts_one_stroke_that_undoes_and_redoes_exactly() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("Raise".to_owned()));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Radius, 12.0)));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Strength, 1.0)));
+        harness.dispatch(Message::TerrainBrush(Edit::Active(true)));
+        assert!(harness.app().terrain_cursor.active);
+        let before = middle(&harness, id);
+        let steps = harness.app().history.len();
+        let camera = harness.app().camera;
+
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        assert!(
+            harness.app().terrain_cursor.hit.is_some(),
+            "the mouse is over the terrain"
+        );
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(harness.app().terrain_editor.stroke.is_some());
+        for dx in [4.0, 8.0, 12.0] {
+            harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + dx, at.y)));
+        }
+        assert!(harness.app().terrain_editor.stroke.as_ref().unwrap().points >= 2);
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+
+        assert!(harness.app().terrain_editor.stroke.is_none());
+        assert_eq!(
+            harness.app().camera,
+            camera,
+            "a stroke does not orbit the camera"
+        );
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 1,
+            "one stroke is one step"
+        );
+        assert!(harness
+            .app()
+            .history
+            .undo_name()
+            .unwrap()
+            .starts_with("Sculpt"));
+        let raised = middle(&harness, id);
+        assert!(raised > before + 0.05, "{before} -> {raised}");
+
+        harness.dispatch(Message::Undo);
+        assert_eq!(
+            middle(&harness, id),
+            before,
+            "undo restores the ground exactly"
+        );
+        harness.dispatch(Message::Redo);
+        assert_eq!(
+            middle(&harness, id),
+            raised,
+            "redo puts the stroke back exactly"
+        );
+    }
+
+    #[test]
+    fn without_the_tool_a_left_drag_still_orbits() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        let before = middle(&harness, id);
+        let yaw = harness.app().camera.yaw;
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        // The first move after a press only records where the drag began.
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + 10.0, at.y)));
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + 40.0, at.y)));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        assert_ne!(harness.app().camera.yaw, yaw);
+        assert_eq!(middle(&harness, id), before);
+        assert!(harness.app().terrain_editor.stroke.is_none());
+    }
+
+    #[test]
+    fn a_stroke_from_an_agent_is_the_same_as_the_mouse_and_interleaves_with_scene_edits() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("Raise".to_owned()));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Strength, 1.0)));
+        let ground = middle(&harness, id);
+        let line: Vec<[f64; 3]> = (0..8).map(|i| [-10.0 + 3.0 * i as f64, 0.0, 0.0]).collect();
+
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: line.clone(),
+        });
+        let first = middle(&harness, id);
+        assert!(first > ground);
+        harness.dispatch(Message::AddEntity);
+        let entities = harness.app().entities.len();
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: line,
+        });
+        let second = middle(&harness, id);
+        assert!(second > first, "the second stroke builds on the first");
+
+        // Newest first: the second stroke, the new entity, the first stroke.
+        harness.dispatch(Message::Undo);
+        assert_eq!(middle(&harness, id), first);
+        assert_eq!(harness.app().entities.len(), entities);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().entities.len(), entities - 1);
+        assert_eq!(
+            middle(&harness, id),
+            first,
+            "undoing the entity leaves the ground alone"
+        );
+        harness.dispatch(Message::Undo);
+        assert_eq!(middle(&harness, id), ground);
+        // And all the way forward again.
+        harness.dispatch(Message::Redo);
+        harness.dispatch(Message::Redo);
+        harness.dispatch(Message::Redo);
+        assert_eq!(middle(&harness, id), second);
+        assert_eq!(harness.app().entities.len(), entities);
+    }
+
+    #[test]
+    fn a_stroke_that_changes_nothing_leaves_no_step_and_bad_requests_say_why() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("Flatten".to_owned()));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(
+            Amount::TargetHeight,
+            15.0,
+        )));
+        let steps = harness.app().history.len();
+        // The ground is already flat at 0.3 * 50 = 15 m: nothing to do.
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert_eq!(harness.app().history.len(), steps);
+
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: Vec::new(),
+        });
+        assert!(harness
+            .app()
+            .terrain_editor
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("at least one point")));
+    }
+
+    #[test]
+    fn modifiers_and_the_radius_keys_change_the_stroke_not_the_library() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("Raise".to_owned()));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Strength, 1.0)));
+        let ground = middle(&harness, id);
+        // Ctrl turns raise into lower.
+        harness.dispatch(Message::TerrainModifiers { ctrl: true });
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert!(middle(&harness, id) < ground, "ctrl + raise digs");
+        harness.dispatch(Message::TerrainModifiers { ctrl: false });
+        assert_eq!(
+            harness.app().terrain_editor.working.mode,
+            doppio_engine::BrushMode::Raise
+        );
+
+        // [ and ] scale the radius only while the tool is on, and keep it in range.
+        let radius = harness.app().terrain_editor.working.radius_m;
+        harness.dispatch(Message::TerrainBrushRadius(2.0));
+        assert_eq!(
+            harness.app().terrain_editor.working.radius_m,
+            radius,
+            "tool off: nothing"
+        );
+        harness.dispatch(Message::TerrainBrush(Edit::Active(true)));
+        harness.dispatch(Message::TerrainBrushRadius(2.0));
+        assert_eq!(harness.app().terrain_editor.working.radius_m, radius * 2.0);
+        assert_eq!(
+            harness.app().terrain_cursor.radius_m,
+            radius * 2.0,
+            "the ring follows"
+        );
+        for _ in 0..40 {
+            harness.dispatch(Message::TerrainBrushRadius(2.0));
+        }
+        assert_eq!(harness.app().terrain_editor.working.radius_m, 500.0);
+        harness.dispatch(Message::TerrainBrush(Edit::Active(false)));
+        assert!(!harness.app().terrain_cursor.active);
+    }
+
+    #[test]
+    fn protection_terms_keep_their_numbers_in_order_and_reach_the_stroke() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainBrushSelectNamed("Raise".to_owned()));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Strength, 1.0)));
+        harness.dispatch(Message::TerrainBrush(Edit::AddProtect("slope".to_owned())));
+        harness.dispatch(Message::TerrainBrush(Edit::AddProtect(
+            "nonsense".to_owned(),
+        )));
+        assert_eq!(harness.app().terrain_editor.working.protect.len(), 1);
+        harness.dispatch(Message::TerrainBrush(Edit::Protect(0, Corner::Fall0, 0.2)));
+        harness.dispatch(Message::TerrainBrush(Edit::Protect(0, Corner::Rise1, 0.9)));
+        let term = harness.app().terrain_editor.working.protect[0].clone();
+        assert!(
+            term.rise0 <= term.rise1 && term.rise1 <= term.fall1 && term.fall1 <= term.fall0,
+            "{term:?}"
+        );
+
+        // Flat ground is inside "slope 0..1": the brush still acts.
+        harness.dispatch(Message::TerrainBrush(Edit::AddProtectRange(
+            "height".to_owned(),
+            [0.9, 0.95, 1.0, 1.0],
+        )));
+        let ground = middle(&harness, id);
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert_eq!(
+            middle(&harness, id),
+            ground,
+            "the ground is far below the height band: protected"
+        );
+        harness.dispatch(Message::TerrainBrush(Edit::ClearProtect));
+        assert!(harness.app().terrain_editor.working.protect.is_empty());
+        harness.dispatch(Message::TerrainBrushStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert!(middle(&harness, id) > ground);
+    }
+
+    #[test]
+    fn a_brush_is_saved_as_a_brush_file_and_comes_back_in_the_library() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("doppio-brushes-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        harness.app.asset_root_override = Some(root.clone());
+        harness.dispatch(Message::TerrainBrushSelectNamed("Crater".to_owned()));
+        assert_eq!(harness.app().terrain_editor.working.stamp, "crater_simple");
+        harness.dispatch(Message::TerrainBrush(Edit::Name("My Crater".to_owned())));
+        harness.dispatch(Message::TerrainBrush(Edit::Amount(Amount::Radius, 21.0)));
+        harness.dispatch(Message::TerrainBrush(Edit::Save));
+        let file = root.join("Brushes/My_Crater.brush");
+        assert!(file.exists(), "{:?}", harness.app().terrain_editor.status);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("My Crater"));
+
+        let editor = &harness.app().terrain_editor;
+        let saved = editor
+            .library
+            .iter()
+            .find(|brush| brush.name == "My Crater")
+            .expect("the library lists the new brush");
+        assert_eq!(saved.category, "Custom");
+        assert_eq!(saved.radius_m, 21.0);
+        assert_eq!(
+            editor.working.name, "My Crater",
+            "it is the one selected now"
+        );
+
+        // A broken file is reported with its line, and the rest still loads.
+        std::fs::write(
+            root.join("Brushes/Broken.brush"),
+            "mode raise\nradius many\n",
+        )
+        .unwrap();
+        harness.dispatch(Message::TerrainBrush(Edit::Reload));
+        let status = harness
+            .app()
+            .terrain_editor
+            .status
+            .clone()
+            .unwrap_or_default();
+        assert!(
+            status.contains("Broken.brush") && status.contains("line"),
+            "{status}"
+        );
+        assert!(harness
+            .app()
+            .terrain_editor
+            .library
+            .iter()
+            .any(|b| b.name == "My Crater"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_record_that_was_dropped_is_reported_not_swallowed() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.app.move_terrain_stroke(StrokeMove::Revert(987_654));
+        assert!(harness
+            .app()
+            .log
+            .iter()
+            .any(|entry| entry.text.contains("could not be moved")));
+    }
+
+    #[test]
+    fn pointer_noise_about_the_tool_does_not_render_but_a_stroke_does() {
+        assert!(is_passive(&Message::TerrainModifiers { ctrl: true }));
+        assert!(!is_passive(&Message::TerrainBrushRadius(1.2)));
+        assert!(!is_passive(&Message::TerrainBrush(Edit::Active(true))));
+    }
+}
+
+mod terrain_paint {
+    use super::*;
+    use crate::uikit::panels::terrain_paint::{
+        AutoRule, BrushAmount, Edit, LayerNumber, RuleCorner,
+    };
+    use doppio_engine::PaintMode;
+
+    /// A flat terrain in front of the camera with a ramp on its right half, layers still off.
+    pub(super) fn scene() -> Option<(Harness, u32)> {
+        let mut harness = engine_harness()?;
+        if !harness.app.engine.as_ref()?.has_terrain_layers() {
+            return None; // a libcaffeine-capi from before C ABI 29
+        }
+        let engine = harness.app.engine.as_mut().unwrap();
+        let id = engine.create_entity("Ground").ok()?;
+        let mut heights = vec![0.3f32; 129 * 129];
+        for z in 0..129 {
+            for x in 64..129 {
+                heights[z * 129 + x] = 0.3 + (x - 64) as f32 * 2.0 / 80.0;
+            }
+        }
+        engine
+            .set_terrain(
+                id,
+                &doppio_engine::Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..doppio_engine::Terrain::default()
+                },
+                &heights,
+                None,
+            )
+            .ok()?;
+        harness.app.entities = projectloader::read_entities(harness.app.engine.as_ref().unwrap());
+        harness.app.selected = harness
+            .app
+            .entities
+            .iter()
+            .position(|e| e.id == id)
+            .unwrap_or(0);
+        harness.app.camera = doppio_engine::Camera {
+            yaw: 0.0,
+            pitch: 1.0,
+            distance: 120.0,
+            focus: [0.0, 12.0, 0.0],
+        };
+        harness.app.viewport_frame_camera = None;
+        harness.rebase_history();
+        Some((harness, id))
+    }
+
+    fn layer_at(harness: &Harness, id: u32, x: f64, z: f64) -> u32 {
+        harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .terrain_layer_at(id, [x, 0.0, z])
+            .expect("a point on the terrain")
+            .layer[0]
+    }
+
+    pub(super) fn centre(harness: &Harness) -> iced::Point {
+        iced::Point::new(
+            harness.app().viewport_logical.0 * 0.5,
+            harness.app().viewport_logical.1 * 0.5,
+        )
+    }
+
+    fn add_layers(harness: &mut Harness) {
+        harness.dispatch(Message::TerrainPaint(Edit::EnableLayers(true)));
+        for (name, tint) in [("Red", [1.0, 0.0, 0.0]), ("Blue", [0.0, 0.0, 1.0])] {
+            harness.dispatch(Message::TerrainPaint(Edit::AddLayerWith {
+                name: name.to_owned(),
+                albedo: String::new(),
+                tint,
+                tile_size_m: 4.0,
+            }));
+        }
+    }
+
+    #[test]
+    fn the_pane_shows_up_and_layers_start_off() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        assert!(PaneKind::ALL.contains(&PaneKind::TerrainPaint));
+        assert_eq!(
+            PaneKind::from_name("terrain_paint"),
+            Some(PaneKind::TerrainPaint)
+        );
+        harness.dispatch(Message::ShowTerrainPaint);
+        assert!(harness
+            .app()
+            .panes
+            .iter()
+            .any(|(_, group)| group.active_kind() == PaneKind::TerrainPaint));
+        let state = &harness.app().terrain_paint;
+        assert_eq!(state.entity, Some(id));
+        assert_eq!(state.terrain_name.as_deref(), Some("Ground"));
+        assert!(!state.layers.unwrap().enabled);
+        assert!(state.palette.is_empty());
+    }
+
+    #[test]
+    fn turning_layers_on_gives_the_four_layers_and_is_one_undoable_step() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaint(Edit::EnableLayers(true)));
+        let state = &harness.app().terrain_paint;
+        assert!(state.layers.unwrap().enabled);
+        assert_eq!(state.palette.len(), 4);
+        assert_eq!(state.palette[0].name, "Grass");
+        assert_eq!(harness.app().history.len(), steps + 1);
+
+        harness.dispatch(Message::Undo);
+        assert!(!harness.app().terrain_paint.layers.unwrap().enabled);
+        harness.dispatch(Message::Redo);
+        assert!(harness.app().terrain_paint.layers.unwrap().enabled);
+        assert_eq!(harness.app().terrain_paint.palette.len(), 4);
+    }
+
+    #[test]
+    fn a_layer_is_added_painted_and_undone_in_order() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        let palette = &harness.app().terrain_paint.palette;
+        assert_eq!(palette.len(), 6);
+        assert_eq!(palette[4].name, "Red");
+        assert_eq!(
+            harness.app().terrain_paint.selected,
+            5,
+            "the new layer is selected"
+        );
+
+        // Paint the blue one at the left, then select red and paint the right.
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-60.0, 0.0, 0.0], [-40.0, 0.0, 0.0]],
+        });
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 5);
+        harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(4)));
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-50.0, 0.0, 0.0]],
+        });
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 4);
+
+        // Undo and redo the stroke; then the palette edits underneath it.
+        harness.dispatch(Message::Undo);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 5);
+        harness.dispatch(Message::Undo);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 0);
+        harness.dispatch(Message::Redo);
+        harness.dispatch(Message::Redo);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 4);
+        assert!(harness.app().terrain_paint.palette[4].texels > 0);
+    }
+
+    #[test]
+    fn turning_layers_off_and_undoing_it_brings_the_painting_back() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-50.0, 0.0, 0.0]],
+        });
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 5);
+        harness.dispatch(Message::TerrainPaint(Edit::EnableLayers(false)));
+        assert!(!harness.app().terrain_paint.layers.unwrap().enabled);
+        assert!(harness.app().terrain_paint.palette.is_empty());
+        // Undo: layers are on again, with all six layers and the paint on layer 5.
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_paint.palette.len(), 6);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 5);
+        // Turning them on by hand starts again from the four-layer view.
+        harness.dispatch(Message::Redo);
+        harness.dispatch(Message::TerrainPaint(Edit::EnableLayers(true)));
+        assert_eq!(harness.app().terrain_paint.palette.len(), 4);
+    }
+
+    #[test]
+    fn a_mouse_drag_paints_one_stroke_and_does_not_orbit() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Radius,
+            14.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::Active(true)));
+        assert!(harness.app().terrain_cursor.active);
+        assert_eq!(harness.app().terrain_cursor.radius_m, 14.0);
+
+        let camera = harness.app().camera;
+        let steps = harness.app().history.len();
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(harness
+            .app()
+            .terrain_editor
+            .stroke
+            .as_ref()
+            .is_some_and(|s| s.paint));
+        for dx in [4.0, 8.0, 12.0] {
+            harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + dx, at.y)));
+        }
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        assert!(harness.app().terrain_editor.stroke.is_none());
+        assert_eq!(harness.app().camera, camera);
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert!(harness
+            .app()
+            .history
+            .undo_name()
+            .unwrap()
+            .starts_with("Paint"));
+        let hit = harness
+            .app()
+            .terrain_cursor
+            .hit
+            .expect("over the terrain")
+            .1;
+        assert_eq!(layer_at(&harness, id, hit[0], hit[2]), 5);
+
+        // Ctrl turns paint into erase: the same drag takes the layer away again.
+        harness.dispatch(Message::TerrainModifiers { ctrl: true });
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + 2.0, at.y)));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        harness.dispatch(Message::TerrainModifiers { ctrl: false });
+        assert_eq!(layer_at(&harness, id, hit[0], hit[2]), 0);
+    }
+
+    #[test]
+    fn painting_needs_layers_and_says_so() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert!(harness
+            .app()
+            .terrain_paint
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("layered painting")));
+        harness.dispatch(Message::TerrainPaint(Edit::Active(true)));
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(
+            harness.app().terrain_editor.stroke.is_none(),
+            "no stroke without layers"
+        );
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+    }
+
+    #[test]
+    fn dragging_a_slider_is_one_undo_step() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        let steps = harness.app().history.len();
+        let before = harness.app().terrain_paint.palette[5].tile_size_m;
+        for tile in [5.0, 6.0, 7.0, 8.0, 9.0] {
+            harness.dispatch(Message::TerrainPaint(Edit::LayerNumber(
+                LayerNumber::Tile,
+                tile,
+            )));
+        }
+        assert_eq!(harness.app().terrain_paint.palette[5].tile_size_m, 9.0);
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 1,
+            "five ticks, one step"
+        );
+        // A different field starts a new step.
+        harness.dispatch(Message::TerrainPaint(Edit::LayerNumber(
+            LayerNumber::Rotation,
+            30.0,
+        )));
+        assert_eq!(harness.app().history.len(), steps + 2);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_paint.palette[5].rotation_degrees, 0.0);
+        assert_eq!(harness.app().terrain_paint.palette[5].tile_size_m, 9.0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(
+            harness.app().terrain_paint.palette[5].tile_size_m,
+            before,
+            "the whole drag is undone at once"
+        );
+        harness.dispatch(Message::Redo);
+        assert_eq!(harness.app().terrain_paint.palette[5].tile_size_m, 9.0);
+    }
+
+    #[test]
+    fn a_layer_is_renamed_locked_and_removed_with_its_paint_following() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-50.0, 0.0, 0.0]],
+        }); // blue (layer 5)
+        harness.dispatch(Message::TerrainPaint(Edit::LayerName("Sky".to_owned())));
+        assert_eq!(harness.app().terrain_paint.palette[5].name, "Sky");
+        harness.dispatch(Message::TerrainPaint(Edit::LayerLocked(true)));
+        assert!(harness.app().terrain_paint.palette[5].locked);
+
+        // Removing the red layer (4) renumbers: the blue paint is on layer 4 now.
+        harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(4)));
+        harness.dispatch(Message::TerrainPaint(Edit::RemoveLayer));
+        assert_eq!(harness.app().terrain_paint.palette.len(), 5);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 4);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_paint.palette.len(), 6);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 5);
+        harness.dispatch(Message::Redo);
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 4);
+
+        // Moving a layer renumbers too, and undo puts it back.
+        harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(4)));
+        harness.dispatch(Message::TerrainPaint(Edit::MoveLayer(-4)));
+        assert_eq!(harness.app().terrain_paint.palette[0].name, "Sky");
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_paint.palette[4].name, "Sky");
+
+        // The last layer cannot go.
+        for _ in 0..8 {
+            harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(0)));
+            harness.dispatch(Message::TerrainPaint(Edit::RemoveLayer));
+        }
+        assert_eq!(harness.app().terrain_paint.palette.len(), 1);
+        assert!(harness
+            .app()
+            .terrain_paint
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("last layer")));
+    }
+
+    #[test]
+    fn auto_layering_by_slope_is_one_step() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(4)));
+        harness.dispatch(Message::TerrainPaint(Edit::AddRule("slope".to_owned())));
+        assert_eq!(harness.app().terrain_paint.rules.len(), 1);
+        harness.dispatch(Message::TerrainPaint(Edit::RuleCorner(
+            0,
+            RuleCorner::Rise0,
+            0.35,
+        )));
+        let rule = &harness.app().terrain_paint.rules[0];
+        assert!(
+            rule.corners.windows(2).all(|w| w[0] <= w[1]),
+            "{:?}",
+            rule.corners
+        );
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaintApplyRules { fallback: Some(0) });
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert_eq!(layer_at(&harness, id, 50.0, 0.0), 4, "the ramp is red");
+        assert_eq!(
+            layer_at(&harness, id, -50.0, 0.0),
+            0,
+            "the flat is the fallback"
+        );
+        harness.dispatch(Message::Undo);
+        assert_eq!(layer_at(&harness, id, 50.0, 0.0), 0);
+
+        // A rule on a layer that is not in the palette is said, not swallowed.
+        harness.dispatch(Message::TerrainPaint(Edit::RemoveRule(0)));
+        harness.dispatch(Message::TerrainPaintApplyRules { fallback: None });
+        assert!(harness
+            .app()
+            .terrain_paint
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("Add a rule")));
+        harness.dispatch(Message::TerrainPaint(Edit::AddRule("moisture".to_owned())));
+        assert!(
+            harness.app().terrain_paint.rules.is_empty(),
+            "an unknown mask adds nothing"
+        );
+    }
+
+    #[test]
+    fn the_two_tools_take_turns_and_the_radius_keys_follow_the_active_one() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainBrush(
+            crate::uikit::panels::terrain_brush::Edit::Active(true),
+        ));
+        assert!(harness.app().terrain_editor.active);
+        harness.dispatch(Message::TerrainPaint(Edit::Active(true)));
+        assert!(harness.app().terrain_paint.active);
+        assert!(
+            !harness.app().terrain_editor.active,
+            "painting turned sculpting off"
+        );
+        let radius = harness.app().terrain_paint.radius;
+        let sculpt_radius = harness.app().terrain_editor.working.radius_m;
+        harness.dispatch(Message::TerrainBrushRadius(2.0));
+        assert_eq!(harness.app().terrain_paint.radius, radius * 2.0);
+        assert_eq!(harness.app().terrain_editor.working.radius_m, sculpt_radius);
+        harness.dispatch(Message::TerrainBrush(
+            crate::uikit::panels::terrain_brush::Edit::Active(true),
+        ));
+        assert!(
+            !harness.app().terrain_paint.active,
+            "sculpting turned painting off"
+        );
+        assert!(
+            !harness.app().terrain_cursor.cursor.is_some() || harness.app().terrain_cursor.active
+        );
+    }
+
+    #[test]
+    fn replace_and_the_brush_settings_reach_the_stroke() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Radius,
+            20.0,
+        )));
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-50.0, 0.0, 0.0]],
+        }); // layer 5 painted
+            // Replace layer 5 with layer 4.
+        harness.dispatch(Message::TerrainPaint(Edit::Mode(PaintMode::Replace)));
+        harness.dispatch(Message::TerrainPaint(Edit::FromLayer(5)));
+        harness.dispatch(Message::TerrainPaint(Edit::SelectLayer(4)));
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[-50.0, 0.0, 0.0]],
+        });
+        assert_eq!(layer_at(&harness, id, -50.0, 0.0), 4);
+        // Settings clamp.
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Strength,
+            99.0,
+        )));
+        assert_eq!(harness.app().terrain_paint.strength, 1.0);
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Radius,
+            -3.0,
+        )));
+        assert_eq!(harness.app().terrain_paint.radius, 0.1);
+    }
+
+    #[test]
+    fn a_rule_is_written_as_biome_text_the_engine_reads() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        add_layers(&mut harness);
+        let rules = [AutoRule {
+            layer: 4,
+            mask: "slope".to_owned(),
+            corners: [0.3, 0.4, 1.0, 1.0],
+        }];
+        let text = super::super::terrainpaint::rules_text(&rules);
+        let engine = harness.app.engine.as_mut().unwrap();
+        assert!(
+            engine.terrain_autolayer(id, &text, 0, None).is_ok(),
+            "{text}"
+        );
+        assert!(engine
+            .terrain_autolayer(id, "class 99 base 1\n", 0, None)
+            .is_err());
+    }
+
+    // ------------------------------------------------------------------------------------------------ painted masks
+
+    /// The stored mask at the terrain's middle (metres from its corner), if the engine has it.
+    fn mask_middle(harness: &Harness, id: u32, name: &str) -> Option<f32> {
+        harness
+            .app()
+            .engine
+            .as_ref()?
+            .terrain_mask(id, name, 128.0, 128.0)
+            .ok()
+    }
+
+    fn masks_scene() -> Option<(Harness, u32)> {
+        let (harness, id) = scene()?;
+        if !harness.app().engine.as_ref()?.has_painted_masks() {
+            return None; // a libcaffeine-capi from before C ABI 33
+        }
+        Some((harness, id))
+    }
+
+    #[test]
+    fn a_mask_is_made_without_layers_selected_and_one_undo_step() {
+        let Some((mut harness, id)) = masks_scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        assert!(harness.app().terrain_paint.masks.is_empty());
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaint(Edit::MaskName("wet".to_owned())));
+        harness.dispatch(Message::TerrainPaint(Edit::NewMask(None)));
+        let state = &harness.app().terrain_paint;
+        assert_eq!(state.masks.len(), 1);
+        assert_eq!(state.masks[0].name, "wet");
+        assert_eq!(state.masks[0].resolution, [129, 129]);
+        assert_eq!(state.mask_selected.as_deref(), Some("wet"));
+        assert!(state.new_mask_name.is_empty(), "the typed name was used up");
+        assert!(!state.layers.unwrap().enabled, "no layers needed");
+        assert_eq!(harness.app().history.len(), steps + 1);
+
+        // The next one takes the next free name; a copy of the ground's slope sees the ramp.
+        harness.dispatch(Message::TerrainPaint(Edit::NewMask(Some(
+            "slope".to_owned(),
+        ))));
+        assert_eq!(harness.app().terrain_paint.masks[1].name, "mask1");
+        let engine = harness.app().engine.as_ref().unwrap();
+        let steep = engine.terrain_mask(id, "mask1", 150.0, 128.0).unwrap();
+        assert!(steep > 0.2, "{steep}");
+        assert!(engine.terrain_mask(id, "mask1", 30.0, 128.0).unwrap() < 0.05);
+
+        harness.dispatch(Message::Undo);
+        harness.dispatch(Message::Undo);
+        assert!(harness.app().terrain_paint.masks.is_empty());
+        harness.dispatch(Message::Redo);
+        assert_eq!(harness.app().terrain_paint.masks.len(), 1);
+    }
+
+    #[test]
+    fn bad_mask_requests_say_why_and_leave_no_step() {
+        let Some((mut harness, _)) = masks_scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaint(Edit::MakeMask {
+            name: "slope".to_owned(),
+            from: None,
+        }));
+        assert!(harness
+            .app()
+            .terrain_paint
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("built-in")));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskTarget(true)));
+        assert!(!harness.app().terrain_paint.mask_target, "no mask to paint");
+        harness.dispatch(Message::TerrainPaint(Edit::MaskFill));
+        assert_eq!(harness.app().history.len(), steps);
+    }
+
+    #[test]
+    fn dragging_on_the_terrain_paints_the_mask_in_one_stroke_that_undoes() {
+        let Some((mut harness, id)) = masks_scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        harness.dispatch(Message::TerrainPaint(Edit::MakeMask {
+            name: "wet".to_owned(),
+            from: None,
+        }));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskTarget(true)));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Radius,
+            12.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskValue(0.8)));
+        harness.dispatch(Message::TerrainPaint(Edit::Active(true)));
+        let steps = harness.app().history.len();
+        let camera = harness.app().camera;
+
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        let (_, hit) = harness.app().terrain_cursor.hit.expect("over the terrain");
+        let (hx, hz) = (hit[0] as f32 + 128.0, hit[2] as f32 + 128.0);
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(harness
+            .app()
+            .terrain_editor
+            .stroke
+            .as_ref()
+            .is_some_and(|s| s.mask.as_deref() == Some("wet")));
+        for dx in [4.0, 8.0, 12.0] {
+            harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + dx, at.y)));
+        }
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+
+        assert_eq!(harness.app().camera, camera, "a stroke does not orbit");
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert_eq!(harness.app().history.undo_name(), Some("Paint mask wet"));
+        let read = |harness: &Harness| {
+            harness
+                .app()
+                .engine
+                .as_ref()
+                .unwrap()
+                .terrain_mask(id, "wet", hx, hz)
+                .unwrap()
+        };
+        let painted = read(&harness);
+        assert!((painted - 0.8).abs() < 0.02, "{painted}");
+        assert!(
+            !harness.app().terrain_paint.layers.unwrap().enabled,
+            "the layers are untouched"
+        );
+
+        harness.dispatch(Message::Undo);
+        assert_eq!(read(&harness), 0.0);
+        harness.dispatch(Message::Redo);
+        assert_eq!(read(&harness), painted);
+    }
+
+    #[test]
+    fn an_agent_stroke_fill_invert_and_delete_are_the_same_as_the_panel() {
+        let Some((mut harness, id)) = masks_scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainPaint);
+        harness.dispatch(Message::TerrainPaint(Edit::MakeMask {
+            name: "wet".to_owned(),
+            from: None,
+        }));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskTarget(true)));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Radius,
+            12.0,
+        )));
+        harness.dispatch(Message::TerrainPaint(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
+        });
+        assert!(mask_middle(&harness, id, "wet").unwrap() > 0.99);
+
+        // Erase mode takes it back.
+        harness.dispatch(Message::TerrainPaint(Edit::Mode(PaintMode::Erase)));
+        harness.dispatch(Message::TerrainPaintStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert_eq!(mask_middle(&harness, id, "wet"), Some(0.0));
+
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPaint(Edit::MaskValue(0.5)));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskFill));
+        assert!((mask_middle(&harness, id, "wet").unwrap() - 0.5).abs() < 0.01);
+        harness.dispatch(Message::TerrainPaint(Edit::MaskFill));
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 1,
+            "a fill that changes nothing is no step"
+        );
+        harness.dispatch(Message::TerrainPaint(Edit::MaskInvert));
+        harness.dispatch(Message::TerrainPaint(Edit::MaskDelete));
+        assert!(harness.app().terrain_paint.masks.is_empty());
+        assert!(
+            !harness.app().terrain_paint.mask_target,
+            "nothing left to paint"
+        );
+        assert_eq!(harness.app().history.len(), steps + 3);
+
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_paint.masks.len(), 1);
+        harness.dispatch(Message::Undo);
+        harness.dispatch(Message::Undo);
+        assert_eq!(mask_middle(&harness, id, "wet"), Some(0.0));
+    }
+}
+
+mod terrain_path {
+    use super::terrain_paint::{centre, scene};
+    use super::*;
+    use crate::uikit::panels::terrain_paint::Edit as PaintEdit;
+    use crate::uikit::panels::terrain_path::{Edit, Number};
+
+    /// The terrain scene of the paint tests, when the engine library has roads and rivers (C ABI 34).
+    fn ready() -> Option<(Harness, u32)> {
+        let (harness, id) = scene()?;
+        if !harness.app().engine.as_ref()?.has_terrain_splines() {
+            return None;
+        }
+        Some((harness, id))
+    }
+
+    /// A left click on the viewport at `at`: move, press, release.
+    fn click(harness: &mut Harness, at: iced::Point) {
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+    }
+
+    fn right_click(harness: &mut Harness, at: iced::Point) {
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Right));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Right));
+    }
+
+    fn two_clicks(harness: &mut Harness) -> (iced::Point, iced::Point) {
+        let first = centre(harness);
+        let second = iced::Point::new(first.x - 110.0, first.y);
+        click(harness, first);
+        click(harness, second);
+        (first, second)
+    }
+
+    /// The ground at the corner-relative position of a world x and z.
+    fn ground(harness: &Harness, id: u32, x: f32, z: f32) -> f32 {
+        harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .terrain_height(id, x + 128.0, z + 128.0)
+            .unwrap()
+    }
+
+    #[test]
+    fn the_tab_is_there_and_the_tool_takes_the_left_button_from_the_others() {
+        let Some((mut harness, id)) = ready() else {
+            return;
+        };
+        assert!(PaneKind::ALL.contains(&PaneKind::TerrainPath));
+        assert_eq!(
+            PaneKind::from_name("terrain_path"),
+            Some(PaneKind::TerrainPath)
+        );
+        harness.dispatch(Message::ShowTerrainPath);
+        assert!(harness
+            .app()
+            .panes
+            .iter()
+            .any(|(_, group)| group.active_kind() == PaneKind::TerrainPath));
+        assert_eq!(
+            harness.app().terrain_path.terrain_name.as_deref(),
+            Some("Ground")
+        );
+        harness.dispatch(Message::TerrainPaint(PaintEdit::Active(true)));
+        assert!(harness.app().terrain_paint.active);
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        assert!(harness.app().terrain_path.active);
+        assert!(!harness.app().terrain_paint.active, "one tool at a time");
+        assert!(
+            harness.app().terrain_cursor.active,
+            "the ring shows the corridor"
+        );
+        harness.dispatch(Message::TerrainPaint(PaintEdit::Active(true)));
+        assert!(!harness.app().terrain_path.active);
+        let _ = id;
+    }
+
+    #[test]
+    fn clicks_drop_points_and_the_engine_previews_the_path() {
+        let Some((mut harness, _)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        let steps = harness.app().history.len();
+        let first = centre(&harness);
+        click(&mut harness, first);
+        assert_eq!(harness.app().terrain_path.points.len(), 1);
+        assert!(
+            harness.app().terrain_path.stats.is_none(),
+            "one point is not a path"
+        );
+        click(&mut harness, iced::Point::new(first.x + 110.0, first.y));
+        let path = &harness.app().terrain_path;
+        assert_eq!(path.points.len(), 2);
+        assert_eq!(path.selected, Some(1));
+        assert!(path.drag.is_none(), "the button was released");
+        assert!(
+            path.overlay.samples.len() > 4,
+            "{}",
+            path.overlay.samples.len()
+        );
+        assert_eq!(path.overlay.points.len(), 2);
+        let stats = path.stats.as_ref().expect("a preview");
+        assert!(stats.length_m > 10.0, "{}", stats.length_m);
+        assert_eq!(path.profile.ground.len(), path.profile.path.len());
+        assert!(path.profile.path.len() >= 32);
+        assert_eq!(
+            harness.app().history.len(),
+            steps,
+            "drawing is not an edit yet"
+        );
+    }
+
+    #[test]
+    fn dragging_a_handle_moves_it_and_a_right_click_on_one_removes_it() {
+        let Some((mut harness, _)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        let (first, second) = two_clicks(&mut harness);
+        let camera = harness.app().camera;
+        let before = harness.app().terrain_path.points[1].world;
+
+        harness.dispatch(Message::ViewportMoved(second));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert_eq!(
+            harness.app().terrain_path.drag,
+            Some(1),
+            "the handle was grabbed"
+        );
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(
+            second.x + 25.0,
+            second.y,
+        )));
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(
+            second.x + 50.0,
+            second.y,
+        )));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        let path = &harness.app().terrain_path;
+        assert_eq!(path.points.len(), 2, "no new point");
+        assert!(
+            (path.points[1].world[0] - before[0]).abs() > 1.0,
+            "{:?} -> {:?}",
+            before,
+            path.points[1].world
+        );
+        assert_eq!(
+            harness.app().camera,
+            camera,
+            "a drag on a handle does not orbit"
+        );
+
+        right_click(&mut harness, first);
+        assert_eq!(harness.app().terrain_path.points.len(), 1);
+        assert_eq!(
+            harness.app().camera,
+            camera,
+            "removing a point does not frame the selection"
+        );
+    }
+
+    #[test]
+    fn backspace_escape_and_reverse_edit_the_points() {
+        let Some((mut harness, _)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        two_clicks(&mut harness);
+        let first = harness.app().terrain_path.points[0].world;
+        harness.dispatch(Message::TerrainPath(Edit::Reverse));
+        assert_ne!(harness.app().terrain_path.points[0].world, first);
+        assert_eq!(
+            harness.app().terrain_path.selected,
+            Some(0),
+            "the selection follows its point"
+        );
+        harness.dispatch(Message::TerrainPath(Edit::RemoveLast));
+        assert_eq!(harness.app().terrain_path.points.len(), 1);
+        harness.dispatch(Message::CloseMenu);
+        assert!(
+            harness.app().terrain_path.points.is_empty(),
+            "Escape starts over"
+        );
+        assert!(harness.app().terrain_path.overlay.points.is_empty());
+    }
+
+    #[test]
+    fn apply_shapes_the_ground_as_one_undo_step_and_enter_does_the_same() {
+        let Some((mut harness, id)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        harness.dispatch(Message::TerrainPath(Edit::Preset(2))); // a highway cuts the ramp
+        two_clicks(&mut harness);
+        let samples: Vec<[f32; 3]> = harness
+            .app()
+            .terrain_path
+            .overlay
+            .samples
+            .iter()
+            .map(|s| s.position)
+            .collect();
+        let before: Vec<f32> = samples
+            .iter()
+            .map(|s| ground(&harness, id, s[0], s[2]))
+            .collect();
+        let steps = harness.app().history.len();
+
+        harness.dispatch(Message::TogglePlay); // Enter, with a path drawn
+        assert!(
+            !harness.app().views.session,
+            "Enter applied the path instead of starting the game"
+        );
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert_eq!(harness.app().history.undo_name(), Some("Apply road"));
+        assert!(harness.app().terrain_path.points.is_empty());
+        assert!(harness
+            .app()
+            .terrain_path
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("applied")));
+        let after: Vec<f32> = samples
+            .iter()
+            .map(|s| ground(&harness, id, s[0], s[2]))
+            .collect();
+        assert!(
+            before.iter().zip(&after).any(|(b, a)| (b - a).abs() > 0.05),
+            "the ground moved"
+        );
+        assert!(
+            harness
+                .app()
+                .terrain_paint
+                .masks
+                .iter()
+                .any(|m| m.name == "road"),
+            "the road's mask is listed in Terrain Paint"
+        );
+
+        harness.dispatch(Message::Undo);
+        let undone: Vec<f32> = samples
+            .iter()
+            .map(|s| ground(&harness, id, s[0], s[2]))
+            .collect();
+        for (b, u) in before.iter().zip(&undone) {
+            assert!((b - u).abs() < 1e-3, "{b} vs {u}");
+        }
+        harness.dispatch(Message::Redo);
+        let redone: Vec<f32> = samples
+            .iter()
+            .map(|s| ground(&harness, id, s[0], s[2]))
+            .collect();
+        assert_eq!(redone, after);
+    }
+
+    #[test]
+    fn a_river_preset_a_layer_and_a_mask_come_through_one_apply() {
+        let Some((mut harness, id)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPaint(PaintEdit::EnableLayers(true)));
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        harness.dispatch(Message::TerrainPath(Edit::Preset(4)));
+        assert_eq!(
+            harness.app().terrain_path.kind,
+            doppio_engine::SplineKind::River
+        );
+        assert_eq!(harness.app().terrain_path.mask_name, "river");
+        assert!(
+            harness.app().terrain_path.layer_names.len() >= 4,
+            "the palette is listed"
+        );
+        harness.dispatch(Message::TerrainPath(Edit::Layer(Some(2))));
+        assert_eq!(harness.app().terrain_path.layer, Some(2));
+        two_clicks(&mut harness);
+        let stats = harness.app().terrain_path.stats.clone().expect("a preview");
+        assert!(stats.cut_m > 0.0 || stats.fill_m > 0.0);
+        let middle = harness.app().terrain_path.overlay.samples
+            [harness.app().terrain_path.overlay.samples.len() / 2]
+            .position;
+
+        harness.dispatch(Message::TerrainPath(Edit::Apply));
+        assert_eq!(harness.app().history.undo_name(), Some("Apply river"));
+        let engine = harness.app().engine.as_ref().unwrap();
+        assert_eq!(
+            engine
+                .terrain_layer_at(id, [f64::from(middle[0]), 0.0, f64::from(middle[2])])
+                .unwrap()
+                .layer[0],
+            2
+        );
+        assert!(
+            engine
+                .terrain_mask(id, "river", middle[0] + 128.0, middle[2] + 128.0)
+                .unwrap()
+                > 0.99
+        );
+        // Presets chip back to custom when a number is dragged.
+        harness.dispatch(Message::TerrainPath(Edit::Number(Number::Width, 20.0)));
+        assert_eq!(harness.app().terrain_path.preset, None);
+        assert_eq!(harness.app().terrain_path.width_m, 20.0);
+        harness.dispatch(Message::TerrainPath(Edit::Number(Number::Width, 999.0)));
+        assert_eq!(harness.app().terrain_path.width_m, 60.0, "kept in range");
+    }
+
+    #[test]
+    fn too_few_points_and_bad_names_say_why_and_leave_no_step() {
+        let Some((mut harness, _)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::Active(true)));
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainPath(Edit::Apply));
+        assert!(harness
+            .app()
+            .terrain_path
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("two points")));
+        two_clicks(&mut harness);
+        harness.dispatch(Message::TerrainPath(Edit::MaskName("slope".to_owned())));
+        harness.dispatch(Message::TerrainPath(Edit::Apply));
+        assert!(harness
+            .app()
+            .terrain_path
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("built-in")));
+        assert_eq!(
+            harness.app().terrain_path.points.len(),
+            2,
+            "the path is kept to fix and apply again"
+        );
+        harness.dispatch(Message::TerrainPath(Edit::WriteMask(false)));
+        harness.dispatch(Message::TerrainPath(Edit::Apply));
+        assert_eq!(harness.app().history.len(), steps + 1);
+    }
+
+    #[test]
+    fn an_agent_draws_the_same_path_with_world_positions() {
+        let Some((mut harness, id)) = ready() else {
+            return;
+        };
+        harness.dispatch(Message::TerrainPath(Edit::AddPoint {
+            world: [-40.0, 0.0, 0.0],
+        }));
+        harness.dispatch(Message::TerrainPath(Edit::AddPoint {
+            world: [40.0, 0.0, 10.0],
+        }));
+        harness.dispatch(Message::TerrainPath(Edit::AddPoint {
+            world: [900.0, 0.0, 0.0],
+        }));
+        assert_eq!(harness.app().terrain_path.points.len(), 2);
+        assert!(harness
+            .app()
+            .terrain_path
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("not on the terrain")));
+        assert_eq!(harness.app().terrain_path.points[0].world[0], -40.0);
+        harness.dispatch(Message::TerrainPath(Edit::MovePoint {
+            index: 1,
+            world: [60.0, 0.0, 0.0],
+        }));
+        assert_eq!(harness.app().terrain_path.points[1].world[0], 60.0);
+        harness.dispatch(Message::TerrainPath(Edit::SelectPoint(0)));
+        harness.dispatch(Message::TerrainPath(Edit::Number(Number::PointWidth, 9.0)));
+        assert_eq!(harness.app().terrain_path.points[0].width_m, 9.0);
+        assert_eq!(harness.app().terrain_path.rows[0].width_m, 9.0);
+        let wide = harness.app().terrain_path.overlay.samples[0].width;
+        assert!(
+            (wide - 9.0).abs() < 0.5,
+            "the corridor starts {wide} m wide"
+        );
+        harness.dispatch(Message::TerrainPath(Edit::Kind(
+            doppio_engine::SplineKind::River,
+        )));
+        assert_eq!(
+            harness.app().terrain_path.points.len(),
+            2,
+            "the points stay"
+        );
+        harness.dispatch(Message::TerrainPath(Edit::Apply));
+        assert_eq!(harness.app().history.undo_name(), Some("Apply river"));
+        let _ = id;
+    }
+}
+
+mod panel_palette {
+    use super::*;
+
+    #[test]
+    fn every_panel_is_listed_once_under_a_group() {
+        let harness = Harness::with_entities();
+        let sections = harness.app().panel_palette_sections("");
+        let labels: Vec<String> = sections
+            .iter()
+            .flat_map(|s| s.rows.iter().map(|r| r.label.clone()))
+            .collect();
+        assert_eq!(labels.len(), PaneKind::ALL.len());
+        let mut sorted = labels.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), labels.len(), "no panel twice");
+    }
+
+    #[test]
+    fn the_search_matches_names_groups_and_purposes() {
+        let harness = Harness::with_entities();
+        let names = |search: &str| -> Vec<String> {
+            harness
+                .app()
+                .panel_palette_sections(search)
+                .iter()
+                .flat_map(|s| s.rows.iter().map(|r| r.label.clone()))
+                .collect()
+        };
+        assert_eq!(names("roads"), vec!["Terrain Path".to_owned()]);
+        assert!(names("terrain tools").len() >= 4);
+        assert!(names("  PROFILER ").contains(&"Profiler".to_owned()));
+        assert!(names("no such panel").is_empty());
+    }
+
+    #[test]
+    fn ctrl_p_opens_it_a_pick_brings_the_tab_forward_and_escape_closes_it() {
+        let mut harness = Harness::with_entities();
+        harness.dispatch(Message::TogglePanelPalette);
+        assert!(harness.has(Id::from(id::PANEL_PALETTE)));
+        harness.dispatch(Message::PanelPaletteSearch("roads".to_owned()));
+        assert!(harness.has(Id::from(id::panel_palette_item(0))));
+        assert!(!harness.has(Id::from(id::panel_palette_item(1))));
+        harness.dispatch(Message::GoToPane(PaneKind::TerrainPath));
+        assert!(harness.app().panel_palette.is_none(), "picking closes it");
+        assert!(harness
+            .app()
+            .panes
+            .iter()
+            .any(|(_, group)| group.active_kind() == PaneKind::TerrainPath));
+        harness.dispatch(Message::TogglePanelPalette);
+        harness.dispatch(Message::CloseMenu);
+        assert!(harness.app().panel_palette.is_none());
+        assert!(!harness.has(Id::from(id::PANEL_PALETTE)));
+    }
+
+    #[test]
+    fn a_crowded_pane_has_the_more_button_and_a_small_one_does_not() {
+        let harness = Harness::with_entities();
+        let panes: Vec<(String, usize)> = harness
+            .app()
+            .panes
+            .iter()
+            .map(|(pane, group)| (format!("{pane:?}"), group.pages.len()))
+            .collect();
+        for (name, pages) in panes {
+            assert_eq!(
+                harness.has(Id::from(id::pane_more(&name))),
+                pages > 3,
+                "{name} has {pages} tabs"
+            );
+        }
+    }
+}
+
+mod terrain_vegetation {
+    use super::*;
+    use crate::uikit::panels::terrain_paint::{BrushAmount, RuleCorner};
+    use crate::uikit::panels::terrain_vegetation::{Edit, SpeciesNumber};
+    use doppio_engine::VegTool;
+
+    /// A flat terrain in front of the camera, vegetation still off.
+    fn scene() -> Option<(Harness, u32)> {
+        let mut harness = engine_harness()?;
+        if !harness.app.engine.as_ref()?.has_terrain_vegetation() {
+            return None; // a libcaffeine-capi from before C ABI 30
+        }
+        let engine = harness.app.engine.as_mut().unwrap();
+        let id = engine.create_entity("Ground").ok()?;
+        engine
+            .set_terrain(
+                id,
+                &doppio_engine::Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..doppio_engine::Terrain::default()
+                },
+                &vec![0.3f32; 129 * 129],
+                None,
+            )
+            .ok()?;
+        harness.app.entities = projectloader::read_entities(harness.app.engine.as_ref().unwrap());
+        harness.app.selected = harness
+            .app
+            .entities
+            .iter()
+            .position(|e| e.id == id)
+            .unwrap_or(0);
+        harness.app.camera = doppio_engine::Camera {
+            yaw: 0.0,
+            pitch: 1.0,
+            distance: 120.0,
+            focus: [0.0, 12.0, 0.0],
+        };
+        harness.app.viewport_frame_camera = None;
+        harness.rebase_history();
+        Some((harness, id))
+    }
+
+    fn centre(harness: &Harness) -> iced::Point {
+        iced::Point::new(
+            harness.app().viewport_logical.0 * 0.5,
+            harness.app().viewport_logical.1 * 0.5,
+        )
+    }
+
+    fn info(harness: &Harness, id: u32) -> doppio_engine::VegInfo {
+        harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .terrain_vegetation(id)
+            .unwrap()
+    }
+
+    fn nearby(harness: &Harness, id: u32, radius: f32) -> u32 {
+        harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .veg_instances(id, 0.0, 0.0, radius, 1)
+            .map_or(0, |(_, total)| total)
+    }
+
+    /// Vegetation on and two species: a pine that grows by itself and a rock that is only ever placed by hand.
+    fn with_species(harness: &mut Harness) {
+        harness.dispatch(Message::TerrainVegetation(Edit::Enable(true)));
+        harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
+            name: "Pine".to_owned(),
+            meshes: vec!["Meshes/pine.obj".to_owned()],
+            tint: [0.2, 0.7, 0.2],
+            density_per_ha: 300.0,
+            radius_m: 2.0,
+        }));
+        harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
+            name: "Rock".to_owned(),
+            meshes: vec!["Meshes/rock.obj".to_owned()],
+            tint: [0.5, 0.5, 0.5],
+            density_per_ha: 0.0,
+            radius_m: 1.5,
+        }));
+    }
+
+    #[test]
+    fn the_pane_shows_up_and_vegetation_starts_off() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        assert!(PaneKind::ALL.contains(&PaneKind::TerrainVegetation));
+        assert_eq!(
+            PaneKind::from_name("terrain_vegetation"),
+            Some(PaneKind::TerrainVegetation)
+        );
+        harness.dispatch(Message::ShowTerrainVegetation);
+        assert!(harness
+            .app()
+            .panes
+            .iter()
+            .any(|(_, group)| group.active_kind() == PaneKind::TerrainVegetation));
+        let state = &harness.app().terrain_vegetation;
+        assert_eq!(state.entity, Some(id));
+        assert_eq!(state.terrain_name.as_deref(), Some("Ground"));
+        assert!(!state.info.unwrap().enabled);
+        assert!(state.species.is_empty());
+    }
+
+    #[test]
+    fn turning_vegetation_on_is_one_undoable_step() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainVegetation(Edit::Enable(true)));
+        assert!(info(&harness, id).enabled);
+        assert_eq!(harness.app().history.len(), steps + 1);
+        harness.dispatch(Message::Undo);
+        assert!(!info(&harness, id).enabled);
+        harness.dispatch(Message::Redo);
+        assert!(info(&harness, id).enabled);
+    }
+
+    #[test]
+    fn a_species_grows_by_itself_and_one_that_is_hidden_does_not() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        let species = &harness.app().terrain_vegetation.species;
+        assert_eq!(species.len(), 2);
+        assert_eq!(species[0].name, "Pine");
+        assert_eq!(
+            harness.app().terrain_vegetation.selected,
+            1,
+            "the new species is selected"
+        );
+        let grown = nearby(&harness, id, 400.0);
+        assert!(grown > 500, "{grown} pines grow by themselves");
+
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Visible(false)));
+        assert_eq!(nearby(&harness, id, 400.0), 0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(nearby(&harness, id, 400.0), grown);
+    }
+
+    #[test]
+    fn planting_by_agent_is_one_step_that_undoes_and_redoes() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Radius,
+            12.0,
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Per100(6.0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainVegetationStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0]],
+        });
+        assert_eq!(harness.app().history.len(), steps + 1);
+        assert!(harness
+            .app()
+            .history
+            .undo_name()
+            .unwrap()
+            .starts_with("Vegetation"));
+        let placed = info(&harness, id).manual_instances;
+        assert!(placed > 10, "{placed} rocks were placed");
+        assert_eq!(
+            harness.app().terrain_vegetation.species[1].manual_instances as u64,
+            placed
+        );
+        harness.dispatch(Message::Undo);
+        assert_eq!(info(&harness, id).manual_instances, 0);
+        harness.dispatch(Message::Redo);
+        assert_eq!(info(&harness, id).manual_instances, placed);
+    }
+
+    #[test]
+    fn a_mouse_drag_plants_one_stroke_and_does_not_orbit_and_ctrl_erases() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Radius,
+            14.0,
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Per100(8.0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Active(true)));
+        assert!(harness.app().terrain_cursor.active);
+        assert_eq!(harness.app().terrain_cursor.radius_m, 14.0);
+
+        let camera = harness.app().camera;
+        let steps = harness.app().history.len();
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(harness
+            .app()
+            .terrain_editor
+            .stroke
+            .as_ref()
+            .is_some_and(|s| s.vegetation));
+        for dx in [4.0, 8.0, 12.0] {
+            harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + dx, at.y)));
+        }
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        assert!(harness.app().terrain_editor.stroke.is_none());
+        assert_eq!(harness.app().camera, camera);
+        assert_eq!(harness.app().history.len(), steps + 1);
+        let placed = info(&harness, id).manual_instances;
+        assert!(placed > 5, "{placed}");
+
+        // Ctrl turns plant into erase: the same drag clears what it covers (the planted rocks and the grown pines).
+        harness.dispatch(Message::TerrainModifiers { ctrl: true });
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        harness.dispatch(Message::ViewportMoved(iced::Point::new(at.x + 2.0, at.y)));
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+        harness.dispatch(Message::TerrainModifiers { ctrl: false });
+        assert!(info(&harness, id).manual_instances < placed);
+    }
+
+    #[test]
+    fn dragging_a_slider_is_one_undo_step() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        let steps = harness.app().history.len();
+        let before = harness.app().terrain_vegetation.species[0].density_per_ha;
+        for density in [350.0, 400.0, 450.0, 500.0, 550.0] {
+            harness.dispatch(Message::TerrainVegetation(Edit::Number(
+                SpeciesNumber::Density,
+                density,
+            )));
+        }
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].density_per_ha,
+            550.0
+        );
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 1,
+            "five ticks, one step"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::Number(
+            SpeciesNumber::Radius,
+            3.0,
+        )));
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 2,
+            "another field starts a new step"
+        );
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_vegetation.species[0].radius_m, 2.0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].density_per_ha,
+            before
+        );
+        harness.dispatch(Message::Redo);
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].density_per_ha,
+            550.0
+        );
+    }
+
+    #[test]
+    fn variants_and_rules_are_edited_and_a_rule_keeps_a_species_off_the_ground() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::AddVariant(
+            "Meshes/pine_b.obj".to_owned(),
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::AddVariant(
+            "Meshes/pine_b.obj".to_owned(),
+        )));
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].meshes.len(),
+            2,
+            "a variant is added once"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::RemoveVariant(0)));
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].meshes,
+            vec!["Meshes/pine_b.obj".to_owned()]
+        );
+
+        let grown = nearby(&harness, id, 400.0);
+        assert!(grown > 0);
+        // The ground stands at 30 % of the height range: a rule that wants it above 90 % keeps the pines off.
+        harness.dispatch(Message::TerrainVegetation(Edit::AddRule(
+            "height".to_owned(),
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Rule(
+            0,
+            RuleCorner::Rise0,
+            0.9,
+        )));
+        let rule = &harness.app().terrain_vegetation.species[0].rules[0];
+        assert!(
+            rule.rise0 <= rule.rise1 && rule.rise1 <= rule.fall1 && rule.fall1 <= rule.fall0,
+            "{rule:?}"
+        );
+        assert_eq!(
+            nearby(&harness, id, 400.0),
+            0,
+            "the pines do not suit this ground now"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::RemoveRule(0)));
+        assert_eq!(
+            nearby(&harness, id, 400.0),
+            grown,
+            "without the rule they are back, the same ones"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::AddRule(
+            "moisture".to_owned(),
+        )));
+        assert!(
+            harness.app().terrain_vegetation.species[0].rules.is_empty(),
+            "an unknown mask adds nothing"
+        );
+    }
+
+    #[test]
+    fn removing_a_species_takes_its_instances_and_undo_brings_them_back() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainVegetationStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        }); // rocks (species 1 is selected)
+        let placed = info(&harness, id).manual_instances;
+        assert!(placed > 0);
+        harness.dispatch(Message::TerrainVegetation(Edit::RemoveSpecies));
+        assert_eq!(harness.app().terrain_vegetation.species.len(), 1);
+        assert_eq!(info(&harness, id).manual_instances, 0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_vegetation.species.len(), 2);
+        assert_eq!(info(&harness, id).manual_instances, placed);
+    }
+
+    #[test]
+    fn reseed_bake_and_rederive_are_undoable_steps() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        let first = harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .veg_instances(id, 0.0, 0.0, 30.0, 500)
+            .unwrap()
+            .0;
+
+        harness.dispatch(Message::TerrainVegetation(Edit::Seed(4242)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Reseed));
+        assert_eq!(info(&harness, id).seed, 4242);
+        let second = harness
+            .app()
+            .engine
+            .as_ref()
+            .unwrap()
+            .veg_instances(id, 0.0, 0.0, 30.0, 500)
+            .unwrap()
+            .0;
+        assert_ne!(first.first().map(|i| i.id), second.first().map(|i| i.id));
+        harness.dispatch(Message::Undo);
+        assert_eq!(info(&harness, id).seed, 1);
+
+        let grown = nearby(&harness, id, 400.0);
+        harness.dispatch(Message::TerrainVegetation(Edit::Bake));
+        assert_eq!(info(&harness, id).manual_instances as u32, grown);
+        assert!(!harness.app().terrain_vegetation.species[0].procedural);
+        assert_eq!(
+            nearby(&harness, id, 400.0),
+            grown,
+            "the same plants, now editable one by one"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::Rederive));
+        assert_eq!(info(&harness, id).manual_instances, 0);
+        assert!(harness.app().terrain_vegetation.species[0].procedural);
+        harness.dispatch(Message::Undo);
+        assert_eq!(info(&harness, id).manual_instances as u32, grown);
+    }
+
+    #[test]
+    fn planting_needs_vegetation_and_says_so() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        harness.dispatch(Message::TerrainVegetationStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert!(harness
+            .app()
+            .terrain_vegetation
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("turn on vegetation")));
+        harness.dispatch(Message::TerrainVegetation(Edit::Active(true)));
+        let at = centre(&harness);
+        harness.dispatch(Message::ViewportMoved(at));
+        harness.dispatch(Message::ViewportPressed(iced::mouse::Button::Left));
+        assert!(harness.app().terrain_editor.stroke.is_none());
+        harness.dispatch(Message::ViewportReleased(iced::mouse::Button::Left));
+    }
+
+    #[test]
+    fn the_three_tools_take_turns_and_the_radius_keys_follow_the_active_one() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainBrush(
+            crate::uikit::panels::terrain_brush::Edit::Active(true),
+        ));
+        harness.dispatch(Message::TerrainVegetation(Edit::Active(true)));
+        assert!(harness.app().terrain_vegetation.active);
+        assert!(
+            !harness.app().terrain_editor.active,
+            "planting turned sculpting off"
+        );
+        let radius = harness.app().terrain_vegetation.radius;
+        harness.dispatch(Message::TerrainBrushRadius(2.0));
+        assert_eq!(harness.app().terrain_vegetation.radius, radius * 2.0);
+        harness.dispatch(Message::TerrainPaint(
+            crate::uikit::panels::terrain_paint::Edit::Active(true),
+        ));
+        assert!(
+            !harness.app().terrain_vegetation.active,
+            "painting layers turned planting off"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::Active(true)));
+        harness.dispatch(Message::TerrainBrush(
+            crate::uikit::panels::terrain_brush::Edit::Active(true),
+        ));
+        assert!(
+            !harness.app().terrain_vegetation.active,
+            "sculpting turned planting off"
+        );
+    }
+
+    #[test]
+    fn brush_settings_are_kept_in_range_and_the_tool_changes_the_stroke() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Radius,
+            -3.0,
+        )));
+        assert_eq!(harness.app().terrain_vegetation.radius, 0.1);
+        harness.dispatch(Message::TerrainVegetation(Edit::Per100(900.0)));
+        assert_eq!(harness.app().terrain_vegetation.per_100m2, 100.0);
+
+        // Erase pines only: select "Pine" as the species acted on.
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Radius,
+            60.0,
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Brush(
+            BrushAmount::Strength,
+            1.0,
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::Tool(VegTool::Erase)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Only(0)));
+        let grown = nearby(&harness, id, 40.0);
+        assert!(grown > 0);
+        harness.dispatch(Message::TerrainVegetationStroke {
+            terrain: Some(id),
+            points: vec![[0.0, 0.0, 0.0]],
+        });
+        assert!(nearby(&harness, id, 40.0) < grown);
+        assert!(
+            info(&harness, id).overrides > 0,
+            "grown plants are erased by overrides, not deleted"
+        );
+    }
+
+    // ---- phase 4: species from recipes and adaptation to the ground
+
+    fn recipe_in(root: &std::path::Path, preset: &str) -> String {
+        use crate::uikit::{nature, recipe};
+        std::fs::create_dir_all(root.join("Models")).unwrap();
+        let chosen = nature::presets()
+            .into_iter()
+            .find(|p| p.name == preset)
+            .or_else(|| nature::presets().into_iter().next())
+            .expect("a nature preset");
+        let graph = chosen.graph();
+        let text = nature::to_text(chosen.name, &graph, chosen.quality);
+        let path = root
+            .join("Models")
+            .join(recipe::file_name("Plant", recipe::Kind::Nature));
+        recipe::write(
+            &path,
+            &recipe::Recipe::new(recipe::Kind::Nature, "Plant", "", text),
+        )
+        .unwrap();
+        "Models/Plant.generator.nature".to_owned()
+    }
+
+    fn project(harness: &mut Harness, name: &str) -> std::path::PathBuf {
+        let root = test_temp_root(name);
+        std::fs::create_dir_all(&root).unwrap();
+        harness.app.asset_root_override = Some(root.clone());
+        root
+    }
+
+    #[test]
+    fn a_species_baked_from_a_recipe_follows_the_recipe_when_it_changes() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        let root = project(&mut harness, "veg-recipe");
+        harness.dispatch(Message::ShowTerrainVegetation);
+        harness.dispatch(Message::TerrainVegetation(Edit::Enable(true)));
+        harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
+            name: "Plant".to_owned(),
+            meshes: vec!["Meshes/pine.obj".to_owned()],
+            tint: [1.0; 3],
+            density_per_ha: 300.0,
+            radius_m: 2.0,
+        }));
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        let ids = |harness: &Harness| -> Vec<u64> {
+            let mut list: Vec<u64> = harness
+                .app()
+                .engine
+                .as_ref()
+                .unwrap()
+                .veg_instances(id, 0.0, 0.0, 400.0, 5000)
+                .unwrap()
+                .0
+                .iter()
+                .map(|i| i.id)
+                .collect();
+            list.sort_unstable();
+            list
+        };
+        let before = ids(&harness);
+        assert!(!before.is_empty());
+
+        let recipe = recipe_in(&root, "Low-poly Rock");
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainVegetation(Edit::Recipe(recipe.clone())));
+        let species = harness.app().terrain_vegetation.species[0].clone();
+        assert_eq!(species.recipe, recipe);
+        assert_eq!(species.meshes.len(), 4, "the panel's four variants");
+        assert!(
+            !species.slot_materials.is_empty(),
+            "a material for every part"
+        );
+        let first_hash = species.recipe_hash;
+        assert_ne!(first_hash, 0);
+        assert!(root.join("Models").is_dir());
+        assert!(
+            species.meshes.iter().all(|m| m.ends_with("_species.obj")),
+            "{:?}",
+            species.meshes
+        );
+        assert!(
+            harness.app().history.len() > steps,
+            "baking is an undoable step"
+        );
+        assert_eq!(
+            ids(&harness),
+            before,
+            "the same plants, the species' look changed"
+        );
+
+        // Edit the recipe file (another model): the editor bakes again by itself and the plants follow.
+        let _ = recipe_in(&root, "Hero Tree");
+        harness.dispatch(Message::TerrainVegetation(Edit::SyncRecipes));
+        let rebaked = harness.app().terrain_vegetation.species[0].clone();
+        assert_ne!(rebaked.recipe_hash, first_hash);
+        assert_ne!(rebaked.meshes, species.meshes, "other models, other files");
+        assert_eq!(rebaked.meshes.len(), 4, "the same number of variants");
+        assert_eq!(ids(&harness), before, "no plant was replaced");
+
+        // Nothing changed: another sync does nothing; undo puts the first bake back.
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainVegetation(Edit::SyncRecipes));
+        assert_eq!(harness.app().history.len(), steps);
+        harness.dispatch(Message::Undo);
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].meshes,
+            species.meshes
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_recipe_that_is_missing_or_wrong_is_said_not_swallowed() {
+        let Some((mut harness, _)) = scene() else {
+            return;
+        };
+        let root = project(&mut harness, "veg-recipe-missing");
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Recipe(
+            "Models/none.generator.nature".to_owned(),
+        )));
+        harness.dispatch(Message::TerrainVegetation(Edit::BakeRecipe));
+        assert!(harness
+            .app()
+            .terrain_vegetation
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("does not exist")));
+        assert_eq!(harness.app().terrain_vegetation.species[0].recipe_hash, 0);
+        assert_eq!(
+            harness.app().terrain_vegetation.species[0].meshes,
+            vec!["Meshes/pine.obj".to_owned()],
+            "the meshes are kept"
+        );
+        // A variant count is kept between 1 and 8.
+        harness.dispatch(Message::TerrainVegetation(Edit::RecipeVariants(40)));
+        assert_eq!(harness.app().terrain_vegetation.recipe_variants, 8);
+        harness.dispatch(Message::TerrainVegetation(Edit::RecipeVariants(0)));
+        assert_eq!(harness.app().terrain_vegetation.recipe_variants, 1);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_ground_adapts_a_species_and_the_edits_are_undoable() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        with_species(&mut harness);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        let scales = |harness: &Harness| -> Vec<f32> {
+            harness
+                .app()
+                .engine
+                .as_ref()
+                .unwrap()
+                .veg_instances(id, 0.0, 0.0, 60.0, 400)
+                .unwrap()
+                .0
+                .iter()
+                .map(|i| i.scale)
+                .collect()
+        };
+        let plain = scales(&harness);
+        assert!(!plain.is_empty());
+        assert!(
+            !harness.app().terrain_vegetation.masks.is_empty(),
+            "the terrain's masks are listed"
+        );
+        assert!(harness
+            .app()
+            .terrain_vegetation
+            .masks
+            .iter()
+            .any(|m| m == "slope"));
+
+        // Flat ground has slope 0: a species that shrinks to half at slope 0 is half as big here.
+        harness.dispatch(Message::TerrainVegetation(Edit::AddAdaptWith {
+            mask: "slope".to_owned(),
+            tint: false,
+            at0: [0.5, 0.0, 0.0],
+            at1: [1.0, 0.0, 0.0],
+        }));
+        let adapted = scales(&harness);
+        assert_eq!(adapted.len(), plain.len());
+        for (a, p) in adapted.iter().zip(&plain) {
+            assert!((a - p * 0.5).abs() < 1e-4, "{a} vs {p}");
+        }
+        assert_eq!(harness.app().terrain_vegetation.species[0].adapt.len(), 1);
+
+        // A slider moves it in one step; the value stays in range; removing it brings the size back.
+        let steps = harness.app().history.len();
+        for value in [0.6, 0.7, 0.8] {
+            harness.dispatch(Message::TerrainVegetation(Edit::AdaptValue {
+                index: 0,
+                at1: false,
+                channel: 0,
+                value,
+            }));
+        }
+        assert_eq!(
+            harness.app().history.len(),
+            steps + 1,
+            "three ticks, one step"
+        );
+        harness.dispatch(Message::TerrainVegetation(Edit::AdaptValue {
+            index: 0,
+            at1: false,
+            channel: 0,
+            value: -5.0,
+        }));
+        assert!(harness.app().terrain_vegetation.species[0].adapt[0].at0[0] >= 0.05);
+        harness.dispatch(Message::TerrainVegetation(Edit::RemoveAdapt(0)));
+        assert!(harness.app().terrain_vegetation.species[0].adapt.is_empty());
+        assert_eq!(scales(&harness), plain);
+        harness.dispatch(Message::Undo);
+        assert_eq!(harness.app().terrain_vegetation.species[0].adapt.len(), 1);
+
+        // A colour adaptation by the panel's own default changes nothing until its sliders move.
+        harness.dispatch(Message::TerrainVegetation(Edit::AddAdapt {
+            mask: "height".to_owned(),
+            tint: true,
+        }));
+        let term = harness.app().terrain_vegetation.species[0]
+            .adapt
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!(term.at0, [1.0; 3]);
+        assert_eq!(term.at1, [1.0; 3]);
+    }
+}
+
 /// A project with the World Composer fixture (hills terrain, two rock recipes, `World/Valley.generator.world`).
 fn world_fixture(harness: &mut Harness, label: &str) -> std::path::PathBuf {
     let root = test_temp_root(label);
@@ -16409,10 +19032,10 @@ fn world_fixture(harness: &mut Harness, label: &str) -> std::path::PathBuf {
     root
 }
 
-/// The engine library has the World Composer (C ABI v28).
+/// The engine library has the World Composer (C ABI v32).
 fn has_world_engine(harness: &Harness) -> bool {
     harness.app().engine.as_ref().is_some_and(
-        |engine| !matches!(engine.world_check("seed 1\n"), Err(e) if e.contains("C ABI v28")),
+        |engine| !matches!(engine.world_check("seed 1\n"), Err(e) if e.contains("C ABI v32")),
     )
 }
 
@@ -16547,7 +19170,7 @@ fn a_world_builds_into_the_scene_with_cache_edits_and_a_prefab() {
         return;
     };
     if !has_world_engine(&harness) {
-        return; // a libcaffeine-capi from before C ABI 28
+        return; // a libcaffeine-capi from before C ABI 32
     }
     let root = world_fixture(&mut harness, "world-build");
 
@@ -16769,7 +19392,10 @@ fn a_large_world_writes_an_instance_bake_and_a_world_instances_entity() {
                 "{line}"
             );
         }
-        assert!(rest[2..].is_empty() || rest[2..] == ["cutout", "on"], "{line}");
+        assert!(
+            rest[2..].is_empty() || rest[2..] == ["cutout", "on"],
+            "{line}"
+        );
         classes.insert(class);
     }
     assert_eq!(classes.len(), 2);

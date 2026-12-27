@@ -326,6 +326,12 @@ private:
         bool skipColorDraw = false;
         u32  batchCount = 1;
         u32  batchByteOffset = 0;
+        /// Instances in a buffer of their own (terrain vegetation); null: the renderer's shared instance buffer.
+        RHI::Buffer* batchBuffer = nullptr;
+        /// GPU-driven draw (terrain vegetation): one indexed indirect draw at `indirectOffset` in `indirectArgs`, whose instance
+        /// count a compute pass wrote; `batchBuffer` holds the compacted instances. The range of the sub-mesh is in the arguments.
+        RHI::Buffer* indirectArgs = nullptr;
+        u32 indirectOffset = 0;
         Vec3 aabbMin{};
         Vec3 aabbMax{};
         bool hasAabb = false;
@@ -470,6 +476,13 @@ private:
                                const std::string& projectRoot);
     void applyCoarseOcclusion(std::vector<MeshDraw>& draws, const GpuSceneCamera& camera,
                               const GpuSceneRenderOptions& options) const;
+    /// Adds the draws of every terrain's vegetation: with compute on the device, one indirect draw per species variant and
+    /// sub-mesh over a list the GPU culled (this records the compute pass on `cmd`, outside any render pass); otherwise one
+    /// instanced draw per chunk and species variant.
+    /// `slot` 0 is the camera; 1 and up are the shadow cascades (GPU path only, `distanceCap` shortens the draw distance).
+    void appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World& world, const Vec3& cameraPos, const Spatial::Frustum& frustum,
+                               const std::array<Vec4, 6>& planes, const std::string& projectRoot, std::vector<MeshDraw>& draws,
+                               u32 slot = 0, f32 distanceCap = 1e30f);
     void assignInstanceBatches(std::vector<MeshDraw>& draws, const GpuSceneRenderOptions& options,
                                std::vector<float>& instanceMatrices) const;
     bool ensureReflectionTargets(u32 width, u32 height);
@@ -488,6 +501,12 @@ private:
     RHI::Shader* m_shadowCutoutFrag = nullptr;
     RHI::Shader* m_foliageVert = nullptr;        ///< scene_foliage.vert (per-vertex colour stream)
     RHI::Shader* m_shadowFoliageVert = nullptr;
+    /// Vegetation casts shadows (GPU path only); a switch for comparisons and tests.
+    bool m_vegetationShadows = true;
+    /// World units of error one pixel spans per metre of distance, for the vegetation's levels of detail (0: full mesh only).
+    f32 m_vegetationLodThreshold = 0.0f;
+    RHI::Shader* m_shadowInstancedVert = nullptr;           ///< instanced vegetation into the shadow maps
+    RHI::Shader* m_shadowFoliageInstancedVert = nullptr;
     RenderStats m_stats;     ///< the last finished frame
     RenderStats m_building;  ///< the frame being recorded
     RHI::Shader* m_waterVert = nullptr;   ///< water.vert: Gerstner waves on the GPU
@@ -542,6 +561,10 @@ private:
     RHI::Pipeline* m_waterBlendPipeline = nullptr;  ///< blended pass
     RHI::Pipeline* m_foliageInstancedPipeline = nullptr; ///< instanced + colour stream
     RHI::Pipeline* m_shadowFoliageCutoutPipeline = nullptr;
+    RHI::Pipeline* m_shadowInstancedPipeline = nullptr;
+    RHI::Pipeline* m_shadowInstancedCutoutPipeline = nullptr;
+    RHI::Pipeline* m_shadowFoliageInstancedPipeline = nullptr;
+    RHI::Pipeline* m_shadowFoliageInstancedCutoutPipeline = nullptr;
     std::string m_shadowProjectRoot;
     TextureQualitySettings m_shadowTextureQuality{};
     // Geometric displacement (vertex-stage height sampler).

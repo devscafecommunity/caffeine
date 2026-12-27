@@ -5,6 +5,9 @@
 #include "terrain/TerrainResolution.hpp"
 #include "terrain/TerrainSerializer.hpp"
 #include "terrain/TerrainGpuTextures.hpp"
+#ifdef CF_HAS_SDL3
+#include "render/TerrainVegetationGpu.hpp"
+#endif
 #include "terrain/TerrainCollisionMeshBuilder.hpp"
 #include "assets/MeshCache.hpp"
 #include "core/WorldUnits.hpp"
@@ -12,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 
 namespace Caffeine::Terrain {
 namespace {
@@ -317,6 +322,25 @@ void TerrainCache::commitHeightEdit(ECS::Entity entity, ECS::TerrainComponent& s
     if (it == m_entries.end() || it->second.heightmap.empty()) return;
     TerrainEntry& entry = it->second;
     ++settings.dataRevision;
+    if (entry.hasVegetation && !entry.vegetationDirtyAll) {
+        // The ground moved under the vegetation standing on it: those chunks are drawn again.
+        const f32 stepX = settings.worldSizeX / static_cast<f32>(std::max(settings.resolutionX, 2u) - 1);
+        const f32 stepZ = settings.worldSizeZ / static_cast<f32>(std::max(settings.resolutionZ, 2u) - 1);
+        const f32 x0 = static_cast<f32>(region.minX) * stepX - settings.worldSizeX * 0.5f - stepX;
+        const f32 x1 = static_cast<f32>(region.maxX) * stepX - settings.worldSizeX * 0.5f + stepX;
+        const f32 z0 = static_cast<f32>(region.minZ) * stepZ - settings.worldSizeZ * 0.5f - stepZ;
+        const f32 z1 = static_cast<f32>(region.maxZ) * stepZ - settings.worldSizeZ * 0.5f + stepZ;
+        const i32 cx0 = TerrainVegetation::chunkOf(x0), cx1 = TerrainVegetation::chunkOf(x1);
+        const i32 cz0 = TerrainVegetation::chunkOf(z0), cz1 = TerrainVegetation::chunkOf(z1);
+        if (static_cast<i64>(cx1 - cx0 + 1) * (cz1 - cz0 + 1) > 4096) {
+            entry.vegetationDirtyAll = true;
+        } else {
+            for (i32 cz = cz0; cz <= cz1; ++cz) {
+                for (i32 cx = cx0; cx <= cx1; ++cx) entry.vegetationDirty.insert(TerrainVegetation::chunkKey(cx, cz));
+            }
+        }
+        ++settings.vegetationRevision;
+    }
     rebuildRegion(entity, settings, region.minX, region.minZ, region.maxX, region.maxZ);
     settings.meshRevision = settings.dataRevision;
     entry.builtRevision = settings.dataRevision;
@@ -363,6 +387,17 @@ void TerrainCache::syncEntity(ECS::World& world, ECS::Entity entity) {
         resolutionChanged = true;
     }
 
+    if (terrain->useLayers) {
+        // The layer map follows the splat resolution: a resized terrain keeps its painting (nearest texel).
+        if (entry.layers.empty() || entry.layers.resolutionX() != targetSplatX || entry.layers.resolutionZ() != targetSplatZ) {
+            const bool keep = !entry.layers.empty();
+            if (!keep) entry.layers = TerrainLayerMap::fromSplatmap(entry.splatmap);
+            else entry.layers.resize(targetSplatX, targetSplatZ, true);
+            terrain->layerRevision++;
+        }
+        if (entry.palette.empty()) entry.palette = TerrainPalette::fromLegacyLayers(*terrain);
+    }
+
     if (resolutionChanged || terrain->meshRevision != terrain->dataRevision ||
         (!entry.mesh && entry.chunks.empty())) {
         rebuildMesh(entity, entry, *terrain);
@@ -382,6 +417,7 @@ void TerrainCache::removeEntity(ECS::Entity entity) {
 #ifdef CF_HAS_SDL3
     releaseEntryGpu(it->second);
     TerrainGpuTextureCache::instance().removeEntity(entity, m_gpuDevice);
+    Render::TerrainVegetationGpu::instance().removeEntity(entity, m_gpuDevice);
 #endif
     m_entries.erase(it);
 }
@@ -404,6 +440,339 @@ TerrainHeightmap* TerrainCache::heightmapFor(ECS::Entity entity) {
 const TerrainHeightmap* TerrainCache::heightmapFor(ECS::Entity entity) const {
     auto it = m_entries.find(entity.id());
     return it != m_entries.end() ? &it->second.heightmap : nullptr;
+}
+
+TerrainVegetation* TerrainCache::vegetationFor(ECS::Entity entity) {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() && it->second.hasVegetation ? &it->second.vegetation : nullptr;
+}
+
+const TerrainVegetation* TerrainCache::vegetationFor(ECS::Entity entity) const {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() && it->second.hasVegetation ? &it->second.vegetation : nullptr;
+}
+
+bool TerrainCache::enableVegetation(ECS::Entity entity, ECS::TerrainComponent& terrain) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return false;
+    TerrainEntry& entry = it->second;
+    if (!terrain.useVegetation || !entry.hasVegetation) {
+        // Turning vegetation on starts with an empty store, never with one an earlier terrain of the same id left behind.
+        entry.vegetation = TerrainVegetation();
+        entry.hasVegetation = true;
+    }
+    entry.vegetationDirtyAll = true;
+    terrain.useVegetation = true;
+    ++terrain.vegetationRevision;
+    return true;
+}
+
+VegetationField TerrainCache::vegetationField(ECS::Entity entity, const ECS::TerrainComponent& terrain) const {
+    VegetationField field;
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return field;
+    const TerrainEntry* entry = &it->second;
+    const f32 sizeX = std::max(terrain.worldSizeX, 0.001f), sizeZ = std::max(terrain.worldSizeZ, 0.001f);
+    const f32 maxHeight = std::max(terrain.maxHeight, 0.001f);
+    const f32 stepX = sizeX / static_cast<f32>(std::max(terrain.resolutionX, 2u) - 1);
+    const f32 stepZ = sizeZ / static_cast<f32>(std::max(terrain.resolutionZ, 2u) - 1);
+    auto heightAt = [entry, sizeX, sizeZ, maxHeight](f32 x, f32 z) {
+        const f32 u = std::clamp((x + sizeX * 0.5f) / sizeX, 0.0f, 1.0f);
+        const f32 v = std::clamp((z + sizeZ * 0.5f) / sizeZ, 0.0f, 1.0f);
+        return entry->heightmap.sampleBilinear(u, v) * maxHeight;
+    };
+    field.halfX = sizeX * 0.5f;
+    field.halfZ = sizeZ * 0.5f;
+    field.height = heightAt;
+    field.normal = [heightAt, stepX, stepZ](f32 x, f32 z) {
+        const f32 dx = heightAt(x + stepX, z) - heightAt(x - stepX, z);
+        const f32 dz = heightAt(x, z + stepZ) - heightAt(x, z - stepZ);
+        const Vec3 n(-dx / (2.0f * stepX), 1.0f, -dz / (2.0f * stepZ));
+        const f32 length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        return Vec3(n.x / length, n.y / length, n.z / length);
+    };
+    const TerrainFrame frame{&entry->heightmap, sizeX, sizeZ, maxHeight};
+    field.mask = [entry, frame, sizeX, sizeZ](const std::string& mask, f32 x, f32 z, f32& value) {
+        return entry->masks.sample(frame, mask, x + sizeX * 0.5f, z + sizeZ * 0.5f, value);
+    };
+    field.density = [entry, frame, sizeX, sizeZ](u32 index, f32 x, f32 z) {
+        if (!entry->hasVegetation || index >= entry->vegetation.species().size()) return 1.0f;
+        f32 weight = 1.0f;
+        for (const BiomeTerm& term : entry->vegetation.species()[index].rules) {
+            f32 value = 0.0f;
+            // A mask that does not exist suits nowhere (the same rule as the biome table).
+            if (!entry->masks.sample(frame, term.mask, x + sizeX * 0.5f, z + sizeZ * 0.5f, value)) return 0.0f;
+            weight *= term.weight(value);
+            if (weight <= 0.0f) return 0.0f;
+        }
+        return weight;
+    };
+    return field;
+}
+
+void TerrainCache::commitVegetationEdit(ECS::Entity entity, ECS::TerrainComponent& terrain, const VegetationRecord& record) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return;
+    TerrainEntry& entry = it->second;
+    ++terrain.vegetationRevision;
+    if (record.wholeTerrain()) {
+        entry.vegetationDirtyAll = true;
+        return;
+    }
+    if (!record.hasChunks) return;
+    if (static_cast<i64>(record.maxChunkX - record.minChunkX + 1) * (record.maxChunkZ - record.minChunkZ + 1) > 4096) {
+        entry.vegetationDirtyAll = true;
+        return;
+    }
+    // A conflict can reach into the next chunk (a tree takes the spot of a bush across the border): one chunk around.
+    for (i32 cz = record.minChunkZ - 1; cz <= record.maxChunkZ + 1; ++cz) {
+        for (i32 cx = record.minChunkX - 1; cx <= record.maxChunkX + 1; ++cx) entry.vegetationDirty.insert(TerrainVegetation::chunkKey(cx, cz));
+    }
+}
+
+void TerrainCache::takeVegetationDirty(ECS::Entity entity, std::vector<u64>& chunks, bool& all) {
+    chunks.clear();
+    all = false;
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return;
+    TerrainEntry& entry = it->second;
+    all = entry.vegetationDirtyAll;
+    if (!all) chunks.assign(entry.vegetationDirty.begin(), entry.vegetationDirty.end());
+    entry.vegetationDirty.clear();
+    entry.vegetationDirtyAll = false;
+}
+
+bool TerrainCache::saveVegetation(ECS::Entity entity, ECS::TerrainComponent& terrain, const std::filesystem::path& projectRoot,
+                                  std::string* error) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end() || !it->second.hasVegetation) {
+        if (error) *error = "the terrain has no vegetation to save";
+        return false;
+    }
+    if (terrain.vegetationPath[0] == '\0') {
+        std::filesystem::path base = terrain.terrainDataPath[0] != '\0' ? std::filesystem::path(terrain.terrainDataPath)
+                                                                        : std::filesystem::path("terrain/Terrain_" + std::to_string(entity.id()));
+        base.replace_extension();
+        const std::string relative = base.string() + ".terrainveg";
+        std::memset(terrain.vegetationPath, 0, sizeof(terrain.vegetationPath));
+        std::memcpy(terrain.vegetationPath, relative.c_str(), std::min(relative.size(), sizeof(terrain.vegetationPath) - 1));
+    }
+    const std::filesystem::path file = projectRoot / terrain.vegetationPath;
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    return it->second.vegetation.save(file.string(), error);
+}
+
+bool TerrainCache::loadVegetation(ECS::Entity entity, ECS::TerrainComponent& terrain, const std::filesystem::path& projectRoot,
+                                  std::string* error) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end() || terrain.vegetationPath[0] == '\0') return false;
+    TerrainVegetation loaded;
+    if (!TerrainVegetation::load((projectRoot / terrain.vegetationPath).string(), loaded, error)) return false;
+    it->second.vegetation = std::move(loaded);
+    it->second.hasVegetation = true;
+    it->second.vegetationDirtyAll = true;
+    ++terrain.vegetationRevision;
+    return true;
+}
+
+TerrainPalette* TerrainCache::paletteFor(ECS::Entity entity) {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() ? &it->second.palette : nullptr;
+}
+
+const TerrainPalette* TerrainCache::paletteFor(ECS::Entity entity) const {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() ? &it->second.palette : nullptr;
+}
+
+TerrainLayerMap* TerrainCache::layerMapFor(ECS::Entity entity) {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() ? &it->second.layers : nullptr;
+}
+
+const TerrainLayerMap* TerrainCache::layerMapFor(ECS::Entity entity) const {
+    auto it = m_entries.find(entity.id());
+    return it != m_entries.end() ? &it->second.layers : nullptr;
+}
+
+bool TerrainCache::enableLayers(ECS::Entity entity, ECS::TerrainComponent& terrain) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return false;
+    TerrainEntry& entry = it->second;
+    if (!terrain.useLayers) {
+        // Turning layers on starts from what the terrain shows now (its four layers and splat map): never from layers an
+        // earlier terrain with the same id left in the cache.
+        entry.palette = TerrainPalette::fromLegacyLayers(terrain);
+        entry.layers = TerrainLayerMap::fromSplatmap(entry.splatmap);
+        entry.layerDirty = {};
+        entry.layerDirtyAll = true;
+    } else {
+        if (entry.palette.empty()) entry.palette = TerrainPalette::fromLegacyLayers(terrain);
+        if (entry.layers.empty()) entry.layers = TerrainLayerMap::fromSplatmap(entry.splatmap);
+    }
+    terrain.useLayers = true;
+    terrain.layerRevision++;
+    return true;
+}
+
+void TerrainCache::disableLayers(ECS::Entity entity, ECS::TerrainComponent& terrain) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return;
+    TerrainEntry& entry = it->second;
+    if (!entry.layers.empty()) {
+        entry.splatmap = entry.layers.toSplatmap();
+        terrain.splatRevision++;
+    }
+    // The palette and the map stay in the cache: an undo that turns the layers on again finds them (a scene restore sets
+    // them aside and hands them back). Turning layers on by hand starts over from the four-layer view (`enableLayers`).
+    terrain.useLayers = false;
+    terrain.layerRevision++;
+}
+
+TerrainCache::LayerState TerrainCache::takeLayers(ECS::Entity entity) {
+    LayerState state;
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return state;
+    state.palette = std::move(it->second.palette);
+    state.layers = std::move(it->second.layers);
+    it->second.palette = TerrainPalette();
+    it->second.layers = TerrainLayerMap();
+    if (it->second.hasVegetation) {
+        state.vegetation = std::move(it->second.vegetation);
+        state.hasVegetation = true;
+        it->second.vegetation = TerrainVegetation();
+        it->second.hasVegetation = false;
+    }
+    return state;
+}
+
+void TerrainCache::adoptLayers(ECS::Entity entity, LayerState&& state) {
+    TerrainEntry& entry = ensureEntry(entity);
+    entry.palette = std::move(state.palette);
+    entry.layers = std::move(state.layers);
+    entry.layerDirtyAll = true;
+    if (state.hasVegetation) {
+        entry.vegetation = std::move(state.vegetation);
+        entry.hasVegetation = true;
+        entry.vegetationDirtyAll = true;
+    }
+}
+
+void TerrainCache::commitLayerEdit(ECS::Entity entity, ECS::TerrainComponent& terrain, const LayerBounds& region) {
+    terrain.layerRevision++;
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return;
+    TerrainEntry& entry = it->second;
+    if (!region.valid) {
+        entry.layerDirtyAll = true;
+    } else if (!entry.layerDirty.valid) {
+        entry.layerDirty = region;
+    } else {
+        entry.layerDirty.minX = std::min(entry.layerDirty.minX, region.minX);
+        entry.layerDirty.minZ = std::min(entry.layerDirty.minZ, region.minZ);
+        entry.layerDirty.maxX = std::max(entry.layerDirty.maxX, region.maxX);
+        entry.layerDirty.maxZ = std::max(entry.layerDirty.maxZ, region.maxZ);
+    }
+}
+
+void TerrainCache::commitMaskEdit(ECS::Entity entity, ECS::TerrainComponent& terrain, const LayerBounds& region, u32 resolutionX,
+                                  u32 resolutionZ) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end() || !it->second.hasVegetation) return;
+    TerrainEntry& entry = it->second;
+    ++terrain.vegetationRevision;
+    if (!region.valid || resolutionX < 2 || resolutionZ < 2) {
+        entry.vegetationDirtyAll = true;
+        return;
+    }
+    if (entry.vegetationDirtyAll) return;
+    const f32 stepX = terrain.worldSizeX / static_cast<f32>(resolutionX - 1);
+    const f32 stepZ = terrain.worldSizeZ / static_cast<f32>(resolutionZ - 1);
+    // Masks are sampled bilinearly: a texel reaches one texel past itself.
+    const f32 x0 = (static_cast<f32>(region.minX) - 1.0f) * stepX - terrain.worldSizeX * 0.5f;
+    const f32 x1 = (static_cast<f32>(region.maxX) + 1.0f) * stepX - terrain.worldSizeX * 0.5f;
+    const f32 z0 = (static_cast<f32>(region.minZ) - 1.0f) * stepZ - terrain.worldSizeZ * 0.5f;
+    const f32 z1 = (static_cast<f32>(region.maxZ) + 1.0f) * stepZ - terrain.worldSizeZ * 0.5f;
+    const i32 cx0 = TerrainVegetation::chunkOf(x0), cx1 = TerrainVegetation::chunkOf(x1);
+    const i32 cz0 = TerrainVegetation::chunkOf(z0), cz1 = TerrainVegetation::chunkOf(z1);
+    if (static_cast<i64>(cx1 - cx0 + 1) * (cz1 - cz0 + 1) > 4096) {
+        entry.vegetationDirtyAll = true;
+        return;
+    }
+    // Conflicts can reach into the next chunk, as for any vegetation edit: one chunk around.
+    for (i32 cz = cz0 - 1; cz <= cz1 + 1; ++cz) {
+        for (i32 cx = cx0 - 1; cx <= cx1 + 1; ++cx) entry.vegetationDirty.insert(TerrainVegetation::chunkKey(cx, cz));
+    }
+}
+
+namespace {
+
+void copyRelative(char* destination, usize capacity, const std::string& text) {
+    std::memset(destination, 0, capacity);
+    std::memcpy(destination, text.c_str(), std::min(text.size(), capacity - 1));
+}
+
+}  // namespace
+
+bool TerrainCache::saveLayers(ECS::Entity entity, ECS::TerrainComponent& terrain, const std::filesystem::path& projectRoot,
+                              std::string* error) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end() || it->second.layers.empty()) {
+        if (error) *error = "the terrain has no layers to save";
+        return false;
+    }
+    std::filesystem::path base = terrain.terrainDataPath[0] != '\0' ? std::filesystem::path(terrain.terrainDataPath)
+                                                                    : std::filesystem::path("terrain/Terrain_" + std::to_string(entity.id()));
+    base.replace_extension();
+    if (terrain.palettePath[0] == '\0') copyRelative(terrain.palettePath, sizeof(terrain.palettePath), (base.string() + ".terrainpalette"));
+    if (terrain.layerMapPath[0] == '\0') copyRelative(terrain.layerMapPath, sizeof(terrain.layerMapPath), (base.string() + ".terrainlayers"));
+    const std::filesystem::path paletteFile = projectRoot / terrain.palettePath;
+    const std::filesystem::path mapFile = projectRoot / terrain.layerMapPath;
+    std::error_code ec;
+    std::filesystem::create_directories(paletteFile.parent_path(), ec);
+    std::filesystem::create_directories(mapFile.parent_path(), ec);
+    {
+        std::ofstream out(paletteFile, std::ios::binary | std::ios::trunc);
+        out << it->second.palette.toText();
+        if (!out) {
+            if (error) *error = "could not write " + paletteFile.string();
+            return false;
+        }
+    }
+    return it->second.layers.save(mapFile.string(), error);
+}
+
+bool TerrainCache::loadLayers(ECS::Entity entity, ECS::TerrainComponent& terrain, const std::filesystem::path& projectRoot,
+                              std::string* error) {
+    auto it = m_entries.find(entity.id());
+    if (it == m_entries.end()) return false;
+    TerrainEntry& entry = it->second;
+    if (terrain.palettePath[0] != '\0') {
+        std::ifstream in(projectRoot / terrain.palettePath, std::ios::binary);
+        if (in) {
+            std::stringstream text;
+            text << in.rdbuf();
+            TerrainPalette palette;
+            if (!TerrainPalette::fromText(text.str(), palette, error)) return false;
+            entry.palette = std::move(palette);
+        }
+    }
+    if (entry.palette.empty()) entry.palette = TerrainPalette::fromLegacyLayers(terrain);
+    bool haveMap = false;
+    if (terrain.layerMapPath[0] != '\0') {
+        const std::filesystem::path mapFile = projectRoot / terrain.layerMapPath;
+        std::error_code ec;
+        if (std::filesystem::exists(mapFile, ec)) {
+            TerrainLayerMap map;
+            if (!TerrainLayerMap::load(mapFile.string(), map, error)) return false;
+            entry.layers = std::move(map);
+            haveMap = true;
+        }
+    }
+    if (!haveMap) entry.layers = TerrainLayerMap::fromSplatmap(entry.splatmap);
+    terrain.layerRevision++;
+    return true;
 }
 
 TerrainSplatmap* TerrainCache::splatmapFor(ECS::Entity entity) {
@@ -632,7 +1001,19 @@ void TerrainCache::syncGpuTextures(RHI::RenderDevice* device, ECS::Entity entity
     }
     auto it = m_entries.find(entity.id());
     const TerrainSplatmap* splatmap = (it != m_entries.end()) ? &it->second.splatmap : nullptr;
-    TerrainGpuTextureCache::instance().sync(device, entity, terrain, splatmap, projectRoot);
+    const TerrainLayerMap* layers = (it != m_entries.end() && terrain.useLayers && !it->second.layers.empty()) ? &it->second.layers : nullptr;
+    const TerrainPalette* palette = (it != m_entries.end() && terrain.useLayers) ? &it->second.palette : nullptr;
+    LayerBounds dirty;
+    bool dirtyAll = false;
+    if (it != m_entries.end()) {
+        dirty = it->second.layerDirty;
+        dirtyAll = it->second.layerDirtyAll;
+    }
+    const bool uploaded = TerrainGpuTextureCache::instance().sync(device, entity, terrain, splatmap, layers, palette, dirtyAll ? nullptr : &dirty, projectRoot);
+    if (it != m_entries.end() && uploaded) {
+        it->second.layerDirty = {};
+        it->second.layerDirtyAll = false;
+    }
 }
 
 const TerrainGpuTextures* TerrainCache::gpuTexturesFor(ECS::Entity entity) const {
@@ -643,6 +1024,7 @@ void TerrainCache::releaseGpuResources(RHI::RenderDevice* device) {
     if (!device) return;
     m_gpuDevice = device;
     TerrainGpuTextureCache::instance().releaseAll(device);
+    Render::TerrainVegetationGpu::instance().releaseAll(device);
 
     for (auto& [_, entry] : m_entries) {
         releaseEntryGpu(entry);

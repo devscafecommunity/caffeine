@@ -43,7 +43,19 @@
 #include "audio/volumetric/VolumetricAudio.hpp"
 #include "assets/AssetManager.hpp"
 #include "terrain/TerrainSculptor.hpp"
+#include "terrain/edit/BrushPreset.hpp"
+#include "terrain/edit/BrushStamps.hpp"
 #include "terrain/edit/TerrainStroke.hpp"
+#include "terrain/TerrainGpuTextures.hpp"
+#include "terrain/paint/TerrainAutoLayer.hpp"
+#include "terrain/vegetation/VegetationStroke.hpp"
+#ifdef CF_HAS_SDL3
+#include "render/TerrainVegetationGpu.hpp"
+#endif
+#include "terrain/paint/TerrainMaskPaint.hpp"
+#include "terrain/spline/TerrainSpline.hpp"
+#include "terrain/paint/TerrainPaintStroke.hpp"
+#include "terrain/paint/TerrainPalette.hpp"
 #include "assets/MaterialCache.hpp"
 #include "micromesh/Micromesh.hpp"
 #include "assets/MaterialFile.hpp"
@@ -100,16 +112,43 @@ struct CaffeineSession {
     // Terrain editing strokes: the open one, and the finished ones kept for undo within a memory budget.
     struct TerrainStrokeSlot {
         std::unique_ptr<Caffeine::Terrain::TerrainStroke> stroke;
+        // A paint stroke (terrain layers) lives in the same slot: only one stroke is open at a time.
+        std::unique_ptr<Caffeine::Terrain::TerrainPaintStroke> paint;
+        std::unique_ptr<Caffeine::Terrain::VegetationStroke> veg;
+        // A painted mask stroke lives in the same slot too.
+        std::unique_ptr<Caffeine::Terrain::TerrainMaskStroke> mask;
+        float vegRadius = 0.0f;  // the brush's reach, to mark the chunks a point changes
         CaffeineEntity entity = 0;
         const Caffeine::Terrain::TerrainHeightmap* heightmap = nullptr;  // to notice a terrain that was replaced
+        const Caffeine::Terrain::TerrainLayerMap* layers = nullptr;
     } terrainStroke;
+    // What a record undoes: a height stroke, a layer stroke, or an edit of the palette (with the renumbering of the
+    // layer map it caused, when there was one).
     struct TerrainStrokeRecord {
+        enum class Kind { Height, Layers, Palette, Vegetation, Mask, Spline };
         CaffeineEntity entity = 0;
+        Kind kind = Kind::Height;
         Caffeine::Terrain::StrokeRecord record;
+        Caffeine::Terrain::LayerStrokeRecord layerRecord;
+        Caffeine::Terrain::VegetationRecord vegRecord;
+        Caffeine::Terrain::MaskRecord maskRecord;
+        Caffeine::Terrain::SplineRecord splineRecord;
+        std::string paletteBefore, paletteAfter;
+        size_t bytes() const {
+            return record.bytes() + layerRecord.bytes() + vegRecord.bytes() + maskRecord.bytes() + splineRecord.bytes() + paletteBefore.size() + paletteAfter.size();
+        }
     };
     std::unordered_map<uint32_t, TerrainStrokeRecord> terrainRecords;
     std::vector<uint32_t> terrainRecordOrder;
     uint32_t nextTerrainRecord = 1;
+    // Manual instances per species uid, recounted when the vegetation's revision moves (read by the species list).
+    std::unordered_map<uint32_t, uint32_t> vegManualCounts;
+    uint32_t vegCountRevision = 0;
+    CaffeineEntity vegCountEntity = 0;
+    // Texels per palette layer, recomputed when the terrain's layer revision moves (read by the palette list).
+    std::vector<uint32_t> layerUsage;
+    uint32_t layerUsageRevision = 0;
+    CaffeineEntity layerUsageEntity = 0;
     size_t terrainRecordBytes = 0;
     static constexpr size_t kTerrainRecordBudget = 512ull * 1024 * 1024;
     Caffeine::Editor::EditorContext context;
@@ -788,6 +827,16 @@ CaffeineSession* caffeine_session_create(void) {
 }
 
 void caffeine_session_destroy(CaffeineSession* session) {
+    if (session) {
+        // The terrain cache is process-wide and keyed by entity id: drop this world's entries, or the next session's
+        // entities (which count from zero again) would inherit another terrain's heights, splat map and layers.
+        Caffeine::ECS::ComponentQuery terrains;
+        terrains.with<Caffeine::ECS::TerrainComponent>();
+        session->world.forEach<Caffeine::ECS::TerrainComponent>(
+            terrains, [&](Caffeine::ECS::Entity entity, Caffeine::ECS::TerrainComponent&) {
+                Caffeine::Terrain::TerrainCache::instance().removeEntity(entity);
+            });
+    }
     delete session;
 }
 
@@ -3439,8 +3488,15 @@ CaffeineResult caffeine_session_set_terrain_mask(CaffeineSession* session, Caffe
     TerrainMaskView view;
     if (CaffeineResult r = terrainMaskView(session, entityId, view); r != CAFFEINE_OK) return r;
     const std::string key(name);
-    if (!data) return view.masks->remove(key) ? CAFFEINE_OK : CAFFEINE_NOT_FOUND;
-    if (!view.masks->set(key, resolution_x, resolution_z, data)) return CAFFEINE_INVALID_ARGUMENT;
+    const Caffeine::ECS::Entity maskEntity = entityOf(*const_cast<CaffeineSession*>(session), entityId);
+    auto* maskComponent = const_cast<CaffeineSession*>(session)->world.get<Caffeine::ECS::TerrainComponent>(maskEntity);
+    if (!data) {
+        if (!view.masks->remove(key)) return CAFFEINE_NOT_FOUND;
+    } else if (!view.masks->set(key, resolution_x, resolution_z, data)) {
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    // Species read masks: the vegetation is resolved again.
+    if (maskComponent) Caffeine::Terrain::TerrainCache::instance().commitMaskEdit(maskEntity, *maskComponent);
     session->context.markDirty();
     return CAFFEINE_OK;
 }
@@ -3684,50 +3740,131 @@ CaffeineResult caffeine_session_terrain(const CaffeineSession* session, Caffeine
 
 namespace {
 
+/// Keeps a finished record for undo, oldest dropped first within the memory budget. Returns its id.
+uint32_t keepTerrainRecord(CaffeineSession& session, CaffeineSession::TerrainStrokeRecord&& record) {
+    const uint32_t id = session.nextTerrainRecord++;
+    session.terrainRecordBytes += record.bytes();
+    session.terrainRecords[id] = std::move(record);
+    session.terrainRecordOrder.push_back(id);
+    while (session.terrainRecordBytes > CaffeineSession::kTerrainRecordBudget && session.terrainRecordOrder.size() > 1) {
+        const uint32_t oldest = session.terrainRecordOrder.front();
+        session.terrainRecordOrder.erase(session.terrainRecordOrder.begin());
+        auto it = session.terrainRecords.find(oldest);
+        if (it != session.terrainRecords.end()) {
+            session.terrainRecordBytes -= std::min(session.terrainRecordBytes, it->second.bytes());
+            session.terrainRecords.erase(it);
+        }
+    }
+    return id;
+}
+
 /// Ends the open stroke (if any): keeps its record for undo, refreshes the collision mesh and fills `out`.
 CaffeineResult endTerrainStroke(CaffeineSession& session, CaffeineTerrainStrokeResult* out) {
     using namespace Caffeine;
     if (out) *out = CaffeineTerrainStrokeResult{};
     auto& slot = session.terrainStroke;
-    if (!slot.stroke) return CAFFEINE_NOT_FOUND;
-    Terrain::StrokeRecord record = slot.stroke->finish();
+    if (!slot.stroke && !slot.paint && !slot.veg && !slot.mask) return CAFFEINE_NOT_FOUND;
     const CaffeineEntity entityId = slot.entity;
-    slot.stroke.reset();
-    slot.heightmap = nullptr;
-    if (out) {
-        out->stamps = record.stamps;
-        out->tiles_changed = static_cast<uint32_t>(record.tiles.size());
-        out->bytes = record.bytes();
-        out->has_region = record.region.valid ? 1 : 0;
-        out->region_min_x = record.region.minX;
-        out->region_min_z = record.region.minZ;
-        out->region_max_x = record.region.maxX;
-        out->region_max_z = record.region.maxZ;
+    CaffeineSession::TerrainStrokeRecord kept;
+    kept.entity = entityId;
+    uint32_t stamps = 0;
+    bool empty = true;
+    if (slot.mask) {
+        kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Mask;
+        kept.maskRecord = slot.mask->finish();
+        slot.mask.reset();
+        stamps = kept.maskRecord.stamps;
+        empty = kept.maskRecord.empty();
+        if (out) {
+            out->stamps = stamps;
+            out->tiles_changed = static_cast<uint32_t>(kept.maskRecord.blocks.size());
+            out->bytes = kept.maskRecord.bytes();
+            out->has_region = kept.maskRecord.region.valid ? 1 : 0;
+            out->region_min_x = kept.maskRecord.region.minX;
+            out->region_min_z = kept.maskRecord.region.minZ;
+            out->region_max_x = kept.maskRecord.region.maxX;
+            out->region_max_z = kept.maskRecord.region.maxZ;
+        }
+        if (!empty && entityAlive(session, entityId)) {
+            const ECS::Entity entity = entityOf(session, entityId);
+            auto& cache = Terrain::TerrainCache::instance();
+            const Terrain::TerrainMasks* masks = cache.masksFor(entity);
+            if (auto* component = session.world.get<ECS::TerrainComponent>(entity); component && masks) {
+                if (const auto* stored = masks->findStored(kept.maskRecord.mask)) {
+                    cache.commitMaskEdit(entity, *component, kept.maskRecord.region, stored->resolutionX, stored->resolutionZ);
+                }
+            }
+        }
+    } else if (slot.veg) {
+        kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Vegetation;
+        kept.vegRecord = slot.veg->finish();
+        slot.veg.reset();
+        stamps = kept.vegRecord.stamps;
+        empty = kept.vegRecord.empty();
+        if (out) {
+            out->stamps = stamps;
+            out->tiles_changed = static_cast<uint32_t>(kept.vegRecord.manual.size() + kept.vegRecord.overrides.size());
+            out->bytes = kept.vegRecord.bytes();
+            out->has_region = kept.vegRecord.hasChunks ? 1 : 0;
+            out->region_min_x = static_cast<uint32_t>(kept.vegRecord.minChunkX);
+            out->region_min_z = static_cast<uint32_t>(kept.vegRecord.minChunkZ);
+            out->region_max_x = static_cast<uint32_t>(kept.vegRecord.maxChunkX);
+            out->region_max_z = static_cast<uint32_t>(kept.vegRecord.maxChunkZ);
+        }
+        if (!empty && entityAlive(session, entityId)) {
+            const ECS::Entity entity = entityOf(session, entityId);
+            if (auto* component = session.world.get<ECS::TerrainComponent>(entity)) {
+                Terrain::TerrainCache::instance().commitVegetationEdit(entity, *component, kept.vegRecord);
+            }
+        }
+    } else if (slot.paint) {
+        kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Layers;
+        kept.layerRecord = slot.paint->finish();
+        slot.paint.reset();
+        slot.layers = nullptr;
+        stamps = kept.layerRecord.stamps;
+        empty = kept.layerRecord.empty();
+        if (out) {
+            out->stamps = stamps;
+            out->tiles_changed = static_cast<uint32_t>(kept.layerRecord.blocks.size());
+            out->bytes = kept.layerRecord.bytes();
+            out->has_region = kept.layerRecord.region.valid ? 1 : 0;
+            out->region_min_x = kept.layerRecord.region.minX;
+            out->region_min_z = kept.layerRecord.region.minZ;
+            out->region_max_x = kept.layerRecord.region.maxX;
+            out->region_max_z = kept.layerRecord.region.maxZ;
+        }
+    } else {
+        kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Height;
+        kept.record = slot.stroke->finish();
+        slot.stroke.reset();
+        slot.heightmap = nullptr;
+        stamps = kept.record.stamps;
+        empty = kept.record.empty();
+        if (out) {
+            out->stamps = stamps;
+            out->tiles_changed = static_cast<uint32_t>(kept.record.tiles.size());
+            out->bytes = kept.record.bytes();
+            out->has_region = kept.record.region.valid ? 1 : 0;
+            out->region_min_x = kept.record.region.minX;
+            out->region_min_z = kept.record.region.minZ;
+            out->region_max_x = kept.record.region.maxX;
+            out->region_max_z = kept.record.region.maxZ;
+        }
     }
-    if (record.empty()) return CAFFEINE_OK;
+    if (empty) return CAFFEINE_OK;
     if (entityAlive(session, entityId)) {
         const ECS::Entity entity = entityOf(session, entityId);
         if (auto* component = session.world.get<ECS::TerrainComponent>(entity)) {
-            // The strokes only refreshed the meshes; the coarse collision mesh is rebuilt once, here.
-            Terrain::TerrainCache::instance().commitHeightEdit(entity, *component, record.region, true);
+            if (kept.kind == CaffeineSession::TerrainStrokeRecord::Kind::Height) {
+                // The strokes only refreshed the meshes; the coarse collision mesh is rebuilt once, here.
+                Terrain::TerrainCache::instance().commitHeightEdit(entity, *component, kept.record.region, true);
+            }
         }
     }
     session.context.markDirty();
-    const uint32_t id = session.nextTerrainRecord++;
+    const uint32_t id = keepTerrainRecord(session, std::move(kept));
     if (out) out->record = id;
-    session.terrainRecordBytes += record.bytes();
-    session.terrainRecords[id] = CaffeineSession::TerrainStrokeRecord{entityId, std::move(record)};
-    session.terrainRecordOrder.push_back(id);
-    while (session.terrainRecordBytes > CaffeineSession::kTerrainRecordBudget &&
-           session.terrainRecordOrder.size() > 1) {
-        const uint32_t oldest = session.terrainRecordOrder.front();
-        session.terrainRecordOrder.erase(session.terrainRecordOrder.begin());
-        auto it = session.terrainRecords.find(oldest);
-        if (it != session.terrainRecords.end()) {
-            session.terrainRecordBytes -= std::min(session.terrainRecordBytes, it->second.record.bytes());
-            session.terrainRecords.erase(it);
-        }
-    }
     return CAFFEINE_OK;
 }
 
@@ -3738,12 +3875,73 @@ CaffeineResult applyTerrainRecord(CaffeineSession& session, uint32_t id, bool re
     if (!entityAlive(session, it->second.entity)) return CAFFEINE_NOT_FOUND;
     const ECS::Entity entity = entityOf(session, it->second.entity);
     auto* component = session.world.get<ECS::TerrainComponent>(entity);
-    auto* heightmap = Terrain::TerrainCache::instance().heightmapFor(entity);
-    if (!component || !heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
-    if (session.terrainStroke.stroke) endTerrainStroke(session, nullptr);
-    const Terrain::TerrainVertexBounds region =
-        revert ? it->second.record.applyBefore(*heightmap) : it->second.record.applyAfter(*heightmap);
-    Terrain::TerrainCache::instance().commitHeightEdit(entity, *component, region, true);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    if (session.terrainStroke.stroke || session.terrainStroke.paint || session.terrainStroke.veg || session.terrainStroke.mask) endTerrainStroke(session, nullptr);
+    auto& cache = Terrain::TerrainCache::instance();
+    CaffeineSession::TerrainStrokeRecord& record = it->second;
+    if (record.kind == CaffeineSession::TerrainStrokeRecord::Kind::Spline) {
+        auto* heightmap = cache.heightmapFor(entity);
+        if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+        Terrain::TerrainLayerMap* layerMap = cache.layerMapFor(entity);
+        Terrain::TerrainMasks* masks = cache.masksFor(entity);
+        const Terrain::SplineRegions regions =
+            revert ? Terrain::revertSpline(record.splineRecord, *heightmap, layerMap, masks)
+                   : Terrain::reapplySpline(record.splineRecord, *heightmap, layerMap, masks);
+        if (regions.height.valid) cache.commitHeightEdit(entity, *component, regions.height, true);
+        if (regions.layers.valid) cache.commitLayerEdit(entity, *component, regions.layers);
+        if (!record.splineRecord.mask.empty() && masks) {
+            const auto* stored = masks->findStored(record.splineRecord.mask.mask);
+            cache.commitMaskEdit(entity, *component, regions.maskWhole ? Terrain::LayerBounds{} : regions.mask, stored ? stored->resolutionX : 0,
+                                 stored ? stored->resolutionZ : 0);
+        }
+        session.context.markDirty();
+        return CAFFEINE_OK;
+    }
+    if (record.kind == CaffeineSession::TerrainStrokeRecord::Kind::Mask) {
+        Terrain::TerrainMasks* masks = cache.masksFor(entity);
+        if (!masks) return CAFFEINE_NOT_FOUND;
+        if (!(revert ? record.maskRecord.applyBefore(*masks) : record.maskRecord.applyAfter(*masks))) return CAFFEINE_ERROR;
+        const auto* stored = masks->findStored(record.maskRecord.mask);
+        cache.commitMaskEdit(entity, *component, record.maskRecord.whole ? Terrain::LayerBounds{} : record.maskRecord.region,
+                             stored ? stored->resolutionX : 0, stored ? stored->resolutionZ : 0);
+        session.context.markDirty();
+        return CAFFEINE_OK;
+    }
+    if (record.kind == CaffeineSession::TerrainStrokeRecord::Kind::Vegetation) {
+        Terrain::TerrainVegetation* veg = cache.vegetationFor(entity);
+        if (!veg) return CAFFEINE_NOT_FOUND;
+        if (revert) {
+            record.vegRecord.applyBefore(*veg);
+        } else {
+            record.vegRecord.applyAfter(*veg);
+        }
+        cache.commitVegetationEdit(entity, *component, record.vegRecord);
+        session.context.markDirty();
+        return CAFFEINE_OK;
+    }
+    if (record.kind == CaffeineSession::TerrainStrokeRecord::Kind::Height) {
+        auto* heightmap = cache.heightmapFor(entity);
+        if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+        const Terrain::TerrainVertexBounds region =
+            revert ? record.record.applyBefore(*heightmap) : record.record.applyAfter(*heightmap);
+        cache.commitHeightEdit(entity, *component, region, true);
+    } else {
+        auto* map = cache.layerMapFor(entity);
+        auto* palette = cache.paletteFor(entity);
+        if (!map || map->empty() || !palette) return CAFFEINE_NOT_FOUND;
+        if (record.kind == CaffeineSession::TerrainStrokeRecord::Kind::Palette) {
+            // The palette text first (a removal changes the layer count the map's blocks refer to).
+            Terrain::TerrainPalette text;
+            if (Terrain::TerrainPalette::fromText(revert ? record.paletteBefore : record.paletteAfter, text, nullptr)) {
+                *palette = std::move(text);
+            }
+        }
+        Terrain::LayerBounds region;
+        if (!record.layerRecord.empty()) {
+            region = revert ? record.layerRecord.applyBefore(*map) : record.layerRecord.applyAfter(*map);
+        }
+        cache.commitLayerEdit(entity, *component, region);
+    }
     session.context.markDirty();
     return CAFFEINE_OK;
 }
@@ -3770,7 +3968,7 @@ CaffeineResult caffeine_session_terrain_convert_native(CaffeineSession* session,
     const ECS::Entity entity = entityOf(*session, entityId);
     auto* terrain = session->world.get<ECS::TerrainComponent>(entity);
     if (!terrain) return CAFFEINE_NOT_FOUND;
-    if (session->terrainStroke.stroke) endTerrainStroke(*session, nullptr);
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
     const std::filesystem::path root(session->context.projectRootPath);
     if (!Terrain::TerrainCache::instance().convertToNative(entity, *terrain, root)) return CAFFEINE_ERROR;
     if (out_path && out_path_size > 0) copyText(out_path, out_path_size, terrain->terrainDataPath);
@@ -3836,6 +4034,181 @@ CaffeineResult caffeine_session_terrain_brush_outline(const CaffeineSession* ses
     return CAFFEINE_OK;
 }
 
+namespace {
+
+void copyBrushText(char* out, size_t size, const std::string& text) {
+    std::snprintf(out, size, "%s", text.c_str());
+}
+
+void presetToC(const Caffeine::Terrain::BrushPreset& preset, CaffeineBrushPreset& out) {
+    using namespace Caffeine::Terrain;
+    std::memset(&out, 0, sizeof(out));
+    copyBrushText(out.name, sizeof(out.name), preset.name);
+    copyBrushText(out.category, sizeof(out.category), preset.category);
+    out.stamp_kind = static_cast<int32_t>(preset.source);
+    copyBrushText(out.stamp, sizeof(out.stamp), preset.stamp);
+    out.stamp_size = preset.stampSize;
+    const StrokeBrush& b = preset.brush;
+    out.mode = static_cast<int32_t>(b.mode);
+    out.radius_m = b.radiusM;
+    out.strength = b.strength;
+    out.spacing_m = b.spacingM;
+    out.falloff = static_cast<int32_t>(b.falloff);
+    out.rotation_degrees = b.rotationDegrees;
+    out.target_height_m = b.targetHeightM;
+    out.seed = b.seed;
+    out.signed_stamp = b.signedStamp ? 1 : 0;
+    out.step_m = b.stepM;
+    out.talus_degrees = b.talusDegrees;
+    out.iterations = b.iterations;
+    out.droplets = b.droplets;
+    out.offset_x = b.offsetX;
+    out.offset_z = b.offsetZ;
+    out.position_jitter = b.positionJitter;
+    out.rotation_jitter_degrees = b.rotationJitterDegrees;
+    out.size_jitter = b.sizeJitter;
+    out.opacity_jitter = b.opacityJitter;
+    out.symmetry = static_cast<int32_t>(b.symmetry);
+    out.radial_count = b.radialCount;
+    out.symmetry_center_x = b.symmetryCenterX;
+    out.symmetry_center_z = b.symmetryCenterZ;
+    out.pressure_to_strength = b.pressureToStrength;
+    out.protect_count = static_cast<uint32_t>(std::min<size_t>(b.protect.size(), CAFFEINE_BRUSH_PROTECT_MAX));
+    for (uint32_t i = 0; i < out.protect_count; ++i) {
+        copyBrushText(out.protect[i].mask, sizeof(out.protect[i].mask), b.protect[i].mask);
+        out.protect[i].rise0 = b.protect[i].rise0;
+        out.protect[i].rise1 = b.protect[i].rise1;
+        out.protect[i].fall1 = b.protect[i].fall1;
+        out.protect[i].fall0 = b.protect[i].fall0;
+    }
+}
+
+Caffeine::Terrain::BrushPreset presetFromC(const CaffeineBrushPreset& in) {
+    using namespace Caffeine::Terrain;
+    BrushPreset preset;
+    auto text = [](const char* chars, size_t max) { return std::string(chars, strnlen(chars, max)); };
+    preset.name = text(in.name, sizeof(in.name));
+    preset.category = text(in.category, sizeof(in.category));
+    preset.source = static_cast<StampSource>(std::clamp(in.stamp_kind, 0, 2));
+    preset.stamp = text(in.stamp, sizeof(in.stamp));
+    preset.stampSize = std::clamp(in.stamp_size, 4u, 1024u);
+    StrokeBrush& b = preset.brush;
+    b.mode = static_cast<TerrainBrushMode>(std::clamp(in.mode, 0, 15));
+    b.radiusM = std::clamp(in.radius_m, 0.05f, 2000.0f);
+    b.strength = std::max(in.strength, 0.0f);
+    b.spacingM = std::max(in.spacing_m, 0.0f);
+    b.falloff = static_cast<FalloffCurve>(std::clamp(in.falloff, 0, 3));
+    b.rotationDegrees = in.rotation_degrees;
+    b.targetHeightM = in.target_height_m;
+    b.seed = in.seed;
+    b.signedStamp = in.signed_stamp != 0;
+    b.stepM = in.step_m;
+    b.talusDegrees = in.talus_degrees;
+    b.iterations = in.iterations;
+    b.droplets = in.droplets;
+    b.offsetX = in.offset_x;
+    b.offsetZ = in.offset_z;
+    b.positionJitter = std::clamp(in.position_jitter, 0.0f, 4.0f);
+    b.rotationJitterDegrees = std::clamp(in.rotation_jitter_degrees, 0.0f, 360.0f);
+    b.sizeJitter = std::clamp(in.size_jitter, 0.0f, 1.9f);
+    b.opacityJitter = std::clamp(in.opacity_jitter, 0.0f, 1.0f);
+    b.symmetry = static_cast<Symmetry>(std::clamp(in.symmetry, 0, 4));
+    b.radialCount = std::clamp(in.radial_count, 2u, 16u);
+    b.symmetryCenterX = in.symmetry_center_x;
+    b.symmetryCenterZ = in.symmetry_center_z;
+    b.pressureToStrength = std::clamp(in.pressure_to_strength, 0.0f, 1.0f);
+    for (uint32_t i = 0; i < std::min<uint32_t>(in.protect_count, CAFFEINE_BRUSH_PROTECT_MAX); ++i) {
+        BiomeTerm term;
+        term.mask = text(in.protect[i].mask, sizeof(in.protect[i].mask));
+        term.rise0 = in.protect[i].rise0;
+        term.rise1 = in.protect[i].rise1;
+        term.fall1 = in.protect[i].fall1;
+        term.fall0 = in.protect[i].fall0;
+        b.protect.push_back(term);
+    }
+    return preset;
+}
+
+}  // namespace
+
+uint32_t caffeine_terrain_brush_count(void) {
+    return static_cast<uint32_t>(Caffeine::Terrain::builtinBrushes().size());
+}
+
+CaffeineResult caffeine_terrain_brush_at(uint32_t index, CaffeineBrushPreset* out) {
+    if (!out) return CAFFEINE_INVALID_ARGUMENT;
+    const auto& brushes = Caffeine::Terrain::builtinBrushes();
+    if (index >= brushes.size()) return CAFFEINE_NOT_FOUND;
+    presetToC(brushes[index], *out);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_terrain_brush_stamp(const char* procedural_id, uint32_t size, uint64_t seed, float* out_alpha) {
+    if (!procedural_id || !out_alpha) return CAFFEINE_INVALID_ARGUMENT;
+    Caffeine::Terrain::BrushStamp stamp;
+    if (!Caffeine::Terrain::generateProceduralStamp(procedural_id, size, seed, stamp)) {
+        return Caffeine::Terrain::findProceduralStamp(procedural_id) ? CAFFEINE_INVALID_ARGUMENT : CAFFEINE_NOT_FOUND;
+    }
+    std::memcpy(out_alpha, stamp.alpha.data(), stamp.alpha.size() * sizeof(float));
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_terrain_brush_parse(const char* text, CaffeineBrushPreset* out, char* error, size_t error_size) {
+    if (error && error_size > 0) error[0] = '\0';
+    if (!text || !out) return CAFFEINE_INVALID_ARGUMENT;
+    Caffeine::Terrain::BrushPreset preset;
+    std::string message;
+    if (!Caffeine::Terrain::brushFromText(text, preset, &message)) {
+        if (error && error_size > 0) std::snprintf(error, error_size, "%s", message.c_str());
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    presetToC(preset, *out);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_terrain_brush_format(const CaffeineBrushPreset* preset, char* text, size_t text_size) {
+    if (!preset || !text || text_size == 0) return CAFFEINE_INVALID_ARGUMENT;
+    const std::string result = Caffeine::Terrain::brushToText(presetFromC(*preset));
+    if (result.size() + 1 > text_size) return CAFFEINE_ERROR;
+    std::memcpy(text, result.c_str(), result.size() + 1);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_stroke_begin_preset(CaffeineSession* session, CaffeineEntity entityId,
+                                                            const CaffeineBrushPreset* preset) {
+    using namespace Caffeine;
+    if (!session || !preset) return CAFFEINE_INVALID_ARGUMENT;
+    if (!entityAlive(*session, entityId)) return CAFFEINE_NOT_FOUND;
+    const ECS::Entity entity = entityOf(*session, entityId);
+    auto* component = session->world.get<ECS::TerrainComponent>(entity);
+    auto* heightmap = Terrain::TerrainCache::instance().heightmapFor(entity);
+    if (!component || !heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+
+    Terrain::BrushPreset settings = presetFromC(*preset);
+    // A picture is a project asset: the asset manager says where it is.
+    Assets::AssetManager& manager = session->assetManager;
+    manager.setProjectRoot(session->context.projectRootPath);
+    manager.setAssetRoot(session->assetRoot);
+    manager.setEngineAssetRoot(Assets::MeshCache::engineAssetsRoot());
+    std::string error;
+    if (!Terrain::resolveBrushStamp(
+            settings,
+            [&](const std::string& path) {
+                const Assets::AssetReference ref = manager.resolveReference(path);
+                return ref.ok() ? ref.absolutePath : std::string();
+            },
+            &error)) {
+        return CAFFEINE_ERROR;
+    }
+
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    session->terrainStroke.stroke = std::make_unique<Terrain::TerrainStroke>(*heightmap, *component, settings.brush);
+    session->terrainStroke.stroke->setMasks(Terrain::TerrainCache::instance().masksFor(entity));
+    session->terrainStroke.entity = entityId;
+    session->terrainStroke.heightmap = heightmap;
+    return CAFFEINE_OK;
+}
+
 CaffeineResult caffeine_session_terrain_stroke_begin(CaffeineSession* session, CaffeineEntity entityId,
                                                      const CaffeineTerrainBrush* brush,
                                                      const float* stamp_alpha, uint32_t stamp_size) {
@@ -3848,10 +4221,10 @@ CaffeineResult caffeine_session_terrain_stroke_begin(CaffeineSession* session, C
     if (!component || !heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
     if (stamp_alpha && (stamp_size < 2 || stamp_size > 1024)) return CAFFEINE_INVALID_ARGUMENT;
 
-    if (session->terrainStroke.stroke) endTerrainStroke(*session, nullptr);
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
 
     Terrain::StrokeBrush settings;
-    settings.mode = static_cast<Terrain::TerrainBrushMode>(std::clamp(brush->mode, 0, 4));
+    settings.mode = static_cast<Terrain::TerrainBrushMode>(std::clamp(brush->mode, 0, 15));
     settings.radiusM = std::clamp(brush->radius_m, 0.05f, 2000.0f);
     settings.strength = std::max(brush->strength, 0.0f);
     settings.spacingM = std::max(brush->spacing_m, 0.0f);
@@ -3876,9 +4249,63 @@ CaffeineResult caffeine_session_terrain_stroke_point(CaffeineSession* session, d
     if (out_stamps) *out_stamps = 0;
     if (!session) return CAFFEINE_INVALID_ARGUMENT;
     auto& slot = session->terrainStroke;
-    if (!slot.stroke) return CAFFEINE_NOT_FOUND;
+    if (!slot.stroke && !slot.paint && !slot.veg && !slot.mask) return CAFFEINE_NOT_FOUND;
     const ECS::Entity entity = entityAlive(*session, slot.entity) ? entityOf(*session, slot.entity) : ECS::Entity::INVALID;
     auto* component = entity.isValid() ? session->world.get<ECS::TerrainComponent>(entity) : nullptr;
+    if (slot.mask) {
+        auto* masks = component ? Terrain::TerrainCache::instance().masksFor(entity) : nullptr;
+        if (!masks || !masks->findStored(slot.mask->mask())) {
+            slot.mask.reset();
+            return CAFFEINE_NOT_FOUND;
+        }
+        const Mat4 maskWorld = Scene::computeWorldMatrix(session->world, entity);
+        const Vec3 maskLocal = maskWorld.inverted().transformPoint(Vec3(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)));
+        const uint32_t laidMask = slot.mask->addPoint(Terrain::StrokePoint{maskLocal.x, maskLocal.z, std::clamp(pressure, 0.0f, 1.0f)});
+        if (out_stamps) *out_stamps = laidMask;
+        if (slot.mask->dirty().valid) {
+            const auto* stored = masks->findStored(slot.mask->mask());
+            Terrain::TerrainCache::instance().commitMaskEdit(entity, *component, slot.mask->dirty(), stored->resolutionX, stored->resolutionZ);
+            slot.mask->clearDirty();
+        }
+        return CAFFEINE_OK;
+    }
+    if (slot.veg) {
+        if (!component || !Terrain::TerrainCache::instance().vegetationFor(entity)) {
+            slot.veg.reset();
+            return CAFFEINE_NOT_FOUND;
+        }
+        const Mat4 vegWorld = Scene::computeWorldMatrix(session->world, entity);
+        const Vec3 vegLocal = vegWorld.inverted().transformPoint(Vec3(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)));
+        const uint32_t laidVeg = slot.veg->addPoint(Terrain::StrokePoint{vegLocal.x, vegLocal.z, std::clamp(pressure, 0.0f, 1.0f)});
+        if (out_stamps) *out_stamps = laidVeg;
+        // The chunks under the brush are drawn again now, so the stroke shows as it goes.
+        Terrain::VegetationRecord live;
+        live.hasChunks = true;
+        const float reach = slot.vegRadius + 8.0f;
+        live.minChunkX = Terrain::TerrainVegetation::chunkOf(vegLocal.x - reach);
+        live.maxChunkX = Terrain::TerrainVegetation::chunkOf(vegLocal.x + reach);
+        live.minChunkZ = Terrain::TerrainVegetation::chunkOf(vegLocal.z - reach);
+        live.maxChunkZ = Terrain::TerrainVegetation::chunkOf(vegLocal.z + reach);
+        if (laidVeg > 0) Terrain::TerrainCache::instance().commitVegetationEdit(entity, *component, live);
+        return CAFFEINE_OK;
+    }
+    if (slot.paint) {
+        // A paint stroke: the same world-to-terrain mapping, onto the layer map.
+        if (!component || Terrain::TerrainCache::instance().layerMapFor(entity) != slot.layers) {
+            slot.paint.reset();
+            slot.layers = nullptr;
+            return CAFFEINE_NOT_FOUND;
+        }
+        const Mat4 paintWorld = Scene::computeWorldMatrix(session->world, entity);
+        const Vec3 paintLocal = paintWorld.inverted().transformPoint(Vec3(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)));
+        const uint32_t laidPaint = slot.paint->addPoint(Terrain::StrokePoint{paintLocal.x, paintLocal.z, std::clamp(pressure, 0.0f, 1.0f)});
+        if (out_stamps) *out_stamps = laidPaint;
+        if (slot.paint->dirty().valid) {
+            Terrain::TerrainCache::instance().commitLayerEdit(entity, *component, slot.paint->dirty());
+            slot.paint->clearDirty();
+        }
+        return CAFFEINE_OK;
+    }
     // The terrain this stroke edits is gone, or was replaced under it: drop the stroke instead of writing into freed memory.
     if (!component || Terrain::TerrainCache::instance().heightmapFor(entity) != slot.heightmap) {
         slot.stroke.reset();
@@ -3909,6 +4336,941 @@ CaffeineResult caffeine_session_terrain_stroke_revert(CaffeineSession* session, 
 CaffeineResult caffeine_session_terrain_stroke_reapply(CaffeineSession* session, uint32_t record) {
     if (!session) return CAFFEINE_INVALID_ARGUMENT;
     return applyTerrainRecord(*session, record, false);
+}
+
+// ----------------------------------------------------------------------------------------------- terrain layers (v29)
+
+namespace {
+
+/// The terrain component of an entity, or null; the entity of `entityId` is set when it is alive.
+Caffeine::ECS::TerrainComponent* terrainOf(CaffeineSession& session, CaffeineEntity entityId, Caffeine::ECS::Entity& entity) {
+    entity = Caffeine::ECS::Entity::INVALID;
+    if (!entityAlive(session, entityId)) return nullptr;
+    entity = entityOf(session, entityId);
+    return session.world.get<Caffeine::ECS::TerrainComponent>(entity);
+}
+
+void paletteLayerToC(const Caffeine::Terrain::PaletteLayer& layer, uint32_t texels, CaffeinePaletteLayer& out) {
+    out = CaffeinePaletteLayer{};
+    copyText(out.name, sizeof(out.name), layer.name.c_str());
+    copyText(out.albedo, sizeof(out.albedo), layer.albedo.c_str());
+    copyText(out.normal, sizeof(out.normal), layer.normal.c_str());
+    out.tile_size_m = layer.tileSizeM;
+    out.rotation_degrees = layer.rotationDegrees;
+    for (int i = 0; i < 3; ++i) out.tint[i] = layer.tint[i];
+    out.resolution = layer.resolution;
+    out.locked = layer.locked ? 1 : 0;
+    out.texels = texels;
+}
+
+/// A painted layer's lock is a property of the palette; the map reads it before every edit.
+void syncLayerLocks(const Caffeine::Terrain::TerrainPalette& palette, Caffeine::Terrain::TerrainLayerMap& map) {
+    for (uint32_t layer = 0; layer < Caffeine::Terrain::TerrainLayerMap::kMaxLayers; ++layer) {
+        const Caffeine::Terrain::PaletteLayer* entry = palette.find(layer);
+        map.setLocked(layer, entry && entry->locked);
+    }
+}
+
+void copyReason(char* destination, size_t size, const std::string& text) {
+    if (destination && size > 0) copyText(destination, size, text.c_str());
+}
+
+/// A terrain that is ready to paint: layers on, a map and a palette.
+struct PaintTarget {
+    Caffeine::ECS::Entity entity = Caffeine::ECS::Entity::INVALID;
+    Caffeine::ECS::TerrainComponent* component = nullptr;
+    Caffeine::Terrain::TerrainLayerMap* map = nullptr;
+    Caffeine::Terrain::TerrainPalette* palette = nullptr;
+};
+
+CaffeineResult paintTarget(CaffeineSession& session, CaffeineEntity entityId, PaintTarget& out) {
+    using namespace Caffeine;
+    out = PaintTarget{};
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(session, entityId, entity);
+    if (!component) return entityAlive(session, entityId) ? CAFFEINE_NOT_FOUND : CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    cache.syncEntity(session.world, entity);
+    if (!component->useLayers) return CAFFEINE_ERROR;
+    out.map = cache.layerMapFor(entity);
+    out.palette = cache.paletteFor(entity);
+    if (!out.map || out.map->empty() || !out.palette) return CAFFEINE_ERROR;
+    out.entity = entity;
+    out.component = component;
+    return CAFFEINE_OK;
+}
+
+}  // namespace
+
+CaffeineResult caffeine_session_terrain_layers_enable(CaffeineSession* session, CaffeineEntity entityId, int enabled) {
+    using namespace Caffeine;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(*session, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    cache.syncEntity(session->world, entity);
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    if (enabled) {
+        if (!cache.enableLayers(entity, *component)) return CAFFEINE_ERROR;
+    } else {
+        cache.disableLayers(entity, *component);
+    }
+    session->context.markDirty();
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_layers(const CaffeineSession* session, CaffeineEntity entityId, CaffeineTerrainLayers* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    *out = CaffeineTerrainLayers{};
+    out->enabled = component->useLayers ? 1 : 0;
+    auto& cache = Terrain::TerrainCache::instance();
+    if (const auto* palette = cache.paletteFor(entity)) out->palette_count = static_cast<uint32_t>(palette->size());
+    if (const auto* map = cache.layerMapFor(entity)) {
+        out->map_x = map->resolutionX();
+        out->map_z = map->resolutionZ();
+    }
+#ifdef CF_HAS_SDL3
+    if (const Terrain::TerrainGpuTextures* gpu = cache.gpuTexturesFor(entity)) {
+        out->gpu_slices = static_cast<uint32_t>(gpu->slotLayers.size());
+        out->gpu_array_size = gpu->arraySize;
+        out->gpu_array_bytes = gpu->arrayBytes;
+    }
+#endif
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_palette_layer(const CaffeineSession* session, CaffeineEntity entityId, uint32_t index,
+                                                      CaffeinePaletteLayer* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    const auto* palette = cache.paletteFor(entity);
+    const Terrain::PaletteLayer* layer = palette ? palette->find(index) : nullptr;
+    if (!layer) return CAFFEINE_NOT_FOUND;
+    // How many texels use each layer: counted once per layer revision, not once per layer asked for.
+    if (const auto* map = cache.layerMapFor(entity); map && !map->empty()) {
+        if (mutableSession.layerUsageEntity != entityId || mutableSession.layerUsageRevision != component->layerRevision ||
+            mutableSession.layerUsage.size() != palette->size()) {
+            mutableSession.layerUsage = map->usage(static_cast<uint32_t>(palette->size()));
+            mutableSession.layerUsageEntity = entityId;
+            mutableSession.layerUsageRevision = component->layerRevision;
+        }
+    } else {
+        mutableSession.layerUsage.assign(palette->size(), 0);
+    }
+    paletteLayerToC(*layer, index < mutableSession.layerUsage.size() ? mutableSession.layerUsage[index] : 0, *out);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_palette_text(const CaffeineSession* session, CaffeineEntity entityId, char* out,
+                                                     size_t capacity, size_t* needed) {
+    using namespace Caffeine;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    if (!terrainOf(mutableSession, entityId, entity)) return CAFFEINE_NOT_FOUND;
+    const auto* palette = Terrain::TerrainCache::instance().paletteFor(entity);
+    if (!palette) return CAFFEINE_NOT_FOUND;
+    const std::string text = palette->toText();
+    if (needed) *needed = text.size() + 1;
+    if (out && capacity > 0) {
+        copyText(out, capacity, text.c_str());
+        if (text.size() + 1 > capacity) return CAFFEINE_ERROR;
+    }
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_palette_apply(CaffeineSession* session, CaffeineEntity entityId, const char* text,
+                                                      uint32_t merge_into, uint32_t* out_record, char* error, size_t error_size) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session || !text) return CAFFEINE_INVALID_ARGUMENT;
+    PaintTarget target;
+    if (const CaffeineResult found = paintTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    Terrain::TerrainPalette parsed;
+    std::string reason;
+    if (!Terrain::TerrainPalette::fromText(text, parsed, &reason)) {
+        copyReason(error, error_size, reason);
+        return CAFFEINE_ERROR;
+    }
+    if (parsed.size() < target.palette->size()) {
+        copyReason(error, error_size, "the text has fewer layers than the palette: remove a layer with its own call, which renumbers the painting");
+        return CAFFEINE_ERROR;
+    }
+    if (parsed == *target.palette) return CAFFEINE_OK;
+    if (merge_into != 0) {
+        auto found = session->terrainRecords.find(merge_into);
+        if (found != session->terrainRecords.end() && found->second.entity == entityId &&
+            found->second.kind == CaffeineSession::TerrainStrokeRecord::Kind::Palette && found->second.layerRecord.empty()) {
+            // The same edit continuing (a slider being dragged): the record keeps its first `before`, takes the new `after`.
+            session->terrainRecordBytes -= std::min(session->terrainRecordBytes, found->second.bytes());
+            found->second.paletteAfter = parsed.toText();
+            session->terrainRecordBytes += found->second.bytes();
+            *target.palette = std::move(parsed);
+            Terrain::TerrainCache::instance().commitLayerEdit(target.entity, *target.component);
+            session->context.markDirty();
+            if (out_record) *out_record = merge_into;
+            return CAFFEINE_OK;
+        }
+    }
+    CaffeineSession::TerrainStrokeRecord record;
+    record.entity = entityId;
+    record.kind = CaffeineSession::TerrainStrokeRecord::Kind::Palette;
+    record.paletteBefore = target.palette->toText();
+    record.paletteAfter = parsed.toText();
+    *target.palette = std::move(parsed);
+    Terrain::TerrainCache::instance().commitLayerEdit(target.entity, *target.component);
+    session->context.markDirty();
+    const uint32_t id = keepTerrainRecord(*session, std::move(record));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+namespace {
+
+/// Runs a palette edit that renumbers layers: `edit` changes the palette and the map; the record keeps both sides.
+template <typename Edit>
+CaffeineResult renumberingEdit(CaffeineSession& session, CaffeineEntity entityId, uint32_t* out_record, Edit&& edit) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    PaintTarget target;
+    if (const CaffeineResult found = paintTarget(session, entityId, target); found != CAFFEINE_OK) return found;
+    if (session.terrainStroke.stroke || session.terrainStroke.paint || session.terrainStroke.veg || session.terrainStroke.mask) endTerrainStroke(session, nullptr);
+    CaffeineSession::TerrainStrokeRecord record;
+    record.entity = entityId;
+    record.kind = CaffeineSession::TerrainStrokeRecord::Kind::Palette;
+    record.paletteBefore = target.palette->toText();
+    const Terrain::TerrainLayerMap before = *target.map;  // a copy: the diff is what undo keeps
+    if (!edit(*target.palette, *target.map)) return CAFFEINE_INVALID_ARGUMENT;
+    record.paletteAfter = target.palette->toText();
+    record.layerRecord = Terrain::diffLayerMaps(before, *target.map);
+    Terrain::TerrainCache::instance().commitLayerEdit(target.entity, *target.component);
+    session.context.markDirty();
+    const uint32_t id = keepTerrainRecord(session, std::move(record));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+}  // namespace
+
+CaffeineResult caffeine_session_terrain_palette_remove(CaffeineSession* session, CaffeineEntity entityId, uint32_t index,
+                                                       uint32_t* out_record) {
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    return renumberingEdit(*session, entityId, out_record, [&](Caffeine::Terrain::TerrainPalette& palette, Caffeine::Terrain::TerrainLayerMap& map) {
+        // The last layer cannot go: a terrain is always painted with something.
+        if (index >= palette.size() || palette.size() <= 1) return false;
+        map.removeLayer(index);
+        palette.remove(index);
+        return true;
+    });
+}
+
+CaffeineResult caffeine_session_terrain_palette_move(CaffeineSession* session, CaffeineEntity entityId, uint32_t from, uint32_t to,
+                                                     uint32_t* out_record) {
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    return renumberingEdit(*session, entityId, out_record, [&](Caffeine::Terrain::TerrainPalette& palette, Caffeine::Terrain::TerrainLayerMap& map) {
+        if (from >= palette.size() || to >= palette.size() || from == to) return false;
+        map.moveLayer(from, to);
+        palette.move(from, to);
+        return true;
+    });
+}
+
+CaffeineResult caffeine_session_terrain_paint_begin(CaffeineSession* session, CaffeineEntity entityId, const CaffeinePaintBrush* brush) {
+    using namespace Caffeine;
+    if (!session || !brush) return CAFFEINE_INVALID_ARGUMENT;
+    PaintTarget target;
+    if (const CaffeineResult found = paintTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    auto* heightmap = Terrain::TerrainCache::instance().heightmapFor(target.entity);
+    if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+    if (brush->mode < CAFFEINE_PAINT_PAINT || brush->mode > CAFFEINE_PAINT_SMOOTH) return CAFFEINE_INVALID_ARGUMENT;
+    if (brush->layer >= target.palette->size() || brush->from_layer >= target.palette->size()) return CAFFEINE_INVALID_ARGUMENT;
+
+    Terrain::BrushPreset settings = presetFromC(brush->shape);
+    Assets::AssetManager& manager = session->assetManager;
+    manager.setProjectRoot(session->context.projectRootPath);
+    manager.setAssetRoot(session->assetRoot);
+    manager.setEngineAssetRoot(Assets::MeshCache::engineAssetsRoot());
+    std::string error;
+    if (!Terrain::resolveBrushStamp(
+            settings,
+            [&](const std::string& path) {
+                const Assets::AssetReference ref = manager.resolveReference(path);
+                return ref.ok() ? ref.absolutePath : std::string();
+            },
+            &error)) {
+        return CAFFEINE_ERROR;
+    }
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    syncLayerLocks(*target.palette, *target.map);
+    Terrain::PaintBrush paint;
+    paint.shape = settings.brush;
+    paint.mode = static_cast<Terrain::PaintMode>(brush->mode);
+    paint.layer = brush->layer;
+    paint.fromLayer = brush->from_layer;
+    session->terrainStroke.paint = std::make_unique<Terrain::TerrainPaintStroke>(*target.map, *heightmap, *target.component, paint);
+    session->terrainStroke.paint->setMasks(Terrain::TerrainCache::instance().masksFor(target.entity));
+    session->terrainStroke.entity = entityId;
+    session->terrainStroke.heightmap = heightmap;
+    session->terrainStroke.layers = target.map;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_mask_paint_begin(CaffeineSession* session, CaffeineEntity entityId, const CaffeineMaskBrush* brush) {
+    using namespace Caffeine;
+    if (!session || !brush) return CAFFEINE_INVALID_ARGUMENT;
+    TerrainMaskView view;
+    if (const CaffeineResult found = terrainMaskView(session, entityId, view); found != CAFFEINE_OK) return found;
+    if (brush->mode < CAFFEINE_MASK_PAINT || brush->mode > CAFFEINE_MASK_SMOOTH) return CAFFEINE_INVALID_ARGUMENT;
+    const std::string name(brush->mask, strnlen(brush->mask, sizeof(brush->mask)));
+    if (Terrain::TerrainMasks::isBuiltin(name)) return CAFFEINE_INVALID_ARGUMENT;  // derived from the ground, not painted
+    if (!view.masks->findStored(name)) return CAFFEINE_NOT_FOUND;
+
+    Terrain::BrushPreset settings = presetFromC(brush->shape);
+    Assets::AssetManager& manager = session->assetManager;
+    manager.setProjectRoot(session->context.projectRootPath);
+    manager.setAssetRoot(session->assetRoot);
+    manager.setEngineAssetRoot(Assets::MeshCache::engineAssetsRoot());
+    std::string error;
+    if (!Terrain::resolveBrushStamp(
+            settings,
+            [&](const std::string& path) {
+                const Assets::AssetReference ref = manager.resolveReference(path);
+                return ref.ok() ? ref.absolutePath : std::string();
+            },
+            &error)) {
+        return CAFFEINE_ERROR;
+    }
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    Terrain::MaskPaintBrush paint;
+    paint.shape = settings.brush;
+    paint.mode = static_cast<Terrain::MaskPaintMode>(brush->mode);
+    paint.value = brush->value;
+    session->terrainStroke.mask = std::make_unique<Terrain::TerrainMaskStroke>(*view.masks, name, *view.map, *view.component, paint);
+    session->terrainStroke.entity = entityId;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_mask_create(CaffeineSession* session, CaffeineEntity entityId, const char* name, uint32_t resolution_x,
+                                                    uint32_t resolution_z, float value, const char* from, uint32_t* out_record,
+                                                    char* error, size_t error_size) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session || !name) return CAFFEINE_INVALID_ARGUMENT;
+    TerrainMaskView view;
+    if (const CaffeineResult found = terrainMaskView(session, entityId, view); found != CAFFEINE_OK) return found;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    if (resolution_x == 0) resolution_x = view.component->resolutionX;
+    if (resolution_z == 0) resolution_z = view.component->resolutionZ;
+    CaffeineSession::TerrainStrokeRecord kept;
+    kept.entity = entityId;
+    kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Mask;
+    std::string reason;
+    if (!Terrain::createMask(*view.masks, view.frame, name, resolution_x, resolution_z, std::clamp(value, 0.0f, 1.0f), from ? from : "",
+                             kept.maskRecord, &reason)) {
+        copyReason(error, error_size, reason);
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    const Terrain::LayerBounds all;
+    Terrain::TerrainCache::instance().commitMaskEdit(entityOf(*session, entityId), *const_cast<ECS::TerrainComponent*>(view.component), all);
+    session->context.markDirty();
+    const uint32_t id = keepTerrainRecord(*session, std::move(kept));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_mask_edit(CaffeineSession* session, CaffeineEntity entityId, const char* name, int32_t op, float value,
+                                                  uint32_t* out_record) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session || !name || op < CAFFEINE_MASK_OP_FILL || op > CAFFEINE_MASK_OP_DELETE) return CAFFEINE_INVALID_ARGUMENT;
+    TerrainMaskView view;
+    if (const CaffeineResult found = terrainMaskView(session, entityId, view); found != CAFFEINE_OK) return found;
+    const std::string key(name);
+    if (Terrain::TerrainMasks::isBuiltin(key)) return CAFFEINE_INVALID_ARGUMENT;
+    if (!view.masks->findStored(key)) return CAFFEINE_NOT_FOUND;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    CaffeineSession::TerrainStrokeRecord kept;
+    kept.entity = entityId;
+    kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Mask;
+    if (!Terrain::editMask(*view.masks, key, static_cast<Terrain::MaskOp>(op), std::clamp(value, 0.0f, 1.0f), kept.maskRecord, nullptr)) {
+        return CAFFEINE_ERROR;
+    }
+    if (kept.maskRecord.empty()) return CAFFEINE_OK;  // nothing changed: no undo step
+    Terrain::TerrainCache::instance().commitMaskEdit(entityOf(*session, entityId), *const_cast<ECS::TerrainComponent*>(view.component));
+    session->context.markDirty();
+    const uint32_t id = keepTerrainRecord(*session, std::move(kept));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+namespace {
+
+Caffeine::Terrain::SplineDesc splineFromC(const CaffeineSplineDesc& in, const CaffeineSplinePoint* points, uint32_t count,
+                                          const Caffeine::Mat4& inverseWorld, float halfX, float halfZ) {
+    using namespace Caffeine;
+    Terrain::SplineDesc desc;
+    desc.kind = in.kind == CAFFEINE_SPLINE_RIVER ? Terrain::SplineKind::River : Terrain::SplineKind::Road;
+    desc.widthM = in.width_m;
+    desc.shoulderM = in.shoulder_m;
+    desc.depthM = in.depth_m;
+    desc.smoothM = in.smooth_m;
+    desc.maxGrade = in.max_grade;
+    desc.layer = in.layer;
+    desc.layerStrength = in.layer_strength;
+    desc.mask.assign(in.mask, strnlen(in.mask, sizeof(in.mask)));
+    for (uint32_t i = 0; i < count; ++i) {
+        // World space to the terrain's own space (metres from its centre), then to metres from its corner.
+        const Vec3 local = inverseWorld.transformPoint(Vec3(static_cast<f32>(points[i].x), static_cast<f32>(points[i].y), static_cast<f32>(points[i].z)));
+        desc.points.push_back({local.x + halfX, local.z + halfZ, points[i].width_m});
+    }
+    return desc;
+}
+
+}  // namespace
+
+CaffeineResult caffeine_session_terrain_spline_apply(CaffeineSession* session, CaffeineEntity entityId, const CaffeineSplineDesc* desc,
+                                                     const CaffeineSplinePoint* points, uint32_t point_count, uint32_t* out_record,
+                                                     float* out_length_m, char* error, size_t error_size) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (out_length_m) *out_length_m = 0.0f;
+    if (!session || !desc || !points || point_count == 0 || point_count > Terrain::kMaxSplinePoints) return CAFFEINE_INVALID_ARGUMENT;
+    if (desc->kind < CAFFEINE_SPLINE_ROAD || desc->kind > CAFFEINE_SPLINE_RIVER) return CAFFEINE_INVALID_ARGUMENT;
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(*session, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    cache.syncEntity(session->world, entity);
+    auto* heightmap = cache.heightmapFor(entity);
+    if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+
+    Terrain::TerrainLayerMap* layerMap = nullptr;
+    if (desc->layer >= 0) {
+        layerMap = component->useLayers ? cache.layerMapFor(entity) : nullptr;
+        if (Terrain::TerrainPalette* palette = cache.paletteFor(entity); palette && layerMap) {
+            syncLayerLocks(*palette, *layerMap);
+            if (static_cast<size_t>(desc->layer) >= palette->size()) {
+                copyReason(error, error_size, "that palette layer does not exist");
+                return CAFFEINE_INVALID_ARGUMENT;
+            }
+        }
+    }
+    const Mat4 world = Scene::computeWorldMatrix(session->world, entity);
+    const Terrain::SplineDesc spline = splineFromC(*desc, points, point_count, world.inverted(), component->worldSizeX * 0.5f, component->worldSizeZ * 0.5f);
+    CaffeineSession::TerrainStrokeRecord kept;
+    kept.entity = entityId;
+    kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Spline;
+    std::string reason;
+    if (!Terrain::applySpline(*heightmap, layerMap, cache.masksFor(entity), *component, spline, kept.splineRecord, &reason)) {
+        copyReason(error, error_size, reason);
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    if (out_length_m) *out_length_m = kept.splineRecord.lengthM;
+    if (kept.splineRecord.empty()) return CAFFEINE_OK;  // nothing changed: no undo step
+    if (kept.splineRecord.height.region.valid) cache.commitHeightEdit(entity, *component, kept.splineRecord.height.region, true);
+    if (kept.splineRecord.layers.region.valid) cache.commitLayerEdit(entity, *component, kept.splineRecord.layers.region);
+    if (!kept.splineRecord.mask.empty()) {
+        const auto* stored = cache.masksFor(entity)->findStored(kept.splineRecord.mask.mask);
+        cache.commitMaskEdit(entity, *component, kept.splineRecord.mask.whole ? Terrain::LayerBounds{} : kept.splineRecord.mask.region,
+                             stored ? stored->resolutionX : 0, stored ? stored->resolutionZ : 0);
+    }
+    session->context.markDirty();
+    const uint32_t id = keepTerrainRecord(*session, std::move(kept));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_spline_sample(const CaffeineSession* session, CaffeineEntity entityId, const CaffeineSplineDesc* desc,
+                                                      const CaffeineSplinePoint* points, uint32_t point_count, float step_m,
+                                                      CaffeineSplineSample* out, uint32_t capacity, uint32_t* out_count) {
+    using namespace Caffeine;
+    if (out_count) *out_count = 0;
+    if (!session || !desc || !points || !out_count || point_count == 0 || point_count > Terrain::kMaxSplinePoints || !(step_m > 0.0f)) {
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    TerrainMaskView view;
+    if (const CaffeineResult found = terrainMaskView(session, entityId, view); found != CAFFEINE_OK) return found;
+    const ECS::Entity entity = entityOf(mutableSession, entityId);
+    const Mat4 world = Scene::computeWorldMatrix(mutableSession.world, entity);
+    const Terrain::SplineDesc spline = splineFromC(*desc, points, point_count, world.inverted(), view.component->worldSizeX * 0.5f, view.component->worldSizeZ * 0.5f);
+    std::string reason;
+    if (!Terrain::validateSpline(spline, view.frame, &reason)) return CAFFEINE_INVALID_ARGUMENT;
+    const std::vector<Terrain::SplineSample> samples = Terrain::sampleSpline(spline, view.frame, step_m);
+    *out_count = static_cast<uint32_t>(samples.size());
+    for (size_t i = 0; out && i < samples.size() && i < capacity; ++i) {
+        const Vec3 at = world.transformPoint(Vec3(samples[i].x - view.component->worldSizeX * 0.5f, samples[i].height, samples[i].z - view.component->worldSizeZ * 0.5f));
+        out[i] = CaffeineSplineSample{at.x, at.y, at.z, samples[i].width, samples[i].along};
+    }
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_autolayer(CaffeineSession* session, CaffeineEntity entityId, const char* rules, uint32_t fallback,
+                                                  const uint32_t* region, uint32_t* out_record, char* error, size_t error_size) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session || !rules) return CAFFEINE_INVALID_ARGUMENT;
+    PaintTarget target;
+    if (const CaffeineResult found = paintTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    auto& cache = Terrain::TerrainCache::instance();
+    auto* heightmap = cache.heightmapFor(target.entity);
+    if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+    Terrain::BiomeTable table;
+    std::string reason;
+    if (!Terrain::BiomeTable::fromText(rules, table, &reason)) {
+        copyReason(error, error_size, reason);
+        return CAFFEINE_ERROR;
+    }
+    if (fallback >= target.palette->size()) {
+        copyReason(error, error_size, "the fallback layer is not in the palette");
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    for (const Terrain::BiomeRule& rule : table.rules()) {
+        if (rule.classId >= target.palette->size()) {
+            copyReason(error, error_size, "class " + std::to_string(rule.classId) + " is not a layer of the palette");
+            return CAFFEINE_INVALID_ARGUMENT;
+        }
+    }
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    syncLayerLocks(*target.palette, *target.map);
+    Terrain::AutoLayerOptions options;
+    options.fallbackLayer = fallback;
+    if (region) options.region = Terrain::LayerBounds{region[0], region[1], region[2], region[3], true};
+    CaffeineSession::TerrainStrokeRecord record;
+    record.entity = entityId;
+    record.kind = CaffeineSession::TerrainStrokeRecord::Kind::Layers;
+    record.layerRecord = Terrain::autoLayer(*target.map, *heightmap, *target.component, cache.masksFor(target.entity), table, options);
+    if (record.layerRecord.empty()) return CAFFEINE_OK;
+    cache.commitLayerEdit(target.entity, *target.component, record.layerRecord.region);
+    session->context.markDirty();
+    const uint32_t id = keepTerrainRecord(*session, std::move(record));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_layer_at(const CaffeineSession* session, CaffeineEntity entityId, double x, double y, double z,
+                                                 CaffeineLayerSample* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component || !component->useLayers) return CAFFEINE_NOT_FOUND;
+    const Terrain::TerrainLayerMap* map = Terrain::TerrainCache::instance().layerMapFor(entity);
+    if (!map || map->empty()) return CAFFEINE_NOT_FOUND;
+    const Mat4 world = Scene::computeWorldMatrix(mutableSession.world, entity);
+    const Vec3 local = world.inverted().transformPoint(Vec3(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)));
+    const double u = (static_cast<double>(local.x) + component->worldSizeX * 0.5) / component->worldSizeX;
+    const double v = (static_cast<double>(local.z) + component->worldSizeZ * 0.5) / component->worldSizeZ;
+    if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return CAFFEINE_NOT_FOUND;
+    const uint32_t tx = static_cast<uint32_t>(std::lround(u * (map->resolutionX() - 1)));
+    const uint32_t tz = static_cast<uint32_t>(std::lround(v * (map->resolutionZ() - 1)));
+    const Terrain::LayerTexel& texel = map->at(tx, tz);
+    *out = CaffeineLayerSample{};
+    for (int slot = 0; slot < 4; ++slot) {
+        out->layer[slot] = texel.index[slot];
+        out->weight[slot] = static_cast<float>(texel.weight[slot]) / 255.0f;
+    }
+    return CAFFEINE_OK;
+}
+
+// ------------------------------------------------------------------------------------------ terrain vegetation (v30)
+
+namespace {
+
+struct VegTarget {
+    Caffeine::ECS::Entity entity = Caffeine::ECS::Entity::INVALID;
+    Caffeine::ECS::TerrainComponent* component = nullptr;
+    Caffeine::Terrain::TerrainVegetation* veg = nullptr;
+};
+
+CaffeineResult vegTarget(CaffeineSession& session, CaffeineEntity entityId, VegTarget& out) {
+    using namespace Caffeine;
+    out = VegTarget{};
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(session, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    cache.syncEntity(session.world, entity);
+    if (!component->useVegetation) return CAFFEINE_ERROR;
+    out.veg = cache.vegetationFor(entity);
+    if (!out.veg) return CAFFEINE_ERROR;
+    out.entity = entity;
+    out.component = component;
+    return CAFFEINE_OK;
+}
+
+void vegSpeciesToC(const Caffeine::Terrain::VegetationSpecies& s, uint32_t manual, CaffeineVegSpecies& out) {
+    out = CaffeineVegSpecies{};
+    out.uid = s.uid;
+    copyText(out.name, sizeof(out.name), s.name.c_str());
+    out.mesh_count = static_cast<uint32_t>(std::min<size_t>(s.meshes.size(), CAFFEINE_VEG_VARIANTS_MAX));
+    for (uint32_t i = 0; i < out.mesh_count; ++i) copyText(out.meshes[i], sizeof(out.meshes[i]), s.meshes[i].c_str());
+    copyText(out.material, sizeof(out.material), s.material.c_str());
+    copyText(out.recipe, sizeof(out.recipe), s.recipe.c_str());
+    out.recipe_hash = s.recipeHash;
+    out.slot_material_count = static_cast<uint32_t>(std::min<size_t>(s.slotMaterials.size(), CAFFEINE_VEG_VARIANTS_MAX));
+    for (uint32_t i = 0; i < out.slot_material_count; ++i) copyText(out.slot_materials[i], sizeof(out.slot_materials[i]), s.slotMaterials[i].c_str());
+    out.adapt_count = static_cast<uint32_t>(std::min<size_t>(s.adapt.size(), CAFFEINE_VEG_ADAPT_MAX));
+    for (uint32_t i = 0; i < out.adapt_count; ++i) {
+        copyText(out.adapt[i].mask, sizeof(out.adapt[i].mask), s.adapt[i].mask.c_str());
+        out.adapt[i].target = s.adapt[i].target;
+        for (int c = 0; c < 3; ++c) {
+            out.adapt[i].at0[c] = s.adapt[i].at0[c];
+            out.adapt[i].at1[c] = s.adapt[i].at1[c];
+        }
+    }
+    out.density_per_ha = s.densityPerHa;
+    out.radius_m = s.radius;
+    out.priority = s.priority;
+    out.min_scale = s.minScale;
+    out.max_scale = s.maxScale;
+    out.tilt = s.tilt;
+    out.sink_m = s.sinkM;
+    out.tint_jitter = s.tintJitter;
+    for (int i = 0; i < 3; ++i) out.tint[i] = s.tint[i];
+    out.max_distance_m = s.maxDistance;
+    out.procedural = s.procedural ? 1 : 0;
+    out.visible = s.visible ? 1 : 0;
+    out.rule_count = static_cast<uint32_t>(std::min<size_t>(s.rules.size(), CAFFEINE_VEG_RULES_MAX));
+    for (uint32_t i = 0; i < out.rule_count; ++i) {
+        copyText(out.rules[i].mask, sizeof(out.rules[i].mask), s.rules[i].mask.c_str());
+        out.rules[i].rise0 = s.rules[i].rise0;
+        out.rules[i].rise1 = s.rules[i].rise1;
+        out.rules[i].fall1 = s.rules[i].fall1;
+        out.rules[i].fall0 = s.rules[i].fall0;
+    }
+    out.manual_instances = manual;
+}
+
+/// A species from its C struct. `existing` (the species with this uid now, or null) keeps the variants and rules past
+/// the struct's capacity, so an edit through the struct never drops what it cannot show.
+Caffeine::Terrain::VegetationSpecies vegSpeciesFromC(const CaffeineVegSpecies& in, const Caffeine::Terrain::VegetationSpecies* existing) {
+    Caffeine::Terrain::VegetationSpecies s;
+    s.uid = in.uid;
+    s.name = in.name;
+    for (uint32_t i = 0; i < std::min<uint32_t>(in.mesh_count, CAFFEINE_VEG_VARIANTS_MAX); ++i) s.meshes.push_back(in.meshes[i]);
+    if (existing && existing->meshes.size() > CAFFEINE_VEG_VARIANTS_MAX && in.mesh_count >= CAFFEINE_VEG_VARIANTS_MAX) {
+        s.meshes.insert(s.meshes.end(), existing->meshes.begin() + CAFFEINE_VEG_VARIANTS_MAX, existing->meshes.end());
+    }
+    s.material = in.material;
+    for (uint32_t i = 0; i < std::min<uint32_t>(in.slot_material_count, CAFFEINE_VEG_VARIANTS_MAX); ++i) s.slotMaterials.push_back(in.slot_materials[i]);
+    if (existing && existing->slotMaterials.size() > CAFFEINE_VEG_VARIANTS_MAX && in.slot_material_count >= CAFFEINE_VEG_VARIANTS_MAX) {
+        s.slotMaterials.insert(s.slotMaterials.end(), existing->slotMaterials.begin() + CAFFEINE_VEG_VARIANTS_MAX, existing->slotMaterials.end());
+    }
+    s.recipe = in.recipe;
+    s.recipeHash = in.recipe_hash;
+    for (uint32_t i = 0; i < std::min<uint32_t>(in.adapt_count, CAFFEINE_VEG_ADAPT_MAX); ++i) {
+        Caffeine::Terrain::VegetationAdapt a;
+        a.mask = in.adapt[i].mask;
+        a.target = static_cast<Caffeine::u8>(in.adapt[i].target != 0 ? 1 : 0);
+        for (int c = 0; c < 3; ++c) {
+            a.at0[c] = in.adapt[i].at0[c];
+            a.at1[c] = in.adapt[i].at1[c];
+        }
+        s.adapt.push_back(a);
+    }
+    if (existing && existing->adapt.size() > CAFFEINE_VEG_ADAPT_MAX && in.adapt_count >= CAFFEINE_VEG_ADAPT_MAX) {
+        s.adapt.insert(s.adapt.end(), existing->adapt.begin() + CAFFEINE_VEG_ADAPT_MAX, existing->adapt.end());
+    }
+    s.densityPerHa = in.density_per_ha;
+    s.radius = in.radius_m;
+    s.priority = in.priority;
+    s.minScale = in.min_scale;
+    s.maxScale = in.max_scale;
+    s.tilt = in.tilt;
+    s.sinkM = in.sink_m;
+    s.tintJitter = in.tint_jitter;
+    for (int i = 0; i < 3; ++i) s.tint[i] = in.tint[i];
+    s.maxDistance = in.max_distance_m;
+    s.procedural = in.procedural != 0;
+    s.visible = in.visible != 0;
+    for (uint32_t i = 0; i < std::min<uint32_t>(in.rule_count, CAFFEINE_VEG_RULES_MAX); ++i) {
+        Caffeine::Terrain::BiomeTerm term;
+        term.mask = in.rules[i].mask;
+        term.rise0 = in.rules[i].rise0;
+        term.rise1 = in.rules[i].rise1;
+        term.fall1 = in.rules[i].fall1;
+        term.fall0 = in.rules[i].fall0;
+        s.rules.push_back(term);
+    }
+    if (existing && existing->rules.size() > CAFFEINE_VEG_RULES_MAX && in.rule_count >= CAFFEINE_VEG_RULES_MAX) {
+        s.rules.insert(s.rules.end(), existing->rules.begin() + CAFFEINE_VEG_RULES_MAX, existing->rules.end());
+    }
+    return s;
+}
+
+CaffeineResult keepVegRecord(CaffeineSession& session, CaffeineEntity entityId, Caffeine::Terrain::VegetationRecord&& record, uint32_t* out_record) {
+    CaffeineSession::TerrainStrokeRecord kept;
+    kept.entity = entityId;
+    kept.kind = CaffeineSession::TerrainStrokeRecord::Kind::Vegetation;
+    kept.vegRecord = std::move(record);
+    session.context.markDirty();
+    const uint32_t id = keepTerrainRecord(session, std::move(kept));
+    if (out_record) *out_record = id;
+    return CAFFEINE_OK;
+}
+
+}  // namespace
+
+CaffeineResult caffeine_session_terrain_vegetation_enable(CaffeineSession* session, CaffeineEntity entityId, int enabled) {
+    using namespace Caffeine;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    ECS::Entity entity;
+    ECS::TerrainComponent* component = terrainOf(*session, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    cache.syncEntity(session->world, entity);
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    if (enabled) {
+        if (!cache.enableVegetation(entity, *component)) return CAFFEINE_ERROR;
+    } else {
+        // The store stays in the cache (a scene undo finds it); the renderer stops drawing it.
+        component->useVegetation = false;
+        ++component->vegetationRevision;
+    }
+    session->context.markDirty();
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_vegetation(const CaffeineSession* session, CaffeineEntity entityId, CaffeineVegInfo* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    *out = CaffeineVegInfo{};
+    out->enabled = component->useVegetation ? 1 : 0;
+    if (const auto* veg = Terrain::TerrainCache::instance().vegetationFor(entity)) {
+        out->species_count = static_cast<uint32_t>(veg->species().size());
+        out->manual_instances = veg->manualCount();
+        out->overrides = veg->overrideCount();
+        out->seed = veg->seed();
+    }
+#ifdef CF_HAS_SDL3
+    out->gpu_bytes = Render::TerrainVegetationGpu::instance().bytesFor(entity);
+#endif
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_veg_gpu_stats(const CaffeineSession* session, CaffeineEntity entityId, CaffeineVegGpuStats* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    *out = CaffeineVegGpuStats{};
+#ifdef CF_HAS_SDL3
+    Render::VegetationGpuStats stats;
+    if (!mutableSession.renderDevice || !Render::TerrainVegetationGpu::instance().readStats(mutableSession.renderDevice.get(), entity, stats)) {
+        return CAFFEINE_NOT_FOUND;
+    }
+    out->groups = stats.groups;
+    out->instances_before_culling = stats.instancesBeforeCulling;
+    out->instances_drawn = stats.instancesDrawn;
+    out->triangles_drawn = stats.trianglesDrawn;
+    for (int i = 0; i < 4; ++i) {
+        out->instances_by_level[i] = stats.instancesByLevel[i];
+        out->triangles_by_level[i] = stats.trianglesByLevel[i];
+    }
+    return CAFFEINE_OK;
+#else
+    return CAFFEINE_NOT_FOUND;
+#endif
+}
+
+CaffeineResult caffeine_session_terrain_veg_species(const CaffeineSession* session, CaffeineEntity entityId, uint32_t index, CaffeineVegSpecies* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    const Terrain::TerrainVegetation* veg = Terrain::TerrainCache::instance().vegetationFor(entity);
+    if (!veg || index >= veg->species().size()) return CAFFEINE_NOT_FOUND;
+    // Manual instances per species, counted once per revision of the vegetation, not once per species asked for.
+    if (mutableSession.vegCountEntity != entityId || mutableSession.vegCountRevision != veg->revision()) {
+        mutableSession.vegManualCounts.clear();
+        for (const Terrain::VegetationInstance& instance : veg->allManual()) ++mutableSession.vegManualCounts[instance.species];
+        mutableSession.vegCountEntity = entityId;
+        mutableSession.vegCountRevision = veg->revision();
+    }
+    const Terrain::VegetationSpecies& species = veg->species()[index];
+    const auto counted = mutableSession.vegManualCounts.find(species.uid);
+    vegSpeciesToC(species, counted != mutableSession.vegManualCounts.end() ? counted->second : 0u, *out);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_veg_species_apply(CaffeineSession* session, CaffeineEntity entityId, const CaffeineVegSpecies* species,
+                                                          uint32_t count, uint32_t merge_into, uint32_t* out_record, char* error, size_t error_size) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session || (!species && count > 0)) return CAFFEINE_INVALID_ARGUMENT;
+    if (count > CAFFEINE_VEG_SPECIES_MAX) return CAFFEINE_INVALID_ARGUMENT;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    std::vector<Terrain::VegetationSpecies> list;
+    for (uint32_t i = 0; i < count; ++i) list.push_back(vegSpeciesFromC(species[i], target.veg->speciesByUid(species[i].uid)));
+    std::string reason;
+    Terrain::VegetationRecord record = Terrain::editSpeciesFromText(*target.veg, Terrain::vegetationSpeciesToText(list), &reason);
+    if (!reason.empty()) {
+        copyReason(error, error_size, reason);
+        return CAFFEINE_ERROR;
+    }
+    if (record.empty()) return CAFFEINE_OK;
+    Terrain::TerrainCache::instance().commitVegetationEdit(target.entity, *target.component, record);
+    session->context.markDirty();
+    if (merge_into != 0) {
+        auto found = session->terrainRecords.find(merge_into);
+        if (found != session->terrainRecords.end() && found->second.entity == entityId &&
+            found->second.kind == CaffeineSession::TerrainStrokeRecord::Kind::Vegetation && found->second.vegRecord.speciesChanged &&
+            found->second.vegRecord.manual.empty() && found->second.vegRecord.overrides.empty() && record.manual.empty()) {
+            // The same edit continuing (a slider being dragged): the record keeps its first `before`, takes the new `after`.
+            session->terrainRecordBytes -= std::min(session->terrainRecordBytes, found->second.bytes());
+            found->second.vegRecord.speciesAfter = record.speciesAfter;
+            session->terrainRecordBytes += found->second.bytes();
+            if (out_record) *out_record = merge_into;
+            return CAFFEINE_OK;
+        }
+    }
+    return keepVegRecord(*session, entityId, std::move(record), out_record);
+}
+
+CaffeineResult caffeine_session_terrain_veg_paint_begin(CaffeineSession* session, CaffeineEntity entityId, const CaffeineVegBrush* brush) {
+    using namespace Caffeine;
+    if (!session || !brush) return CAFFEINE_INVALID_ARGUMENT;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    auto& cache = Terrain::TerrainCache::instance();
+    auto* heightmap = cache.heightmapFor(target.entity);
+    if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
+    if (brush->tool < CAFFEINE_VEG_PAINT || brush->tool > CAFFEINE_VEG_THIN) return CAFFEINE_INVALID_ARGUMENT;
+    const bool needsSpecies = brush->tool == CAFFEINE_VEG_PAINT || brush->tool == CAFFEINE_VEG_REPLACE;
+    if (needsSpecies && brush->species >= target.veg->species().size()) return CAFFEINE_INVALID_ARGUMENT;
+    if (brush->only_species >= static_cast<int32_t>(target.veg->species().size())) return CAFFEINE_INVALID_ARGUMENT;
+
+    Terrain::BrushPreset settings = presetFromC(brush->shape);
+    Assets::AssetManager& manager = session->assetManager;
+    manager.setProjectRoot(session->context.projectRootPath);
+    manager.setAssetRoot(session->assetRoot);
+    manager.setEngineAssetRoot(Assets::MeshCache::engineAssetsRoot());
+    std::string error;
+    if (!Terrain::resolveBrushStamp(
+            settings,
+            [&](const std::string& path) {
+                const Assets::AssetReference ref = manager.resolveReference(path);
+                return ref.ok() ? ref.absolutePath : std::string();
+            },
+            &error)) {
+        return CAFFEINE_ERROR;
+    }
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    Terrain::VegetationBrush vegBrush;
+    vegBrush.shape = settings.brush;
+    vegBrush.tool = static_cast<Terrain::VegetationTool>(brush->tool);
+    vegBrush.species = brush->species;
+    vegBrush.onlySpecies = brush->only_species;
+    vegBrush.per100m2 = std::clamp(brush->per_100m2, 0.0f, 1000.0f);
+    vegBrush.amount = brush->amount;
+    for (int i = 0; i < 3; ++i) vegBrush.tint[i] = std::clamp(brush->tint[i], 0.0f, 1.0f);
+    vegBrush.respectRules = brush->respect_rules != 0;
+    session->terrainStroke.veg = std::make_unique<Terrain::VegetationStroke>(*target.veg, *heightmap, *target.component, vegBrush,
+                                                                             cache.vegetationField(target.entity, *target.component));
+    session->terrainStroke.veg->setMasks(cache.masksFor(target.entity));
+    session->terrainStroke.vegRadius = std::max(settings.brush.radiusM, 0.1f);
+    session->terrainStroke.entity = entityId;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_veg_bake(CaffeineSession* session, CaffeineEntity entityId, uint32_t species, uint32_t* out_record) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    if (species >= target.veg->species().size()) return CAFFEINE_INVALID_ARGUMENT;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    auto& cache = Terrain::TerrainCache::instance();
+    Terrain::VegetationRecord record = Terrain::bakeProcedural(*target.veg, species, cache.vegetationField(target.entity, *target.component),
+                                                              target.component->worldSizeX, target.component->worldSizeZ);
+    if (record.empty()) return CAFFEINE_OK;
+    cache.commitVegetationEdit(target.entity, *target.component, record);
+    return keepVegRecord(*session, entityId, std::move(record), out_record);
+}
+
+CaffeineResult caffeine_session_terrain_veg_rederive(CaffeineSession* session, CaffeineEntity entityId, uint32_t species, uint32_t* out_record) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    if (species >= target.veg->species().size()) return CAFFEINE_INVALID_ARGUMENT;
+    if (session->terrainStroke.stroke || session->terrainStroke.paint || session->terrainStroke.veg || session->terrainStroke.mask) endTerrainStroke(*session, nullptr);
+    Terrain::VegetationRecord record = Terrain::rederiveProcedural(*target.veg, species);
+    if (record.empty()) return CAFFEINE_OK;
+    Terrain::TerrainCache::instance().commitVegetationEdit(target.entity, *target.component, record);
+    return keepVegRecord(*session, entityId, std::move(record), out_record);
+}
+
+CaffeineResult caffeine_session_terrain_veg_reseed(CaffeineSession* session, CaffeineEntity entityId, uint64_t seed, uint32_t* out_record) {
+    using namespace Caffeine;
+    if (out_record) *out_record = 0;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, entityId, target); found != CAFFEINE_OK) return found;
+    Terrain::VegetationRecord record = Terrain::reseed(*target.veg, seed);
+    if (record.empty()) return CAFFEINE_OK;
+    Terrain::TerrainCache::instance().commitVegetationEdit(target.entity, *target.component, record);
+    return keepVegRecord(*session, entityId, std::move(record), out_record);
+}
+
+CaffeineResult caffeine_session_terrain_veg_instances(const CaffeineSession* session, CaffeineEntity entityId, double x, double z, float radius,
+                                                      CaffeineVegInstance* out, uint32_t capacity, uint32_t* count) {
+    using namespace Caffeine;
+    if (count) *count = 0;
+    if (!session || !count || (!out && capacity > 0)) return CAFFEINE_INVALID_ARGUMENT;
+    CaffeineSession& mutableSession = const_cast<CaffeineSession&>(*session);
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(mutableSession, entityId, entity);
+    if (!component || !component->useVegetation) return CAFFEINE_NOT_FOUND;
+    auto& cache = Terrain::TerrainCache::instance();
+    const Terrain::TerrainVegetation* veg = cache.vegetationFor(entity);
+    if (!veg) return CAFFEINE_NOT_FOUND;
+    const Mat4 world = Scene::computeWorldMatrix(mutableSession.world, entity);
+    const Vec3 local = world.inverted().transformPoint(Vec3(static_cast<f32>(x), 0.0f, static_cast<f32>(z)));
+    std::vector<Terrain::VegetationResolved> found;
+    veg->resolveArea(local.x, local.z, std::max(radius, 0.0f), cache.vegetationField(entity, *component), found);
+    *count = static_cast<uint32_t>(found.size());
+    for (uint32_t i = 0; i < found.size() && i < capacity; ++i) {
+        const Terrain::VegetationResolved& r = found[i];
+        const Vec3 w = world.transformPoint(Vec3(r.x, r.y, r.z));
+        out[i] = CaffeineVegInstance{};
+        out[i].id = r.id;
+        out[i].species = r.species;
+        out[i].variant = r.variant;
+        out[i].manual = r.manual ? 1 : 0;
+        out[i].x = w.x;
+        out[i].y = w.y;
+        out[i].z = w.z;
+        out[i].scale = r.scale;
+        out[i].yaw = r.yaw;
+    }
+    return CAFFEINE_OK;
 }
 
 CaffeineResult caffeine_session_terrain_height(const CaffeineSession* session,

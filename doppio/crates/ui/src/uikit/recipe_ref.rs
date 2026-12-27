@@ -661,7 +661,11 @@ mod tests {
         assert_eq!(baked.key, plain.key);
         assert_eq!(baked.materials.len(), baked.files.len());
         assert!(baked.materials.iter().all(|m| m.ends_with(".mat")));
-        assert!(baked.files.iter().any(|f| f.contains("leaves")), "{:?}", baked.files);
+        assert!(
+            baked.files.iter().any(|f| f.contains("leaves")),
+            "{:?}",
+            baked.files
+        );
         let made = writer.made;
         assert_eq!(made, baked.files.len());
         // Recorded: a second bake reuses them, also without a writer.
@@ -669,7 +673,12 @@ mod tests {
             .expect("again");
         assert_eq!(again.materials, baked.materials);
         assert_eq!(writer.made, made);
-        assert_eq!(bake_nature_variant(&path, 3, None, &cache).unwrap().materials, baked.materials);
+        assert_eq!(
+            bake_nature_variant(&path, 3, None, &cache)
+                .unwrap()
+                .materials,
+            baked.materials
+        );
         // A material that is gone is made again.
         std::fs::remove_file(&baked.materials[0]).unwrap();
         let healed = bake_nature_instance_with(&path, 3, None, &[], &cache, Some(&mut writer))
@@ -677,7 +686,8 @@ mod tests {
         assert!(Path::new(&healed.materials[0]).is_file());
         assert_eq!(writer.made, made * 2);
         // A fresh bake makes them together with the files.
-        let fresh = nature_variants_with(&path, 8, 1, None, &cache, Some(&mut writer)).expect("fresh");
+        let fresh =
+            nature_variants_with(&path, 8, 1, None, &cache, Some(&mut writer)).expect("fresh");
         assert!(!fresh[0].cached && fresh[0].materials.iter().all(|m| !m.is_empty()));
         let _ = std::fs::remove_dir_all(&dir);
     }

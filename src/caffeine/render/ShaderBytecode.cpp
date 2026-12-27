@@ -34,6 +34,8 @@ ShaderBytecodeView lookupSpirv(BuiltinShader shader) {
         case BuiltinShader::SceneFoliageVertex: return {Shaders::scene_foliage_vert_spirv, Shaders::scene_foliage_vert_spirvSize};
         case BuiltinShader::SceneFoliageInstancedVertex: return {Shaders::scene_foliage_instanced_vert_spirv, Shaders::scene_foliage_instanced_vert_spirvSize};
         case BuiltinShader::ShadowFoliageVertex: return {Shaders::shadow_foliage_vert_spirv, Shaders::shadow_foliage_vert_spirvSize};
+        case BuiltinShader::ShadowInstancedVertex: return {Shaders::shadow_instanced_vert_spirv, Shaders::shadow_instanced_vert_spirvSize};
+        case BuiltinShader::ShadowFoliageInstancedVertex: return {Shaders::shadow_foliage_instanced_vert_spirv, Shaders::shadow_foliage_instanced_vert_spirvSize};
         case BuiltinShader::WaterVertex: return {Shaders::water_vert_spirv, Shaders::water_vert_spirvSize};
         case BuiltinShader::FullscreenVertex:    return {Shaders::fullscreen_vert_spirv, Shaders::fullscreen_vert_spirvSize};
         case BuiltinShader::SkyFragment:         return {Shaders::sky_frag_spirv, Shaders::sky_frag_spirvSize};
@@ -69,6 +71,7 @@ ShaderBytecodeView lookupSpirv(BuiltinShader shader) {
         case BuiltinShader::ShadowMicromeshVertex: return {Shaders::shadow_micromesh_vert_spirv, Shaders::shadow_micromesh_vert_spirvSize};
         case BuiltinShader::MicromeshCompact:    return {Shaders::micromesh_compact_spirv, Shaders::micromesh_compact_spirvSize};
         case BuiltinShader::MicromeshHzb:        return {Shaders::micromesh_hzb_spirv, Shaders::micromesh_hzb_spirvSize};
+        case BuiltinShader::VegetationCull:      return {Shaders::vegetation_cull_spirv, Shaders::vegetation_cull_spirvSize};
         case BuiltinShader::MicromeshReset:      return {Shaders::micromesh_reset_spirv, Shaders::micromesh_reset_spirvSize};
     }
 #endif
@@ -94,6 +97,8 @@ ShaderBytecodeView lookupDxbc(BuiltinShader shader) {
         case BuiltinShader::SceneFoliageVertex: return {Shaders::scene_foliage_vert_dxbc, Shaders::scene_foliage_vert_dxbcSize};
         case BuiltinShader::SceneFoliageInstancedVertex: return {Shaders::scene_foliage_instanced_vert_dxbc, Shaders::scene_foliage_instanced_vert_dxbcSize};
         case BuiltinShader::ShadowFoliageVertex: return {Shaders::shadow_foliage_vert_dxbc, Shaders::shadow_foliage_vert_dxbcSize};
+        case BuiltinShader::ShadowInstancedVertex: return {Shaders::shadow_instanced_vert_dxbc, Shaders::shadow_instanced_vert_dxbcSize};
+        case BuiltinShader::ShadowFoliageInstancedVertex: return {Shaders::shadow_foliage_instanced_vert_dxbc, Shaders::shadow_foliage_instanced_vert_dxbcSize};
         case BuiltinShader::WaterVertex: return {Shaders::water_vert_dxbc, Shaders::water_vert_dxbcSize};
         default: break;
     }
@@ -120,6 +125,8 @@ ShaderBytecodeView lookupMsl(BuiltinShader shader) {
         case BuiltinShader::SceneFoliageVertex: return {Shaders::scene_foliage_vert_msl, Shaders::scene_foliage_vert_mslSize, "main0"};
         case BuiltinShader::SceneFoliageInstancedVertex: return {Shaders::scene_foliage_instanced_vert_msl, Shaders::scene_foliage_instanced_vert_mslSize, "main0"};
         case BuiltinShader::ShadowFoliageVertex: return {Shaders::shadow_foliage_vert_msl, Shaders::shadow_foliage_vert_mslSize, "main0"};
+        case BuiltinShader::ShadowInstancedVertex: return {Shaders::shadow_instanced_vert_msl, Shaders::shadow_instanced_vert_mslSize, "main0"};
+        case BuiltinShader::ShadowFoliageInstancedVertex: return {Shaders::shadow_foliage_instanced_vert_msl, Shaders::shadow_foliage_instanced_vert_mslSize, "main0"};
         case BuiltinShader::WaterVertex: return {Shaders::water_vert_msl, Shaders::water_vert_mslSize, "main0"};
         default: break;
     }

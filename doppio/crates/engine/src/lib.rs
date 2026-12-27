@@ -792,6 +792,80 @@ pub enum BrushMode {
     Smooth = 2,
     Flatten = 3,
     Noise = 4,
+    /// Grades a slope from where the stroke began to where the cursor is.
+    Ramp = 5,
+    Terrace = 6,
+    Pinch = 7,
+    Bulge = 8,
+    StampAbsolute = 9,
+    StampMax = 10,
+    StampMin = 11,
+    Clone = 12,
+    Smudge = 13,
+    ErodeThermal = 14,
+    ErodeHydraulic = 15,
+}
+
+impl BrushMode {
+    pub const ALL: [BrushMode; 16] = [
+        BrushMode::Raise,
+        BrushMode::Lower,
+        BrushMode::Smooth,
+        BrushMode::Flatten,
+        BrushMode::Noise,
+        BrushMode::Ramp,
+        BrushMode::Terrace,
+        BrushMode::Pinch,
+        BrushMode::Bulge,
+        BrushMode::StampAbsolute,
+        BrushMode::StampMax,
+        BrushMode::StampMin,
+        BrushMode::Clone,
+        BrushMode::Smudge,
+        BrushMode::ErodeThermal,
+        BrushMode::ErodeHydraulic,
+    ];
+
+    pub fn from_index(index: i32) -> BrushMode {
+        BrushMode::ALL
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or(BrushMode::Raise)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            BrushMode::Raise => "Raise",
+            BrushMode::Lower => "Lower",
+            BrushMode::Smooth => "Smooth",
+            BrushMode::Flatten => "Flatten",
+            BrushMode::Noise => "Noise",
+            BrushMode::Ramp => "Ramp",
+            BrushMode::Terrace => "Terrace",
+            BrushMode::Pinch => "Pinch",
+            BrushMode::Bulge => "Bulge",
+            BrushMode::StampAbsolute => "Stamp (absolute)",
+            BrushMode::StampMax => "Stamp (keep higher)",
+            BrushMode::StampMin => "Stamp (keep lower)",
+            BrushMode::Clone => "Clone",
+            BrushMode::Smudge => "Smudge",
+            BrushMode::ErodeThermal => "Erode (thermal)",
+            BrushMode::ErodeHydraulic => "Erode (hydraulic)",
+        }
+    }
+
+    /// The mode a held Ctrl turns this one into (raise becomes lower, pinch becomes bulge...).
+    pub fn inverted(self) -> BrushMode {
+        match self {
+            BrushMode::Raise => BrushMode::Lower,
+            BrushMode::Lower => BrushMode::Raise,
+            BrushMode::Pinch => BrushMode::Bulge,
+            BrushMode::Bulge => BrushMode::Pinch,
+            BrushMode::StampMax => BrushMode::StampMin,
+            BrushMode::StampMin => BrushMode::StampMax,
+            other => other,
+        }
+    }
 }
 
 /// How a stamp's weight falls from its centre to its edge.
@@ -801,6 +875,998 @@ pub enum Falloff {
     Linear = 1,
     Sharp = 2,
     Constant = 3,
+}
+
+impl Falloff {
+    pub const ALL: [Falloff; 4] = [
+        Falloff::Smooth,
+        Falloff::Linear,
+        Falloff::Sharp,
+        Falloff::Constant,
+    ];
+
+    pub fn from_index(index: i32) -> Falloff {
+        Falloff::ALL
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or(Falloff::Smooth)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Falloff::Smooth => "Smooth",
+            Falloff::Linear => "Linear",
+            Falloff::Sharp => "Sharp",
+            Falloff::Constant => "Constant",
+        }
+    }
+
+    /// The weight at `t` (1 at the centre, 0 at the edge): the curve the engine applies to every stamp.
+    pub fn weight(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Falloff::Smooth => t * t * (3.0 - 2.0 * t),
+            Falloff::Linear => t,
+            Falloff::Sharp => t * t,
+            Falloff::Constant => {
+                if t > 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+}
+
+/// Copies of every stamp about a centre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymmetryKind {
+    None = 0,
+    MirrorX = 1,
+    MirrorZ = 2,
+    MirrorBoth = 3,
+    Radial = 4,
+}
+
+impl SymmetryKind {
+    pub const ALL: [SymmetryKind; 5] = [
+        SymmetryKind::None,
+        SymmetryKind::MirrorX,
+        SymmetryKind::MirrorZ,
+        SymmetryKind::MirrorBoth,
+        SymmetryKind::Radial,
+    ];
+
+    pub fn from_index(index: i32) -> SymmetryKind {
+        SymmetryKind::ALL
+            .get(usize::try_from(index).unwrap_or(0))
+            .copied()
+            .unwrap_or(SymmetryKind::None)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SymmetryKind::None => "None",
+            SymmetryKind::MirrorX => "Mirror X",
+            SymmetryKind::MirrorZ => "Mirror Z",
+            SymmetryKind::MirrorBoth => "Mirror X and Z",
+            SymmetryKind::Radial => "Radial",
+        }
+    }
+}
+
+/// Where a brush's stamp comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StampKind {
+    #[default]
+    None = 0,
+    Procedural = 1,
+    Image = 2,
+}
+
+/// A protection term: the brush acts only where the mask is inside the trapezoid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrushProtect {
+    pub mask: String,
+    pub rise0: f32,
+    pub rise1: f32,
+    pub fall1: f32,
+    pub fall0: f32,
+}
+
+/// A brush as a document: everything a stroke needs besides the path (C ABI 28, `CaffeineBrushPreset`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrushPreset {
+    pub name: String,
+    pub category: String,
+    pub stamp_kind: StampKind,
+    /// A procedural stamp's id, or the project path of a picture.
+    pub stamp: String,
+    pub stamp_size: u32,
+    pub mode: BrushMode,
+    pub radius_m: f32,
+    pub strength: f32,
+    pub spacing_m: f32,
+    pub falloff: Falloff,
+    pub rotation_degrees: f32,
+    pub target_height_m: f32,
+    pub seed: u64,
+    pub signed_stamp: bool,
+    pub step_m: f32,
+    pub talus_degrees: f32,
+    pub iterations: u32,
+    pub droplets: u32,
+    pub offset: [f32; 2],
+    pub position_jitter: f32,
+    pub rotation_jitter_degrees: f32,
+    pub size_jitter: f32,
+    pub opacity_jitter: f32,
+    pub symmetry: SymmetryKind,
+    pub radial_count: u32,
+    pub symmetry_center: [f32; 2],
+    pub pressure_to_strength: f32,
+    pub protect: Vec<BrushProtect>,
+}
+
+impl Default for BrushPreset {
+    fn default() -> Self {
+        BrushPreset {
+            name: "Brush".to_owned(),
+            category: "Custom".to_owned(),
+            stamp_kind: StampKind::None,
+            stamp: String::new(),
+            stamp_size: 128,
+            mode: BrushMode::Raise,
+            radius_m: 6.0,
+            strength: 0.25,
+            spacing_m: 0.0,
+            falloff: Falloff::Smooth,
+            rotation_degrees: 0.0,
+            target_height_m: -1.0,
+            seed: 0,
+            signed_stamp: false,
+            step_m: 2.0,
+            talus_degrees: 35.0,
+            iterations: 4,
+            droplets: 24,
+            offset: [0.0, 0.0],
+            position_jitter: 0.0,
+            rotation_jitter_degrees: 0.0,
+            size_jitter: 0.0,
+            opacity_jitter: 0.0,
+            symmetry: SymmetryKind::None,
+            radial_count: 4,
+            symmetry_center: [0.0, 0.0],
+            pressure_to_strength: 0.0,
+            protect: Vec::new(),
+        }
+    }
+}
+
+const BRUSH_PROTECT_MAX: usize = 4;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawBrushProtect {
+    mask: [c_char; 32],
+    rise0: f32,
+    rise1: f32,
+    fall1: f32,
+    fall0: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawBrushPreset {
+    name: [c_char; 64],
+    category: [c_char; 32],
+    stamp_kind: i32,
+    stamp: [c_char; 256],
+    stamp_size: u32,
+    mode: i32,
+    radius_m: f32,
+    strength: f32,
+    spacing_m: f32,
+    falloff: i32,
+    rotation_degrees: f32,
+    target_height_m: f32,
+    seed: u64,
+    signed_stamp: i32,
+    step_m: f32,
+    talus_degrees: f32,
+    iterations: u32,
+    droplets: u32,
+    offset_x: f32,
+    offset_z: f32,
+    position_jitter: f32,
+    rotation_jitter_degrees: f32,
+    size_jitter: f32,
+    opacity_jitter: f32,
+    symmetry: i32,
+    radial_count: u32,
+    symmetry_center_x: f32,
+    symmetry_center_z: f32,
+    pressure_to_strength: f32,
+    protect_count: u32,
+    protect: [RawBrushProtect; BRUSH_PROTECT_MAX],
+}
+
+fn fill_c_chars<const N: usize>(target: &mut [c_char; N], text: &str) {
+    target.fill(0);
+    for (slot, byte) in target.iter_mut().zip(text.bytes().take(N - 1)) {
+        *slot = byte as c_char;
+    }
+}
+
+impl RawBrushPreset {
+    fn zeroed() -> Self {
+        // Plain data: every field is a number or a byte array.
+        unsafe { std::mem::zeroed() }
+    }
+
+    fn from_preset(preset: &BrushPreset) -> Self {
+        let mut raw = RawBrushPreset::zeroed();
+        fill_c_chars(&mut raw.name, &preset.name);
+        fill_c_chars(&mut raw.category, &preset.category);
+        raw.stamp_kind = preset.stamp_kind as i32;
+        fill_c_chars(&mut raw.stamp, &preset.stamp);
+        raw.stamp_size = preset.stamp_size;
+        raw.mode = preset.mode as i32;
+        raw.radius_m = preset.radius_m;
+        raw.strength = preset.strength;
+        raw.spacing_m = preset.spacing_m;
+        raw.falloff = preset.falloff as i32;
+        raw.rotation_degrees = preset.rotation_degrees;
+        raw.target_height_m = preset.target_height_m;
+        raw.seed = preset.seed;
+        raw.signed_stamp = i32::from(preset.signed_stamp);
+        raw.step_m = preset.step_m;
+        raw.talus_degrees = preset.talus_degrees;
+        raw.iterations = preset.iterations;
+        raw.droplets = preset.droplets;
+        raw.offset_x = preset.offset[0];
+        raw.offset_z = preset.offset[1];
+        raw.position_jitter = preset.position_jitter;
+        raw.rotation_jitter_degrees = preset.rotation_jitter_degrees;
+        raw.size_jitter = preset.size_jitter;
+        raw.opacity_jitter = preset.opacity_jitter;
+        raw.symmetry = preset.symmetry as i32;
+        raw.radial_count = preset.radial_count;
+        raw.symmetry_center_x = preset.symmetry_center[0];
+        raw.symmetry_center_z = preset.symmetry_center[1];
+        raw.pressure_to_strength = preset.pressure_to_strength;
+        raw.protect_count = preset.protect.len().min(BRUSH_PROTECT_MAX) as u32;
+        for (slot, term) in raw.protect.iter_mut().zip(&preset.protect) {
+            fill_c_chars(&mut slot.mask, &term.mask);
+            slot.rise0 = term.rise0;
+            slot.rise1 = term.rise1;
+            slot.fall1 = term.fall1;
+            slot.fall0 = term.fall0;
+        }
+        raw
+    }
+
+    fn into_preset(self) -> BrushPreset {
+        BrushPreset {
+            name: c_char_array(&self.name),
+            category: c_char_array(&self.category),
+            stamp_kind: match self.stamp_kind {
+                1 => StampKind::Procedural,
+                2 => StampKind::Image,
+                _ => StampKind::None,
+            },
+            stamp: c_char_array(&self.stamp),
+            stamp_size: self.stamp_size,
+            mode: BrushMode::from_index(self.mode),
+            radius_m: self.radius_m,
+            strength: self.strength,
+            spacing_m: self.spacing_m,
+            falloff: Falloff::from_index(self.falloff),
+            rotation_degrees: self.rotation_degrees,
+            target_height_m: self.target_height_m,
+            seed: self.seed,
+            signed_stamp: self.signed_stamp != 0,
+            step_m: self.step_m,
+            talus_degrees: self.talus_degrees,
+            iterations: self.iterations,
+            droplets: self.droplets,
+            offset: [self.offset_x, self.offset_z],
+            position_jitter: self.position_jitter,
+            rotation_jitter_degrees: self.rotation_jitter_degrees,
+            size_jitter: self.size_jitter,
+            opacity_jitter: self.opacity_jitter,
+            symmetry: SymmetryKind::from_index(self.symmetry),
+            radial_count: self.radial_count,
+            symmetry_center: [self.symmetry_center_x, self.symmetry_center_z],
+            pressure_to_strength: self.pressure_to_strength,
+            protect: self.protect[..(self.protect_count as usize).min(BRUSH_PROTECT_MAX)]
+                .iter()
+                .map(|term| BrushProtect {
+                    mask: c_char_array(&term.mask),
+                    rise0: term.rise0,
+                    rise1: term.rise1,
+                    fall1: term.fall1,
+                    fall0: term.fall0,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The most species a terrain's palette holds.
+pub const VEG_SPECIES_MAX: usize = 256;
+/// The variants and rules a species shows through the C ABI (more are kept by the engine).
+pub const VEG_VARIANTS_MAX: usize = 8;
+pub const VEG_RULES_MAX: usize = 4;
+pub const VEG_ADAPT_MAX: usize = 4;
+
+/// What a vegetation stroke does (C ABI 30).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VegTool {
+    Paint = 0,
+    Erase = 1,
+    Scale = 2,
+    Rotate = 3,
+    Tint = 4,
+    Replace = 5,
+    Thin = 6,
+}
+
+impl VegTool {
+    pub const ALL: [VegTool; 7] = [
+        VegTool::Paint,
+        VegTool::Erase,
+        VegTool::Scale,
+        VegTool::Rotate,
+        VegTool::Tint,
+        VegTool::Replace,
+        VegTool::Thin,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            VegTool::Paint => "Paint",
+            VegTool::Erase => "Erase",
+            VegTool::Scale => "Scale",
+            VegTool::Rotate => "Rotate",
+            VegTool::Tint => "Tint",
+            VegTool::Replace => "Replace",
+            VegTool::Thin => "Thin out",
+        }
+    }
+}
+
+/// Where a species may stand: the mask is inside the trapezoid (0 to 1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegRule {
+    pub mask: String,
+    pub rise0: f32,
+    pub rise1: f32,
+    pub fall1: f32,
+    pub fall0: f32,
+}
+
+/// What a mask changes about a plant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VegAdaptTarget {
+    /// Multiplies the scale by the mix of `at0[0]` (mask 0) and `at1[0]` (mask 1).
+    Scale = 0,
+    /// Multiplies the tint's channels by the mix of the three numbers.
+    Tint = 1,
+}
+
+/// How the ground changes a plant: a wet place greener and bigger, a steep one smaller.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegAdapt {
+    pub mask: String,
+    pub target: VegAdaptTarget,
+    pub at0: [f32; 3],
+    pub at1: [f32; 3],
+}
+
+/// One species of a terrain's vegetation palette.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegSpecies {
+    /// Stable; 0 on a species to be added.
+    pub uid: u32,
+    pub name: String,
+    /// Project paths of the baked variants.
+    pub meshes: Vec<String>,
+    pub material: String,
+    /// A `.mat` per sub-mesh of the variants (a tree's bark and its leaves), in sub-mesh order.
+    pub slot_materials: Vec<String>,
+    pub recipe: String,
+    /// The content hash of the recipe the variants were baked from (0 when not from a recipe).
+    pub recipe_hash: u64,
+    pub density_per_ha: f32,
+    pub radius_m: f32,
+    pub priority: i32,
+    pub min_scale: f32,
+    pub max_scale: f32,
+    pub tilt: f32,
+    pub sink_m: f32,
+    pub tint_jitter: f32,
+    pub tint: [f32; 3],
+    pub max_distance_m: f32,
+    pub procedural: bool,
+    pub visible: bool,
+    pub rules: Vec<VegRule>,
+    pub adapt: Vec<VegAdapt>,
+    /// Manual instances of the species (read only).
+    pub manual_instances: u32,
+}
+
+impl Default for VegSpecies {
+    fn default() -> Self {
+        VegSpecies {
+            uid: 0,
+            name: "Species".to_owned(),
+            meshes: Vec::new(),
+            material: String::new(),
+            slot_materials: Vec::new(),
+            recipe: String::new(),
+            recipe_hash: 0,
+            density_per_ha: 200.0,
+            radius_m: 1.0,
+            priority: 0,
+            min_scale: 0.8,
+            max_scale: 1.2,
+            tilt: 0.15,
+            sink_m: 0.0,
+            tint_jitter: 0.06,
+            tint: [1.0, 1.0, 1.0],
+            max_distance_m: 250.0,
+            procedural: true,
+            visible: true,
+            rules: Vec::new(),
+            adapt: Vec::new(),
+            manual_instances: 0,
+        }
+    }
+}
+
+/// A brush for the vegetation tools: the shape of a sculpting brush plus what a stamp does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VegBrush {
+    pub shape: BrushPreset,
+    pub tool: VegTool,
+    /// Paint and Replace: the species placed (palette index).
+    pub species: u32,
+    /// The other tools: act on this species only; -1 for all.
+    pub only_species: i32,
+    pub per_100m2: f32,
+    pub amount: f32,
+    pub tint: [f32; 3],
+    pub respect_rules: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VegInfo {
+    pub enabled: bool,
+    pub species_count: u32,
+    pub manual_instances: u64,
+    pub overrides: u64,
+    pub seed: u64,
+    pub gpu_bytes: u64,
+}
+
+/// What the GPU culling kept in the camera's last frame (C ABI 35), counted on the GPU.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VegGpuStats {
+    pub groups: u32,
+    pub instances_before_culling: u64,
+    pub instances_drawn: u64,
+    pub triangles_drawn: u64,
+    pub instances_by_level: [u64; 4],
+    pub triangles_by_level: [u64; 4],
+}
+
+/// An instance as it stands on the ground now (world space, metres).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VegInstance {
+    pub id: u64,
+    pub species: u32,
+    pub variant: u32,
+    pub manual: bool,
+    pub position: [f32; 3],
+    pub scale: f32,
+    pub yaw: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawVegRule {
+    mask: [c_char; 32],
+    rise0: f32,
+    rise1: f32,
+    fall1: f32,
+    fall0: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawVegAdapt {
+    mask: [c_char; 32],
+    target: i32,
+    at0: [f32; 3],
+    at1: [f32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawVegSpecies {
+    uid: u32,
+    name: [c_char; 64],
+    mesh_count: u32,
+    meshes: [[c_char; 256]; VEG_VARIANTS_MAX],
+    material: [c_char; 256],
+    recipe: [c_char; 256],
+    recipe_hash: u64,
+    slot_material_count: u32,
+    slot_materials: [[c_char; 256]; VEG_VARIANTS_MAX],
+    adapt_count: u32,
+    adapt: [RawVegAdapt; VEG_ADAPT_MAX],
+    density_per_ha: f32,
+    radius_m: f32,
+    priority: i32,
+    min_scale: f32,
+    max_scale: f32,
+    tilt: f32,
+    sink_m: f32,
+    tint_jitter: f32,
+    tint: [f32; 3],
+    max_distance_m: f32,
+    procedural: i32,
+    visible: i32,
+    rule_count: u32,
+    rules: [RawVegRule; VEG_RULES_MAX],
+    manual_instances: u32,
+}
+
+impl RawVegSpecies {
+    fn zeroed() -> Self {
+        // Plain data: every field is a number or a byte array.
+        unsafe { std::mem::zeroed() }
+    }
+
+    fn from_species(species: &VegSpecies) -> Self {
+        let mut raw = RawVegSpecies::zeroed();
+        raw.uid = species.uid;
+        fill_c_chars(&mut raw.name, &species.name);
+        raw.mesh_count = species.meshes.len().min(VEG_VARIANTS_MAX) as u32;
+        for (slot, mesh) in raw.meshes.iter_mut().zip(&species.meshes) {
+            fill_c_chars(slot, mesh);
+        }
+        fill_c_chars(&mut raw.material, &species.material);
+        fill_c_chars(&mut raw.recipe, &species.recipe);
+        raw.recipe_hash = species.recipe_hash;
+        raw.slot_material_count = species.slot_materials.len().min(VEG_VARIANTS_MAX) as u32;
+        for (slot, material) in raw.slot_materials.iter_mut().zip(&species.slot_materials) {
+            fill_c_chars(slot, material);
+        }
+        raw.adapt_count = species.adapt.len().min(VEG_ADAPT_MAX) as u32;
+        for (slot, adapt) in raw.adapt.iter_mut().zip(&species.adapt) {
+            fill_c_chars(&mut slot.mask, &adapt.mask);
+            slot.target = adapt.target as i32;
+            slot.at0 = adapt.at0;
+            slot.at1 = adapt.at1;
+        }
+        raw.density_per_ha = species.density_per_ha;
+        raw.radius_m = species.radius_m;
+        raw.priority = species.priority;
+        raw.min_scale = species.min_scale;
+        raw.max_scale = species.max_scale;
+        raw.tilt = species.tilt;
+        raw.sink_m = species.sink_m;
+        raw.tint_jitter = species.tint_jitter;
+        raw.tint = species.tint;
+        raw.max_distance_m = species.max_distance_m;
+        raw.procedural = i32::from(species.procedural);
+        raw.visible = i32::from(species.visible);
+        raw.rule_count = species.rules.len().min(VEG_RULES_MAX) as u32;
+        for (slot, rule) in raw.rules.iter_mut().zip(&species.rules) {
+            fill_c_chars(&mut slot.mask, &rule.mask);
+            slot.rise0 = rule.rise0;
+            slot.rise1 = rule.rise1;
+            slot.fall1 = rule.fall1;
+            slot.fall0 = rule.fall0;
+        }
+        raw
+    }
+
+    fn into_species(self) -> VegSpecies {
+        VegSpecies {
+            uid: self.uid,
+            name: c_char_array(&self.name),
+            meshes: self.meshes[..(self.mesh_count as usize).min(VEG_VARIANTS_MAX)]
+                .iter()
+                .map(c_char_array)
+                .collect(),
+            material: c_char_array(&self.material),
+            slot_materials: self.slot_materials
+                [..(self.slot_material_count as usize).min(VEG_VARIANTS_MAX)]
+                .iter()
+                .map(c_char_array)
+                .collect(),
+            recipe: c_char_array(&self.recipe),
+            recipe_hash: self.recipe_hash,
+            adapt: self.adapt[..(self.adapt_count as usize).min(VEG_ADAPT_MAX)]
+                .iter()
+                .map(|adapt| VegAdapt {
+                    mask: c_char_array(&adapt.mask),
+                    target: if adapt.target == 0 {
+                        VegAdaptTarget::Scale
+                    } else {
+                        VegAdaptTarget::Tint
+                    },
+                    at0: adapt.at0,
+                    at1: adapt.at1,
+                })
+                .collect(),
+            density_per_ha: self.density_per_ha,
+            radius_m: self.radius_m,
+            priority: self.priority,
+            min_scale: self.min_scale,
+            max_scale: self.max_scale,
+            tilt: self.tilt,
+            sink_m: self.sink_m,
+            tint_jitter: self.tint_jitter,
+            tint: self.tint,
+            max_distance_m: self.max_distance_m,
+            procedural: self.procedural != 0,
+            visible: self.visible != 0,
+            rules: self.rules[..(self.rule_count as usize).min(VEG_RULES_MAX)]
+                .iter()
+                .map(|rule| VegRule {
+                    mask: c_char_array(&rule.mask),
+                    rise0: rule.rise0,
+                    rise1: rule.rise1,
+                    fall1: rule.fall1,
+                    fall0: rule.fall0,
+                })
+                .collect(),
+            manual_instances: self.manual_instances,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawVegBrush {
+    shape: RawBrushPreset,
+    tool: i32,
+    species: u32,
+    only_species: i32,
+    per_100m2: f32,
+    amount: f32,
+    tint: [f32; 3],
+    respect_rules: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawVegGpuStats {
+    groups: u32,
+    reserved: u32,
+    instances_before_culling: u64,
+    instances_drawn: u64,
+    triangles_drawn: u64,
+    instances_by_level: [u64; 4],
+    triangles_by_level: [u64; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawVegInfo {
+    enabled: i32,
+    species_count: u32,
+    manual_instances: u64,
+    overrides: u64,
+    seed: u64,
+    gpu_bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawVegInstance {
+    id: u64,
+    species: u32,
+    variant: u32,
+    manual: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+    scale: f32,
+    yaw: f32,
+}
+
+/// What a spline is (C ABI 34).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplineKind {
+    /// Levels the ground to a smoothed, graded profile.
+    Road = 0,
+    /// Cuts a channel whose bed never rises downstream.
+    River = 1,
+}
+
+/// A point of a road or river, in world space (metres; the height is ignored).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplinePoint {
+    pub world: [f64; 3],
+    /// The corridor's full width here; 0 or less takes the description's.
+    pub width_m: f32,
+}
+
+/// A road or a river: how it shapes the ground, what it paints and the mask it writes (C ABI 34).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplineDesc {
+    pub kind: SplineKind,
+    pub width_m: f32,
+    pub shoulder_m: f32,
+    /// River: how deep the channel is.
+    pub depth_m: f32,
+    /// Road: the window the profile is averaged over.
+    pub smooth_m: f32,
+    /// Road: the steepest rise over run.
+    pub max_grade: f32,
+    /// Palette layer painted on the corridor; negative for none.
+    pub layer: i32,
+    pub layer_strength: f32,
+    /// Stored mask written along it (made when missing); empty for none.
+    pub mask: String,
+}
+
+impl Default for SplineDesc {
+    fn default() -> Self {
+        SplineDesc {
+            kind: SplineKind::Road,
+            width_m: 6.0,
+            shoulder_m: 4.0,
+            depth_m: 1.5,
+            smooth_m: 30.0,
+            max_grade: 0.12,
+            layer: -1,
+            layer_strength: 1.0,
+            mask: String::new(),
+        }
+    }
+}
+
+/// A point of the path a spline follows, with the height it levels or cuts to.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SplineSample {
+    pub world: [f32; 3],
+    pub width_m: f32,
+    pub along_m: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawSplinePoint {
+    x: f64,
+    y: f64,
+    z: f64,
+    width_m: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawSplineDesc {
+    kind: i32,
+    width_m: f32,
+    shoulder_m: f32,
+    depth_m: f32,
+    smooth_m: f32,
+    max_grade: f32,
+    layer: i32,
+    layer_strength: f32,
+    mask: [c_char; 32],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawSplineSample {
+    x: f32,
+    y: f32,
+    z: f32,
+    width_m: f32,
+    along_m: f32,
+}
+
+impl SplineDesc {
+    fn to_raw(&self) -> Result<RawSplineDesc, String> {
+        if self.mask.len() > 31 || self.mask.contains('\0') {
+            return Err("the mask name is at most 31 characters".to_owned());
+        }
+        let mut raw = RawSplineDesc {
+            kind: self.kind as i32,
+            width_m: self.width_m,
+            shoulder_m: self.shoulder_m,
+            depth_m: self.depth_m,
+            smooth_m: self.smooth_m,
+            max_grade: self.max_grade,
+            layer: self.layer,
+            layer_strength: self.layer_strength,
+            mask: [0; 32],
+        };
+        for (slot, byte) in raw.mask.iter_mut().zip(self.mask.bytes()) {
+            *slot = byte as c_char;
+        }
+        Ok(raw)
+    }
+}
+
+fn raw_points(points: &[SplinePoint]) -> Vec<RawSplinePoint> {
+    points
+        .iter()
+        .map(|p| RawSplinePoint {
+            x: p.world[0],
+            y: p.world[1],
+            z: p.world[2],
+            width_m: p.width_m,
+        })
+        .collect()
+}
+
+/// What a stamp does to a painted mask (C ABI 33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskPaintMode {
+    /// Moves the mask toward `value`.
+    Paint = 0,
+    /// Moves the mask toward 0.
+    Erase = 1,
+    /// Moves the mask toward the average of its neighbours.
+    Smooth = 2,
+}
+
+/// A whole-mask edit (C ABI 33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskOp {
+    /// Every texel to the value.
+    Fill = 0,
+    /// 1 minus the mask.
+    Invert = 1,
+    /// Removes the mask.
+    Delete = 2,
+}
+
+/// A brush for painting a stored mask: the shape of a sculpting brush plus what a stamp does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskBrush {
+    pub shape: BrushPreset,
+    pub mode: MaskPaintMode,
+    /// The stored mask to paint.
+    pub mask: String,
+    /// Paint: the level the mask moves toward, 0..1.
+    pub value: f32,
+}
+
+/// What a paint stroke does with its brush's shape (C ABI 29).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaintMode {
+    /// Moves weight toward the layer.
+    Paint = 0,
+    /// Takes the layer away; the others fill in.
+    Erase = 1,
+    /// Moves the weight of `from_layer` to the layer.
+    Replace = 2,
+    /// Blends each texel toward its neighbours.
+    Smooth = 3,
+}
+
+impl PaintMode {
+    pub const ALL: [PaintMode; 4] = [
+        PaintMode::Paint,
+        PaintMode::Erase,
+        PaintMode::Replace,
+        PaintMode::Smooth,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PaintMode::Paint => "Paint",
+            PaintMode::Erase => "Erase",
+            PaintMode::Replace => "Replace",
+            PaintMode::Smooth => "Smooth",
+        }
+    }
+}
+
+/// The most layers a palette holds.
+pub const PALETTE_MAX: usize = 64;
+
+/// One layer of a terrain's material palette (C ABI 29).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaletteLayer {
+    pub name: String,
+    pub albedo: String,
+    pub normal: String,
+    pub tile_size_m: f32,
+    pub rotation_degrees: f32,
+    pub tint: [f32; 3],
+    pub resolution: u32,
+    pub locked: bool,
+    /// Texels of the layer map that use the layer (read only).
+    pub texels: u32,
+}
+
+/// The state of a terrain's layered painting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TerrainLayers {
+    pub enabled: bool,
+    pub palette_count: u32,
+    pub map: [u32; 2],
+    pub gpu_slices: u32,
+    pub gpu_array_size: u32,
+    pub gpu_array_bytes: u64,
+}
+
+/// The layers under a point: up to four, their weights add up to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LayerSample {
+    pub layer: [u32; 4],
+    pub weight: [f32; 4],
+}
+
+/// A brush for painting layers: the shape of a sculpting brush plus what a stamp does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaintBrush {
+    pub shape: BrushPreset,
+    pub mode: PaintMode,
+    pub layer: u32,
+    pub from_layer: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawPaletteLayer {
+    name: [c_char; 64],
+    albedo: [c_char; 256],
+    normal: [c_char; 256],
+    tile_size_m: f32,
+    rotation_degrees: f32,
+    tint: [f32; 3],
+    resolution: u32,
+    locked: i32,
+    texels: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawTerrainLayers {
+    enabled: i32,
+    palette_count: u32,
+    map_x: u32,
+    map_z: u32,
+    gpu_slices: u32,
+    gpu_array_size: u32,
+    gpu_array_bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawLayerSample {
+    layer: [u32; 4],
+    weight: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawPaintBrush {
+    shape: RawBrushPreset,
+    mode: i32,
+    layer: u32,
+    from_layer: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawMaskBrush {
+    shape: RawBrushPreset,
+    mode: i32,
+    mask: [c_char; 32],
+    value: f32,
 }
 
 /// A terrain brush in real units (metres), see `caffeine_session_terrain_stroke_begin`.
@@ -1036,6 +2102,98 @@ type StrokeBeginFn =
 type StrokePointFn = unsafe extern "C" fn(*mut c_void, f64, f64, f64, f32, *mut u32) -> i32;
 type StrokeEndFn = unsafe extern "C" fn(*mut c_void, *mut RawStrokeResult) -> i32;
 type StrokeRecordFn = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+type VegEnableFn = unsafe extern "C" fn(*mut c_void, u32, i32) -> i32;
+type VegInfoFn = unsafe extern "C" fn(*const c_void, u32, *mut RawVegInfo) -> i32;
+type VegGpuStatsFn = unsafe extern "C" fn(*const c_void, u32, *mut RawVegGpuStats) -> i32;
+type VegSpeciesFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut RawVegSpecies) -> i32;
+type VegSpeciesApplyFn = unsafe extern "C" fn(
+    *mut c_void,
+    u32,
+    *const RawVegSpecies,
+    u32,
+    u32,
+    *mut u32,
+    *mut c_char,
+    usize,
+) -> i32;
+type VegPaintBeginFn = unsafe extern "C" fn(*mut c_void, u32, *const RawVegBrush) -> i32;
+type VegSpeciesRecordFn = unsafe extern "C" fn(*mut c_void, u32, u32, *mut u32) -> i32;
+type VegReseedFn = unsafe extern "C" fn(*mut c_void, u32, u64, *mut u32) -> i32;
+type VegInstancesFn = unsafe extern "C" fn(
+    *const c_void,
+    u32,
+    f64,
+    f64,
+    f32,
+    *mut RawVegInstance,
+    u32,
+    *mut u32,
+) -> i32;
+type LayersEnableFn = unsafe extern "C" fn(*mut c_void, u32, i32) -> i32;
+type LayersInfoFn = unsafe extern "C" fn(*const c_void, u32, *mut RawTerrainLayers) -> i32;
+type PaletteLayerFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut RawPaletteLayer) -> i32;
+type PaletteTextFn =
+    unsafe extern "C" fn(*const c_void, u32, *mut c_char, usize, *mut usize) -> i32;
+type PaletteApplyFn =
+    unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32, *mut u32, *mut c_char, usize) -> i32;
+type PaletteRemoveFn = unsafe extern "C" fn(*mut c_void, u32, u32, *mut u32) -> i32;
+type PaletteMoveFn = unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut u32) -> i32;
+type PaintBeginFn = unsafe extern "C" fn(*mut c_void, u32, *const RawPaintBrush) -> i32;
+type AutolayerFn = unsafe extern "C" fn(
+    *mut c_void,
+    u32,
+    *const c_char,
+    u32,
+    *const u32,
+    *mut u32,
+    *mut c_char,
+    usize,
+) -> i32;
+type MaskPaintBeginFn = unsafe extern "C" fn(*mut c_void, u32, *const RawMaskBrush) -> i32;
+type MaskCreateFn = unsafe extern "C" fn(
+    *mut c_void,
+    u32,
+    *const c_char,
+    u32,
+    u32,
+    f32,
+    *const c_char,
+    *mut u32,
+    *mut c_char,
+    usize,
+) -> i32;
+type MaskEditFn = unsafe extern "C" fn(*mut c_void, u32, *const c_char, i32, f32, *mut u32) -> i32;
+type SplineApplyFn = unsafe extern "C" fn(
+    *mut c_void,
+    u32,
+    *const RawSplineDesc,
+    *const RawSplinePoint,
+    u32,
+    *mut u32,
+    *mut f32,
+    *mut c_char,
+    usize,
+) -> i32;
+type SplineSampleFn = unsafe extern "C" fn(
+    *const c_void,
+    u32,
+    *const RawSplineDesc,
+    *const RawSplinePoint,
+    u32,
+    f32,
+    *mut RawSplineSample,
+    u32,
+    *mut u32,
+) -> i32;
+type LayerAtFn =
+    unsafe extern "C" fn(*const c_void, u32, f64, f64, f64, *mut RawLayerSample) -> i32;
+type BrushCountFn = unsafe extern "C" fn() -> u32;
+type BrushAtFn = unsafe extern "C" fn(u32, *mut RawBrushPreset) -> i32;
+type BrushStampFn = unsafe extern "C" fn(*const c_char, u32, u64, *mut f32) -> i32;
+type BrushParseFn =
+    unsafe extern "C" fn(*const c_char, *mut RawBrushPreset, *mut c_char, usize) -> i32;
+type BrushFormatFn = unsafe extern "C" fn(*const RawBrushPreset, *mut c_char, usize) -> i32;
+type StrokeBeginPresetFn = unsafe extern "C" fn(*mut c_void, u32, *const RawBrushPreset) -> i32;
 type TerrainRaycastFn =
     unsafe extern "C" fn(*const c_void, u32, *const f64, *const f64, *mut f64) -> i32;
 type TerrainOutlineFn =
@@ -1289,6 +2447,37 @@ struct Functions {
     set_water: Option<SetWaterFn>,
     set_water_surface: Option<water::SetWaterSurfaceFn>,
     set_terrain: Option<SetTerrainFn>,
+    veg_enable: Option<VegEnableFn>,
+    veg_info: Option<VegInfoFn>,
+    veg_gpu_stats: Option<VegGpuStatsFn>,
+    veg_species: Option<VegSpeciesFn>,
+    veg_species_apply: Option<VegSpeciesApplyFn>,
+    veg_paint_begin: Option<VegPaintBeginFn>,
+    veg_bake: Option<VegSpeciesRecordFn>,
+    veg_rederive: Option<VegSpeciesRecordFn>,
+    veg_reseed: Option<VegReseedFn>,
+    veg_instances: Option<VegInstancesFn>,
+    layers_enable: Option<LayersEnableFn>,
+    layers_info: Option<LayersInfoFn>,
+    palette_layer: Option<PaletteLayerFn>,
+    palette_text: Option<PaletteTextFn>,
+    palette_apply: Option<PaletteApplyFn>,
+    palette_remove: Option<PaletteRemoveFn>,
+    palette_move: Option<PaletteMoveFn>,
+    paint_begin: Option<PaintBeginFn>,
+    autolayer: Option<AutolayerFn>,
+    mask_paint_begin: Option<MaskPaintBeginFn>,
+    mask_create: Option<MaskCreateFn>,
+    mask_edit: Option<MaskEditFn>,
+    spline_apply: Option<SplineApplyFn>,
+    spline_sample: Option<SplineSampleFn>,
+    layer_at: Option<LayerAtFn>,
+    brush_count: Option<BrushCountFn>,
+    brush_at: Option<BrushAtFn>,
+    brush_stamp: Option<BrushStampFn>,
+    brush_parse: Option<BrushParseFn>,
+    brush_format: Option<BrushFormatFn>,
+    stroke_begin_preset: Option<StrokeBeginPresetFn>,
     terrain_raycast: Option<TerrainRaycastFn>,
     terrain_outline: Option<TerrainOutlineFn>,
     terrain_data_legacy: Option<TerrainDataLegacyFn>,
@@ -1533,6 +2722,69 @@ impl Engine {
                 load_symbol(library, b"caffeine_session_set_material_preview_light\0")
             },
             set_terrain: unsafe { load_symbol(library, b"caffeine_session_set_terrain\0") },
+            veg_enable: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_vegetation_enable\0")
+            },
+            veg_info: unsafe { load_symbol(library, b"caffeine_session_terrain_vegetation\0") },
+            veg_gpu_stats: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_gpu_stats\0")
+            },
+            veg_species: unsafe { load_symbol(library, b"caffeine_session_terrain_veg_species\0") },
+            veg_species_apply: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_species_apply\0")
+            },
+            veg_paint_begin: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_paint_begin\0")
+            },
+            veg_bake: unsafe { load_symbol(library, b"caffeine_session_terrain_veg_bake\0") },
+            veg_rederive: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_rederive\0")
+            },
+            veg_reseed: unsafe { load_symbol(library, b"caffeine_session_terrain_veg_reseed\0") },
+            veg_instances: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_instances\0")
+            },
+            layers_enable: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_layers_enable\0")
+            },
+            layers_info: unsafe { load_symbol(library, b"caffeine_session_terrain_layers\0") },
+            palette_layer: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_layer\0")
+            },
+            palette_text: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_text\0")
+            },
+            palette_apply: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_apply\0")
+            },
+            palette_remove: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_remove\0")
+            },
+            palette_move: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_move\0")
+            },
+            paint_begin: unsafe { load_symbol(library, b"caffeine_session_terrain_paint_begin\0") },
+            autolayer: unsafe { load_symbol(library, b"caffeine_session_terrain_autolayer\0") },
+            mask_paint_begin: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_mask_paint_begin\0")
+            },
+            mask_create: unsafe { load_symbol(library, b"caffeine_session_terrain_mask_create\0") },
+            mask_edit: unsafe { load_symbol(library, b"caffeine_session_terrain_mask_edit\0") },
+            spline_apply: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_spline_apply\0")
+            },
+            spline_sample: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_spline_sample\0")
+            },
+            layer_at: unsafe { load_symbol(library, b"caffeine_session_terrain_layer_at\0") },
+            brush_count: unsafe { load_symbol(library, b"caffeine_terrain_brush_count\0") },
+            brush_at: unsafe { load_symbol(library, b"caffeine_terrain_brush_at\0") },
+            brush_stamp: unsafe { load_symbol(library, b"caffeine_terrain_brush_stamp\0") },
+            brush_parse: unsafe { load_symbol(library, b"caffeine_terrain_brush_parse\0") },
+            brush_format: unsafe { load_symbol(library, b"caffeine_terrain_brush_format\0") },
+            stroke_begin_preset: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_stroke_begin_preset\0")
+            },
             terrain_raycast: unsafe { load_symbol(library, b"caffeine_session_terrain_raycast\0") },
             terrain_outline: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_brush_outline\0")
@@ -2414,6 +3666,648 @@ impl Engine {
         read_string(256, |buffer, size| unsafe {
             convert(self.session, entity, buffer, size)
         })
+    }
+
+    /// Whether the engine library has terrain vegetation (C ABI 30).
+    pub fn has_terrain_vegetation(&self) -> bool {
+        self.functions.veg_enable.is_some()
+            && self.functions.veg_species_apply.is_some()
+            && self.functions.veg_paint_begin.is_some()
+    }
+
+    /// Vegetation on or off for a terrain (on: an empty store unless it has one).
+    pub fn terrain_vegetation_enable(&mut self, entity: u32, enabled: bool) -> EngineResult<()> {
+        let enable = self.functions.veg_enable.ok_or(EngineError::Error)?;
+        result(unsafe { enable(self.session, entity, i32::from(enabled)) })
+    }
+
+    pub fn terrain_vegetation(&self, entity: u32) -> Option<VegInfo> {
+        let info = self.functions.veg_info?;
+        let mut raw = RawVegInfo::default();
+        (unsafe { info(self.session, entity, &mut raw) } == 0).then_some(VegInfo {
+            enabled: raw.enabled != 0,
+            species_count: raw.species_count,
+            manual_instances: raw.manual_instances,
+            overrides: raw.overrides,
+            seed: raw.seed,
+            gpu_bytes: raw.gpu_bytes,
+        })
+    }
+
+    /// What the GPU culling kept in the camera's last frame (waits for the GPU). `None` before a frame drew vegetation, or
+    /// where the device has no GPU culling.
+    pub fn veg_gpu_stats(&self, entity: u32) -> Option<VegGpuStats> {
+        let stats = self.functions.veg_gpu_stats?;
+        let mut raw = RawVegGpuStats::default();
+        (unsafe { stats(self.session, entity, &mut raw) } == 0).then_some(VegGpuStats {
+            groups: raw.groups,
+            instances_before_culling: raw.instances_before_culling,
+            instances_drawn: raw.instances_drawn,
+            triangles_drawn: raw.triangles_drawn,
+            instances_by_level: raw.instances_by_level,
+            triangles_by_level: raw.triangles_by_level,
+        })
+    }
+
+    /// The species palette of a terrain, in order, with how many manual instances each has.
+    pub fn veg_species_list(&self, entity: u32) -> Vec<VegSpecies> {
+        let Some(species) = self.functions.veg_species else {
+            return Vec::new();
+        };
+        (0..VEG_SPECIES_MAX as u32)
+            .map_while(|index| {
+                let mut raw = RawVegSpecies::zeroed();
+                (unsafe { species(self.session, entity, index, &mut raw) } == 0)
+                    .then(|| raw.into_species())
+            })
+            .collect()
+    }
+
+    /// Replaces the palette (a species keeps its instances by uid, uid 0 adds one, one left out is removed with its
+    /// manual instances). Returns the undo record (0 when nothing changed); `merge_into` (0 for none) folds the edit
+    /// into an earlier one, so a slider drag is one undo step.
+    pub fn veg_species_apply(
+        &mut self,
+        entity: u32,
+        species: &[VegSpecies],
+        merge_into: u32,
+    ) -> Result<u32, String> {
+        let apply = self
+            .functions
+            .veg_species_apply
+            .ok_or("this engine library has no terrain vegetation (C ABI 30)")?;
+        let raw: Vec<RawVegSpecies> = species.iter().map(RawVegSpecies::from_species).collect();
+        let mut record = 0u32;
+        let mut error = [0 as c_char; 200];
+        let status = unsafe {
+            apply(
+                self.session,
+                entity,
+                raw.as_ptr(),
+                raw.len() as u32,
+                merge_into,
+                &mut record,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        match status {
+            0 => Ok(record),
+            3 => Err("the terrain has no vegetation: turn it on first".to_owned()),
+            _ => {
+                let reason = c_char_array(&error);
+                Err(if reason.is_empty() {
+                    "the species could not be changed".to_owned()
+                } else {
+                    reason
+                })
+            }
+        }
+    }
+
+    /// Starts a vegetation stroke (points go through `terrain_stroke_point`, it ends with `terrain_stroke_end`).
+    pub fn terrain_veg_paint_begin(&mut self, entity: u32, brush: &VegBrush) -> EngineResult<()> {
+        let begin = self.functions.veg_paint_begin.ok_or(EngineError::Error)?;
+        let raw = RawVegBrush {
+            shape: RawBrushPreset::from_preset(&brush.shape),
+            tool: brush.tool as i32,
+            species: brush.species,
+            only_species: brush.only_species,
+            per_100m2: brush.per_100m2,
+            amount: brush.amount,
+            tint: brush.tint,
+            respect_rules: i32::from(brush.respect_rules),
+        };
+        result(unsafe { begin(self.session, entity, &raw) })
+    }
+
+    /// Turns a species' procedural instances into manual ones. Returns the undo record.
+    pub fn veg_bake(&mut self, entity: u32, species: u32) -> EngineResult<u32> {
+        let bake = self.functions.veg_bake.ok_or(EngineError::Error)?;
+        let mut record = 0u32;
+        result(unsafe { bake(self.session, entity, species, &mut record) })?;
+        Ok(record)
+    }
+
+    /// The opposite: removes the baked instances and turns the procedural source back on.
+    pub fn veg_rederive(&mut self, entity: u32, species: u32) -> EngineResult<u32> {
+        let rederive = self.functions.veg_rederive.ok_or(EngineError::Error)?;
+        let mut record = 0u32;
+        result(unsafe { rederive(self.session, entity, species, &mut record) })?;
+        Ok(record)
+    }
+
+    /// A new world seed for the procedural source. Returns the undo record.
+    pub fn veg_reseed(&mut self, entity: u32, seed: u64) -> EngineResult<u32> {
+        let reseed = self.functions.veg_reseed.ok_or(EngineError::Error)?;
+        let mut record = 0u32;
+        result(unsafe { reseed(self.session, entity, seed, &mut record) })?;
+        Ok(record)
+    }
+
+    /// The instances within `radius` metres of a world-space point (up to `capacity`), and how many there are in all.
+    pub fn veg_instances(
+        &self,
+        entity: u32,
+        x: f64,
+        z: f64,
+        radius: f32,
+        capacity: usize,
+    ) -> Option<(Vec<VegInstance>, u32)> {
+        let instances = self.functions.veg_instances?;
+        let mut raw = vec![RawVegInstance::default(); capacity];
+        let mut total = 0u32;
+        (unsafe {
+            instances(
+                self.session,
+                entity,
+                x,
+                z,
+                radius,
+                raw.as_mut_ptr(),
+                capacity as u32,
+                &mut total,
+            )
+        } == 0)
+            .then(|| {
+                let kept = (total as usize).min(capacity);
+                let list = raw[..kept]
+                    .iter()
+                    .map(|r| VegInstance {
+                        id: r.id,
+                        species: r.species,
+                        variant: r.variant,
+                        manual: r.manual != 0,
+                        position: [r.x, r.y, r.z],
+                        scale: r.scale,
+                        yaw: r.yaw,
+                    })
+                    .collect();
+                (list, total)
+            })
+    }
+
+    /// Whether the engine library has layered terrain painting (C ABI 29).
+    pub fn has_terrain_layers(&self) -> bool {
+        self.functions.layers_enable.is_some()
+            && self.functions.paint_begin.is_some()
+            && self.functions.palette_layer.is_some()
+    }
+
+    /// Layered painting on or off for a terrain. On: the palette is its four layers and the map its splat map.
+    pub fn terrain_layers_enable(&mut self, entity: u32, enabled: bool) -> EngineResult<()> {
+        let enable = self.functions.layers_enable.ok_or(EngineError::Error)?;
+        result(unsafe { enable(self.session, entity, i32::from(enabled)) })
+    }
+
+    pub fn terrain_layers(&self, entity: u32) -> Option<TerrainLayers> {
+        let info = self.functions.layers_info?;
+        let mut raw = RawTerrainLayers::default();
+        (unsafe { info(self.session, entity, &mut raw) } == 0).then_some(TerrainLayers {
+            enabled: raw.enabled != 0,
+            palette_count: raw.palette_count,
+            map: [raw.map_x, raw.map_z],
+            gpu_slices: raw.gpu_slices,
+            gpu_array_size: raw.gpu_array_size,
+            gpu_array_bytes: raw.gpu_array_bytes,
+        })
+    }
+
+    /// The layers of a terrain's palette, in order, with how many texels use each.
+    pub fn palette_layers(&self, entity: u32) -> Vec<PaletteLayer> {
+        let Some(layer) = self.functions.palette_layer else {
+            return Vec::new();
+        };
+        (0..PALETTE_MAX as u32)
+            .map_while(|index| {
+                // SAFETY: plain data, every field a number or a byte array.
+                let mut raw: RawPaletteLayer = unsafe { std::mem::zeroed() };
+                (unsafe { layer(self.session, entity, index, &mut raw) } == 0).then(|| {
+                    PaletteLayer {
+                        name: c_char_array(&raw.name),
+                        albedo: c_char_array(&raw.albedo),
+                        normal: c_char_array(&raw.normal),
+                        tile_size_m: raw.tile_size_m,
+                        rotation_degrees: raw.rotation_degrees,
+                        tint: raw.tint,
+                        resolution: raw.resolution,
+                        locked: raw.locked != 0,
+                        texels: raw.texels,
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The palette as `.terrainpalette` text.
+    pub fn palette_text(&self, entity: u32) -> Option<String> {
+        let text = self.functions.palette_text?;
+        let mut needed = 0usize;
+        (unsafe { text(self.session, entity, std::ptr::null_mut(), 0, &mut needed) } == 0)
+            .then_some(())?;
+        let mut buffer = vec![0 as c_char; needed.max(1)];
+        (unsafe {
+            text(
+                self.session,
+                entity,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                std::ptr::null_mut(),
+            )
+        } == 0)
+            .then(|| {
+                let bytes: Vec<u8> = buffer
+                    .iter()
+                    .take_while(|c| **c != 0)
+                    .map(|c| *c as u8)
+                    .collect();
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+    }
+
+    /// Replaces the palette by the layers of `.terrainpalette` text (at least as many as it has). Returns the undo
+    /// record (0 when nothing changed); the error names the bad line. `merge_into` (0 for none) is an earlier palette
+    /// edit to fold this one into, so a slider drag is one undo step.
+    pub fn palette_apply(
+        &mut self,
+        entity: u32,
+        text: &str,
+        merge_into: u32,
+    ) -> Result<u32, String> {
+        let apply = self
+            .functions
+            .palette_apply
+            .ok_or("this engine library has no terrain layers (C ABI 29)")?;
+        let text = CString::new(text).map_err(|_| "the text holds a zero byte".to_owned())?;
+        let mut record = 0u32;
+        let mut error = [0 as c_char; 200];
+        let status = unsafe {
+            apply(
+                self.session,
+                entity,
+                text.as_ptr(),
+                merge_into,
+                &mut record,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        match status {
+            0 => Ok(record),
+            3 => Err("the terrain has no layers: turn them on first".to_owned()),
+            _ => {
+                let reason = c_char_array(&error);
+                Err(if reason.is_empty() {
+                    "the palette could not be changed".to_owned()
+                } else {
+                    reason
+                })
+            }
+        }
+    }
+
+    /// Removes a layer (its weight goes to the others; the layers after it move down). Returns the undo record.
+    pub fn palette_remove(&mut self, entity: u32, index: u32) -> EngineResult<u32> {
+        let remove = self.functions.palette_remove.ok_or(EngineError::Error)?;
+        let mut record = 0u32;
+        result(unsafe { remove(self.session, entity, index, &mut record) })?;
+        Ok(record)
+    }
+
+    /// Moves a layer to another position; the map is renumbered with it. Returns the undo record.
+    pub fn palette_move(&mut self, entity: u32, from: u32, to: u32) -> EngineResult<u32> {
+        let mv = self.functions.palette_move.ok_or(EngineError::Error)?;
+        let mut record = 0u32;
+        result(unsafe { mv(self.session, entity, from, to, &mut record) })?;
+        Ok(record)
+    }
+
+    /// Starts a paint stroke (points go through `terrain_stroke_point`, it ends with `terrain_stroke_end`).
+    pub fn terrain_paint_begin(&mut self, entity: u32, brush: &PaintBrush) -> EngineResult<()> {
+        let begin = self.functions.paint_begin.ok_or(EngineError::Error)?;
+        let raw = RawPaintBrush {
+            shape: RawBrushPreset::from_preset(&brush.shape),
+            mode: brush.mode as i32,
+            layer: brush.layer,
+            from_layer: brush.from_layer,
+        };
+        result(unsafe { begin(self.session, entity, &raw) })
+    }
+
+    /// Fills the layers from biome-table rules (the class number is the layer); `region` is texels `[min_x, min_z,
+    /// max_x, max_z]`. Returns the undo record (0 when nothing changed).
+    pub fn terrain_autolayer(
+        &mut self,
+        entity: u32,
+        rules: &str,
+        fallback: u32,
+        region: Option<[u32; 4]>,
+    ) -> Result<u32, String> {
+        let autolayer = self
+            .functions
+            .autolayer
+            .ok_or("this engine library has no terrain layers (C ABI 29)")?;
+        let rules = CString::new(rules).map_err(|_| "the rules hold a zero byte".to_owned())?;
+        let mut record = 0u32;
+        let mut error = [0 as c_char; 200];
+        let status = unsafe {
+            autolayer(
+                self.session,
+                entity,
+                rules.as_ptr(),
+                fallback,
+                region.as_ref().map_or(std::ptr::null(), |r| r.as_ptr()),
+                &mut record,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        if status == 0 {
+            return Ok(record);
+        }
+        let reason = c_char_array(&error);
+        Err(if reason.is_empty() {
+            "the layers could not be filled".to_owned()
+        } else {
+            reason
+        })
+    }
+
+    /// Whether the engine library has painted masks (C ABI 33).
+    pub fn has_painted_masks(&self) -> bool {
+        self.functions.mask_paint_begin.is_some()
+            && self.functions.mask_create.is_some()
+            && self.functions.mask_edit.is_some()
+    }
+
+    /// Makes a stored mask `name` of `resolution` texels (`[0, 0]` for the terrain's own), all `value` or a copy of
+    /// the mask `from` (a built-in one such as `slope` too). One undoable edit: the record id comes back.
+    pub fn terrain_mask_create(
+        &mut self,
+        entity: u32,
+        name: &str,
+        resolution: [u32; 2],
+        value: f32,
+        from: Option<&str>,
+    ) -> Result<u32, String> {
+        let create = self
+            .functions
+            .mask_create
+            .ok_or("this engine library has no painted masks (C ABI 33)")?;
+        let name = CString::new(name).map_err(|_| "the name holds a zero byte".to_owned())?;
+        let from = from
+            .map(CString::new)
+            .transpose()
+            .map_err(|_| "the name holds a zero byte".to_owned())?;
+        let mut record = 0u32;
+        let mut error = [0 as c_char; 200];
+        let status = unsafe {
+            create(
+                self.session,
+                entity,
+                name.as_ptr(),
+                resolution[0],
+                resolution[1],
+                value,
+                from.as_ref().map_or(std::ptr::null(), |f| f.as_ptr()),
+                &mut record,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        if status == 0 {
+            return Ok(record);
+        }
+        let reason = c_char_array(&error);
+        Err(if reason.is_empty() {
+            "the mask could not be made".to_owned()
+        } else {
+            reason
+        })
+    }
+
+    /// Fills, inverts or deletes a stored mask. One undoable edit: the record id, 0 when nothing changed.
+    pub fn terrain_mask_edit(
+        &mut self,
+        entity: u32,
+        name: &str,
+        op: MaskOp,
+        value: f32,
+    ) -> EngineResult<u32> {
+        let edit = self.functions.mask_edit.ok_or(EngineError::Error)?;
+        let name = CString::new(name).map_err(|_| EngineError::InvalidArgument)?;
+        let mut record = 0u32;
+        result(unsafe {
+            edit(
+                self.session,
+                entity,
+                name.as_ptr(),
+                op as i32,
+                value,
+                &mut record,
+            )
+        })?;
+        Ok(record)
+    }
+
+    /// Starts a mask stroke (points go through `terrain_stroke_point`, it ends with `terrain_stroke_end`).
+    pub fn terrain_mask_paint_begin(&mut self, entity: u32, brush: &MaskBrush) -> EngineResult<()> {
+        let begin = self.functions.mask_paint_begin.ok_or(EngineError::Error)?;
+        let name = CString::new(brush.mask.as_str()).map_err(|_| EngineError::InvalidArgument)?;
+        let bytes = name.as_bytes();
+        if bytes.len() > 31 {
+            return Err(EngineError::InvalidArgument);
+        }
+        let mut raw = RawMaskBrush {
+            shape: RawBrushPreset::from_preset(&brush.shape),
+            mode: brush.mode as i32,
+            mask: [0; 32],
+            value: brush.value,
+        };
+        for (slot, byte) in raw.mask.iter_mut().zip(bytes) {
+            *slot = *byte as c_char;
+        }
+        result(unsafe { begin(self.session, entity, &raw) })
+    }
+
+    /// Whether the engine library has roads and rivers by spline (C ABI 34).
+    pub fn has_terrain_splines(&self) -> bool {
+        self.functions.spline_apply.is_some() && self.functions.spline_sample.is_some()
+    }
+
+    /// Applies a road or a river to a terrain as one undoable edit: the record id (0 when nothing changed) and the
+    /// length of the path in metres. A refusal says why and changes nothing.
+    pub fn terrain_spline_apply(
+        &mut self,
+        entity: u32,
+        desc: &SplineDesc,
+        points: &[SplinePoint],
+    ) -> Result<(u32, f32), String> {
+        let apply = self
+            .functions
+            .spline_apply
+            .ok_or("this engine library has no roads and rivers (C ABI 34)")?;
+        let raw = desc.to_raw()?;
+        let raw_points = raw_points(points);
+        let mut record = 0u32;
+        let mut length = 0.0f32;
+        let mut error = [0 as c_char; 200];
+        let status = unsafe {
+            apply(
+                self.session,
+                entity,
+                &raw,
+                raw_points.as_ptr(),
+                raw_points.len() as u32,
+                &mut record,
+                &mut length,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        if status == 0 {
+            return Ok((record, length));
+        }
+        let reason = c_char_array(&error);
+        Err(if reason.is_empty() {
+            "the spline could not be applied".to_owned()
+        } else {
+            reason
+        })
+    }
+
+    /// The path a spline would follow, `step_m` apart, with the height it would level or cut to. Changes nothing.
+    pub fn terrain_spline_sample(
+        &self,
+        entity: u32,
+        desc: &SplineDesc,
+        points: &[SplinePoint],
+        step_m: f32,
+    ) -> EngineResult<Vec<SplineSample>> {
+        let sample = self.functions.spline_sample.ok_or(EngineError::Error)?;
+        let raw = desc.to_raw().map_err(|_| EngineError::InvalidArgument)?;
+        let raw_points = raw_points(points);
+        let mut count = 0u32;
+        result(unsafe {
+            sample(
+                self.session,
+                entity,
+                &raw,
+                raw_points.as_ptr(),
+                raw_points.len() as u32,
+                step_m,
+                std::ptr::null_mut(),
+                0,
+                &mut count,
+            )
+        })?;
+        let mut out = vec![RawSplineSample::default(); count as usize];
+        result(unsafe {
+            sample(
+                self.session,
+                entity,
+                &raw,
+                raw_points.as_ptr(),
+                raw_points.len() as u32,
+                step_m,
+                out.as_mut_ptr(),
+                count,
+                &mut count,
+            )
+        })?;
+        Ok(out
+            .into_iter()
+            .map(|s| SplineSample {
+                world: [s.x, s.y, s.z],
+                width_m: s.width_m,
+                along_m: s.along_m,
+            })
+            .collect())
+    }
+
+    /// The layers under a world-space point (metres): what an eyedropper reads.
+    pub fn terrain_layer_at(&self, entity: u32, world: [f64; 3]) -> Option<LayerSample> {
+        let at = self.functions.layer_at?;
+        let mut raw = RawLayerSample::default();
+        (unsafe { at(self.session, entity, world[0], world[1], world[2], &mut raw) } == 0)
+            .then_some(LayerSample {
+                layer: raw.layer,
+                weight: raw.weight,
+            })
+    }
+
+    /// Whether the engine library has the brush library and brushes as documents (C ABI 28).
+    pub fn has_brush_library(&self) -> bool {
+        self.functions.brush_count.is_some()
+            && self.functions.brush_at.is_some()
+            && self.functions.stroke_begin_preset.is_some()
+    }
+
+    /// The brushes the engine ships: one for each procedural stamp and a tool for every mode (C ABI 28).
+    pub fn builtin_brushes(&self) -> Vec<BrushPreset> {
+        let (Some(count), Some(at)) = (self.functions.brush_count, self.functions.brush_at) else {
+            return Vec::new();
+        };
+        (0..unsafe { count() })
+            .filter_map(|index| {
+                let mut raw = RawBrushPreset::zeroed();
+                (unsafe { at(index, &mut raw) } == 0).then(|| raw.into_preset())
+            })
+            .collect()
+    }
+
+    /// The grey image (`size` x `size`, 0..1, row-major) of a procedural stamp, for a preview.
+    pub fn brush_stamp_image(&self, id: &str, size: u32, seed: u64) -> Option<Vec<f32>> {
+        let stamp = self.functions.brush_stamp?;
+        let id = CString::new(id).ok()?;
+        let mut out = vec![0.0f32; size as usize * size as usize];
+        (unsafe { stamp(id.as_ptr(), size, seed, out.as_mut_ptr()) } == 0).then_some(out)
+    }
+
+    /// Reads the text of a `.brush`; the error names the bad line.
+    pub fn parse_brush(&self, text: &str) -> Result<BrushPreset, String> {
+        let parse = self
+            .functions
+            .brush_parse
+            .ok_or("this engine library has no brush files (C ABI 28)")?;
+        let text = CString::new(text).map_err(|_| "the text holds a zero byte".to_owned())?;
+        let mut raw = RawBrushPreset::zeroed();
+        let mut error = [0 as c_char; 160];
+        let status = unsafe { parse(text.as_ptr(), &mut raw, error.as_mut_ptr(), error.len()) };
+        if status == 0 {
+            Ok(raw.into_preset())
+        } else {
+            Err(c_char_array(&error))
+        }
+    }
+
+    /// The `.brush` text of a preset.
+    pub fn format_brush(&self, preset: &BrushPreset) -> Option<String> {
+        let format = self.functions.brush_format?;
+        let raw = RawBrushPreset::from_preset(preset);
+        let mut buffer = vec![0 as c_char; 8192];
+        (unsafe { format(&raw, buffer.as_mut_ptr(), buffer.len()) } == 0).then(|| {
+            let bytes: Vec<u8> = buffer
+                .iter()
+                .take_while(|c| **c != 0)
+                .map(|c| *c as u8)
+                .collect();
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    }
+
+    /// Starts a stroke with a brush document (C ABI 28). A picture stamp is read through the asset manager.
+    pub fn terrain_stroke_begin_preset(
+        &mut self,
+        entity: u32,
+        preset: &BrushPreset,
+    ) -> EngineResult<()> {
+        let begin = self
+            .functions
+            .stroke_begin_preset
+            .ok_or(EngineError::Error)?;
+        let raw = RawBrushPreset::from_preset(preset);
+        result(unsafe { begin(self.session, entity, &raw) })
     }
 
     /// Whether the engine library can place a brush cursor on a terrain (C ABI 27).
@@ -3936,5 +5830,1005 @@ mod tests {
             EngineError::NotFound
         );
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn painted_layers_are_drawn_with_their_own_colours_and_undo_exactly() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_layers() || !engine.has_brush_library() {
+            return; // a libcaffeine-capi from before C ABI 29
+        }
+        // A sun, or the ground is unlit and black.
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        let terrain = Terrain {
+            resolution: [129, 129],
+            size: [256.0, 256.0],
+            max_height: 80.0,
+            ..Terrain::default()
+        };
+        engine
+            .set_terrain(entity, &terrain, &vec![0.3; 129 * 129], None)
+            .expect("terrain");
+        assert_eq!(
+            engine.terrain_layers(entity).map(|l| l.enabled),
+            Some(false)
+        );
+        engine
+            .terrain_layers_enable(entity, true)
+            .expect("layers on");
+        let info = engine.terrain_layers(entity).unwrap();
+        assert!(info.enabled);
+        assert_eq!(info.palette_count, 4);
+
+        // Two flat-coloured layers (no pictures): red and blue.
+        let text = engine.palette_text(entity).expect("palette text");
+        let more = format!(
+            "{text}layer Red\n  tint 1 0 0\n  tile 4\nlayer Blue\n  tint 0 0 1\n  tile 4\n"
+        );
+        let added = engine
+            .palette_apply(entity, &more, 0)
+            .expect("two more layers");
+        assert!(added != 0);
+        let layers = engine.palette_layers(entity);
+        assert_eq!(layers.len(), 6);
+        assert_eq!(layers[4].name, "Red");
+        assert_eq!(layers[5].tint, [0.0, 0.0, 1.0]);
+
+        let round = engine
+            .builtin_brushes()
+            .into_iter()
+            .find(|b| b.name == "Round hard")
+            .expect("a round brush");
+        let paint = |engine: &mut Engine, layer: u32, from: f64, to: f64| {
+            let brush = PaintBrush {
+                shape: BrushPreset {
+                    radius_m: 40.0,
+                    strength: 1.0,
+                    ..round.clone()
+                },
+                mode: PaintMode::Paint,
+                layer,
+                from_layer: 0,
+            };
+            engine.terrain_paint_begin(entity, &brush).expect("begin");
+            for step in 0..=10 {
+                let x = from + (to - from) * f64::from(step) / 10.0;
+                engine
+                    .terrain_stroke_point([x, 0.0, 0.0], 1.0)
+                    .expect("point");
+            }
+            engine.terrain_stroke_end().expect("end")
+        };
+        // The left half red, the right half blue.
+        let red = paint(&mut engine, 4, -128.0, -20.0);
+        let blue = paint(&mut engine, 5, 20.0, 128.0);
+        assert!(red.record != 0 && blue.record != 0);
+        assert_eq!(
+            engine
+                .terrain_layer_at(entity, [-60.0, 0.0, 0.0])
+                .unwrap()
+                .layer[0],
+            4
+        );
+        assert_eq!(
+            engine
+                .terrain_layer_at(entity, [60.0, 0.0, 0.0])
+                .unwrap()
+                .layer[0],
+            5
+        );
+
+        // Looked at from above, both colours are on screen, each over a good share of the picture.
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: 300.0,
+                focus: [0.0, 0.0, 0.0],
+            })
+            .unwrap();
+        let count = |engine: &mut Engine| {
+            let pixels = engine.render(320, 240).expect("a frame");
+            let (mut reddish, mut bluish) = (0usize, 0usize);
+            for px in pixels.as_chunks::<4>().0 {
+                let (r, g, b) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+                if r > 40 && r > 2 * b && r > 2 * g {
+                    reddish += 1;
+                }
+                if b > 40 && b > 2 * r && b > 2 * g {
+                    bluish += 1;
+                }
+            }
+            (reddish, bluish)
+        };
+        let (reddish, bluish) = count(&mut engine);
+        assert!(reddish > 2000, "{reddish} red pixels");
+        assert!(bluish > 2000, "{bluish} blue pixels");
+
+        // Undoing the red stroke takes the red off the picture; redoing puts it back.
+        engine.terrain_stroke_revert(red.record).unwrap();
+        let (reddish_after, bluish_after) = count(&mut engine);
+        assert!(
+            reddish_after < reddish / 10,
+            "{reddish_after} left of {reddish}"
+        );
+        assert!(bluish_after > 2000);
+        engine.terrain_stroke_reapply(red.record).unwrap();
+        let (again, _) = count(&mut engine);
+        assert!(again > 2000);
+
+        // Turned off, the terrain is painted by its four layers again: neither colour is there.
+        engine.terrain_layers_enable(entity, false).unwrap();
+        let (off_red, off_blue) = count(&mut engine);
+        assert!(off_red < 500 && off_blue < 500, "{off_red} {off_blue}");
+    }
+
+    /// A unit cube standing on y = 0 as an OBJ file, with per-face normals.
+    fn write_cube_obj(path: &std::path::Path) {
+        let mut text = String::new();
+        let corners = [
+            [-0.5, 0.0, -0.5],
+            [0.5, 0.0, -0.5],
+            [0.5, 1.0, -0.5],
+            [-0.5, 1.0, -0.5],
+            [-0.5, 0.0, 0.5],
+            [0.5, 0.0, 0.5],
+            [0.5, 1.0, 0.5],
+            [-0.5, 1.0, 0.5],
+        ];
+        for c in corners {
+            text.push_str(&format!("v {} {} {}\n", c[0], c[1], c[2]));
+        }
+        for n in ["0 0 -1", "0 0 1", "-1 0 0", "1 0 0", "0 -1 0", "0 1 0"] {
+            text.push_str(&format!("vn {n}\n"));
+        }
+        text.push_str("vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n");
+        // Each face: four corners (1-based), as two triangles.
+        for (quad, normal) in [
+            ([1, 4, 3, 2], 1),
+            ([5, 6, 7, 8], 2),
+            ([1, 5, 8, 4], 3),
+            ([2, 3, 7, 6], 4),
+            ([1, 2, 6, 5], 5),
+            ([4, 8, 7, 3], 6),
+        ] {
+            for tri in [[0, 1, 2], [0, 2, 3]] {
+                text.push('f');
+                for k in tri {
+                    text.push_str(&format!(" {}/{}/{}", quad[k], k + 1, normal));
+                }
+                text.push('\n');
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_painted_mask_is_made_painted_read_and_undone() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_painted_masks() || !engine.has_brush_library() {
+            return; // a libcaffeine-capi from before C ABI 33
+        }
+        let entity = engine.create_entity("Ground").expect("entity");
+        let terrain = Terrain {
+            resolution: [129, 129],
+            size: [256.0, 256.0],
+            max_height: 80.0,
+            ..Terrain::default()
+        };
+        engine
+            .set_terrain(entity, &terrain, &vec![0.3; 129 * 129], None)
+            .expect("terrain");
+        let made = engine
+            .terrain_mask_create(entity, "wet", [0, 0], 0.0, None)
+            .expect("a mask");
+        assert!(made != 0);
+        let reason = engine
+            .terrain_mask_create(entity, "slope", [0, 0], 0.0, None)
+            .unwrap_err();
+        assert!(reason.contains("built-in"), "{reason}");
+        assert!(engine
+            .terrain_masks(entity)
+            .unwrap()
+            .iter()
+            .any(|m| m.name == "wet" && m.resolution == [129, 129]));
+
+        let round = engine
+            .builtin_brushes()
+            .into_iter()
+            .find(|b| b.name == "Round hard")
+            .expect("a round brush");
+        let brush = MaskBrush {
+            shape: BrushPreset {
+                radius_m: 20.0,
+                strength: 1.0,
+                ..round
+            },
+            mode: MaskPaintMode::Paint,
+            mask: "wet".to_owned(),
+            value: 1.0,
+        };
+        engine
+            .terrain_mask_paint_begin(entity, &brush)
+            .expect("begin");
+        engine
+            .terrain_stroke_point([0.0, 0.0, 0.0], 1.0)
+            .expect("point");
+        let stroke = engine.terrain_stroke_end().expect("end");
+        assert!(stroke.record != 0 && stroke.stamps >= 1 && stroke.region.is_some());
+        let centre = engine.terrain_mask(entity, "wet", 128.0, 128.0).unwrap();
+        assert!((centre - 1.0).abs() < 1e-3, "{centre}");
+        assert_eq!(engine.terrain_mask(entity, "wet", 10.0, 10.0).unwrap(), 0.0);
+
+        engine.terrain_stroke_revert(stroke.record).expect("undo");
+        assert_eq!(
+            engine.terrain_mask(entity, "wet", 128.0, 128.0).unwrap(),
+            0.0
+        );
+        engine.terrain_stroke_reapply(stroke.record).expect("redo");
+        assert!(engine.terrain_mask(entity, "wet", 128.0, 128.0).unwrap() > 0.99);
+
+        let invert = engine
+            .terrain_mask_edit(entity, "wet", MaskOp::Invert, 0.0)
+            .expect("invert");
+        assert!(invert != 0);
+        assert_eq!(
+            engine.terrain_mask(entity, "wet", 128.0, 128.0).unwrap(),
+            0.0
+        );
+        engine.terrain_stroke_revert(invert).expect("undo invert");
+        let gone = engine
+            .terrain_mask_edit(entity, "wet", MaskOp::Delete, 0.0)
+            .expect("delete");
+        assert!(engine.terrain_mask(entity, "wet", 128.0, 128.0).is_err());
+        engine.terrain_stroke_revert(gone).expect("undo delete");
+        assert!(engine.terrain_mask(entity, "wet", 128.0, 128.0).unwrap() > 0.99);
+        assert!(engine
+            .terrain_mask_edit(entity, "slope", MaskOp::Fill, 1.0)
+            .is_err());
+    }
+
+    #[test]
+    fn a_road_is_applied_previewed_and_undone() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_splines() {
+            return; // a libcaffeine-capi from before C ABI 34
+        }
+        let entity = engine.create_entity("Ground").expect("entity");
+        let heights: Vec<f32> = (0..129 * 129)
+            .map(|i| (30.0 + 10.0 * ((i % 129) as f32 * 0.16).sin()) / 80.0)
+            .collect();
+        let terrain = Terrain {
+            resolution: [129, 129],
+            size: [256.0, 256.0],
+            max_height: 80.0,
+            ..Terrain::default()
+        };
+        engine
+            .set_terrain(entity, &terrain, &heights, None)
+            .expect("terrain");
+        let points = [-100.0, 0.0, 100.0].map(|x| SplinePoint {
+            world: [x, 0.0, 0.0],
+            width_m: 0.0,
+        });
+        let desc = SplineDesc {
+            smooth_m: 80.0,
+            max_grade: 0.03,
+            mask: "road".to_owned(),
+            ..SplineDesc::default()
+        };
+        let preview = engine
+            .terrain_spline_sample(entity, &desc, &points, 5.0)
+            .expect("a preview");
+        assert!(preview.len() > 30);
+        assert!((preview.last().unwrap().along_m - 200.0).abs() < 3.0);
+        let before = engine.terrain_height(entity, 148.0, 128.0).unwrap();
+
+        let reason = engine
+            .terrain_spline_apply(entity, &desc, &points[..1])
+            .unwrap_err();
+        assert!(reason.contains("two points"), "{reason}");
+        let (record, length) = engine
+            .terrain_spline_apply(entity, &desc, &points)
+            .expect("a road");
+        assert!(record != 0 && (length - 200.0).abs() < 3.0);
+        let after = engine.terrain_height(entity, 148.0, 128.0).unwrap();
+        assert!((after - before).abs() > 0.1, "{before} -> {after}");
+        assert!(engine.terrain_mask(entity, "road", 128.0, 128.0).unwrap() > 0.99);
+
+        engine.terrain_stroke_revert(record).expect("undo");
+        let back = engine.terrain_height(entity, 148.0, 128.0).unwrap();
+        assert!((back - before).abs() < 1e-3);
+        assert!(engine.terrain_mask(entity, "road", 128.0, 128.0).is_err());
+        engine.terrain_stroke_reapply(record).expect("redo");
+        let again = engine.terrain_height(entity, 148.0, 128.0).unwrap();
+        assert!((again - after).abs() < 1e-3);
+    }
+
+    #[test]
+    fn vegetation_is_drawn_from_instance_buffers_and_edits_show_and_undo() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() || !engine.has_brush_library() {
+            return; // a libcaffeine-capi from before C ABI 30
+        }
+        let root = std::env::temp_dir().join(format!("doppio-veg-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cube = root.join("cube.obj");
+        write_cube_obj(&cube);
+
+        // A sun, or the ground is unlit and black.
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Cube".to_owned(),
+            meshes: vec![cube.to_string_lossy().into_owned()],
+            density_per_ha: 300.0,
+            radius_m: 2.5,
+            min_scale: 3.0,
+            max_scale: 4.0,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 400.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        let list = engine.veg_species_list(entity);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Cube");
+        assert_eq!(list[0].meshes.len(), 1);
+        let (instances, total) = engine.veg_instances(entity, 0.0, 0.0, 400.0, 4000).unwrap();
+        assert!(total > 500, "{total} instances grow by themselves");
+        assert_eq!(instances.len(), total as usize);
+
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: 110.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+        // Chunks are built a few a frame: draw until the picture settles.
+        let green = |engine: &mut Engine| {
+            let mut count = 0usize;
+            for _ in 0..16 {
+                let pixels = engine.render(320, 240).expect("a frame");
+                count = pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|px| {
+                        let (r, g, b) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+                        g > 40 && g > 2 * r && g > 2 * b
+                    })
+                    .count();
+            }
+            count
+        };
+        let before = green(&mut engine);
+        assert!(before > 300, "{before} green pixels");
+        assert!(engine.terrain_vegetation(entity).unwrap().gpu_bytes > 0);
+
+        // Erase the trees under a wide brush: they leave the picture; undo brings them back.
+        let round = engine
+            .builtin_brushes()
+            .into_iter()
+            .find(|b| b.name == "Round hard")
+            .expect("a round brush");
+        engine
+            .terrain_veg_paint_begin(
+                entity,
+                &VegBrush {
+                    shape: BrushPreset {
+                        radius_m: 300.0,
+                        strength: 1.0,
+                        ..round
+                    },
+                    tool: VegTool::Erase,
+                    species: 0,
+                    only_species: -1,
+                    per_100m2: 1.0,
+                    amount: 0.0,
+                    tint: [1.0; 3],
+                    respect_rules: true,
+                },
+            )
+            .expect("begin");
+        engine
+            .terrain_stroke_point([0.0, 0.0, 0.0], 1.0)
+            .expect("point");
+        let erased = engine.terrain_stroke_end().expect("end");
+        assert!(erased.record != 0);
+        let after = green(&mut engine);
+        assert!(after < before / 10, "{after} left of {before}");
+        engine.terrain_stroke_revert(erased.record).unwrap();
+        assert!(green(&mut engine) > before / 2);
+        engine.terrain_stroke_reapply(erased.record).unwrap();
+        assert!(green(&mut engine) < before / 10);
+        engine.terrain_stroke_revert(erased.record).unwrap();
+
+        // Hiding the species takes it out of the picture too.
+        let mut hidden = engine.veg_species_list(entity);
+        hidden[0].visible = false;
+        engine.veg_species_apply(entity, &hidden, 0).unwrap();
+        assert!(green(&mut engine) < before / 10);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Mean luminance of the pixels that are not the plants' green, and how many there are.
+    fn ground_luminance(pixels: &[u8]) -> (f64, usize) {
+        let mut sum = 0.0f64;
+        let mut n = 0usize;
+        for px in pixels.as_chunks::<4>().0 {
+            let (r, g, b) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+            if g > 40 && g > 2 * r && g > 2 * b {
+                continue;
+            }
+            sum +=
+                0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
+            n += 1;
+        }
+        (if n > 0 { sum / n as f64 } else { 0.0 }, n)
+    }
+
+    #[test]
+    fn vegetation_casts_shadows_on_the_ground_from_the_gpu_culled_lists() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() {
+            return; // a libcaffeine-capi from before C ABI 30
+        }
+        let root = std::env::temp_dir().join(format!("doppio-vegshadow-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cube = root.join("cube.obj");
+        write_cube_obj(&cube);
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-35.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Cube".to_owned(),
+            meshes: vec![cube.to_string_lossy().into_owned()],
+            density_per_ha: 150.0,
+            radius_m: 3.0,
+            min_scale: 6.0,
+            max_scale: 8.0,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 400.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 1.2,
+                distance: 110.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+        let render = |engine: &mut Engine| {
+            let mut last = Vec::new();
+            for _ in 0..16 {
+                last = engine.render(320, 240).expect("a frame");
+            }
+            last
+        };
+        let mut settings = engine.viewport_settings().unwrap();
+        settings.shadows = false;
+        engine.set_viewport_settings(settings).unwrap();
+        let (lit, lit_count) = ground_luminance(&render(&mut engine));
+        settings.shadows = true;
+        engine.set_viewport_settings(settings).unwrap();
+        let (shaded, shaded_count) = ground_luminance(&render(&mut engine));
+        eprintln!("ground luminance: {lit:.2} ({lit_count} px) without shadows, {shaded:.2} ({shaded_count} px) with");
+        assert!(lit_count > 5000 && shaded_count > 5000, "ground is visible");
+        assert!(
+            shaded < lit * 0.97,
+            "the plants shade the ground: {shaded} against {lit}"
+        );
+
+        // The control: with the species hidden the same two settings give the same ground, so the difference was the plants'.
+        let mut hidden = engine.veg_species_list(entity);
+        hidden[0].visible = false;
+        engine.veg_species_apply(entity, &hidden, 0).unwrap();
+        let (bare_shaded, _) = ground_luminance(&render(&mut engine));
+        settings.shadows = false;
+        engine.set_viewport_settings(settings).unwrap();
+        let (bare_lit, _) = ground_luminance(&render(&mut engine));
+        eprintln!("bare ground: {bare_lit:.2} without shadows, {bare_shaded:.2} with");
+        assert!(
+            (bare_shaded - bare_lit).abs() < bare_lit * 0.02,
+            "{bare_shaded} against {bare_lit}"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A UV sphere of radius 1 centred at y = 1 (`rings` x `segments` quads), one OBJ group: dense enough to have levels of detail.
+    fn write_sphere_obj(path: &std::path::Path, rings: u32, segments: u32) {
+        let mut text = String::new();
+        for r in 0..=rings {
+            let v = r as f32 / rings as f32;
+            let phi = v * std::f32::consts::PI;
+            for sgm in 0..=segments {
+                let u = sgm as f32 / segments as f32;
+                let theta = u * std::f32::consts::TAU;
+                let (x, y, z) = (phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
+                text.push_str(&format!(
+                    "v {x} {} {z}\nvn {x} {y} {z}\nvt {u} {v}\n",
+                    y + 1.0
+                ));
+            }
+        }
+        let stride = segments + 1;
+        for r in 0..rings {
+            for sgm in 0..segments {
+                let a = r * stride + sgm + 1;
+                let (b, c, d) = (a + 1, a + stride + 1, a + stride);
+                text.push_str(&format!("f {a}/{a}/{a} {c}/{c}/{c} {b}/{b}/{b}\nf {a}/{a}/{a} {d}/{d}/{d} {c}/{c}/{c}\n"));
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn the_gpu_culls_plants_and_picks_a_coarser_level_of_detail_with_distance() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() || engine.capi_version() < 35 {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("doppio-veglod-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let sphere = root.join("sphere.obj");
+        write_sphere_obj(&sphere, 24, 32); // 1 536 triangles
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [512.0, 512.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Sphere".to_owned(),
+            meshes: vec![sphere.to_string_lossy().into_owned()],
+            density_per_ha: 400.0,
+            radius_m: 2.0,
+            min_scale: 1.5,
+            max_scale: 2.5,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 600.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        let settle = |engine: &mut Engine, camera: Camera| {
+            engine.set_camera(camera).unwrap();
+            for _ in 0..24 {
+                engine.render(320, 240).expect("a frame");
+            }
+            engine
+                .veg_gpu_stats(entity)
+                .expect("the GPU counted the draws")
+        };
+
+        // Close: the whole mesh, and the GPU drops what is out of the frustum.
+        let near = settle(
+            &mut engine,
+            Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: 9.0,
+                focus: [0.0, 24.0, 0.0],
+            },
+        );
+        eprintln!("near: {near:?}");
+        assert!(near.instances_drawn > 0);
+        assert!(
+            near.instances_drawn < near.instances_before_culling,
+            "the frustum culled plants: {near:?}"
+        );
+        assert!(near.instances_by_level[0] > 0, "{near:?}");
+        let per_near = near.triangles_drawn as f64 / near.instances_drawn as f64;
+
+        // Far: the same plants with fewer triangles each.
+        let far = settle(
+            &mut engine,
+            Camera {
+                yaw: 0.0,
+                pitch: 0.6,
+                distance: 380.0,
+                focus: [0.0, 24.0, 0.0],
+            },
+        );
+        eprintln!("far: {far:?}");
+        assert!(far.instances_drawn > 100, "{far:?}");
+        let per_far = far.triangles_drawn as f64 / far.instances_drawn as f64;
+        assert!(
+            far.instances_by_level[1..].iter().sum::<u64>() > 0,
+            "a coarser level is used far away: {far:?}"
+        );
+        assert!(
+            per_far < per_near * 0.7,
+            "{per_far} triangles a plant far against {per_near} near"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Cost of drawing a million plants: `cargo test -p doppio-engine -- --ignored --nocapture a_million_plants`.
+    #[test]
+    #[ignore = "a benchmark: minutes of generation, prints numbers"]
+    fn a_million_plants_are_culled_and_drawn_on_the_gpu() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() || engine.capi_version() < 35 {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("doppio-vegmillion-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let sphere = root.join("sphere.obj");
+        write_sphere_obj(&sphere, 12, 16); // 384 triangles
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .expect("a light")
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [257, 257],
+                    size: [512.0, 512.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 257 * 257],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Sphere".to_owned(),
+            meshes: vec![sphere.to_string_lossy().into_owned()],
+            density_per_ha: 40_000.0,
+            radius_m: 0.12,
+            min_scale: 0.2,
+            max_scale: 0.3,
+            tint: [0.0, 1.0, 0.0],
+            max_distance_m: 900.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 0.5,
+                distance: 420.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+        let started = std::time::Instant::now();
+        let mut stats = None;
+        for frame in 0..1500 {
+            engine.render(1280, 720).expect("a frame");
+            if frame % 25 == 24 {
+                stats = engine.veg_gpu_stats(entity);
+                if let Some(s) = stats {
+                    if s.instances_before_culling > 900_000 && frame > 100 {
+                        break;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "filled after {:.1} s: {stats:?}",
+            started.elapsed().as_secs_f64()
+        );
+        let mut times = Vec::new();
+        for _ in 0..60 {
+            let t = std::time::Instant::now();
+            engine.render(1280, 720).expect("a frame");
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        eprintln!(
+            "frame ms: median {:.2}, p90 {:.2}, worst {:.2}",
+            times[30], times[54], times[59]
+        );
+        eprintln!(
+            "{:?} gpu bytes {}",
+            engine.veg_gpu_stats(entity),
+            engine.terrain_vegetation(entity).unwrap().gpu_bytes
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A unit cube standing on y = 0 whose bottom half and top half are two OBJ groups (two sub-meshes).
+    fn write_two_slot_cube(path: &std::path::Path) {
+        let mut text = String::new();
+        let corners = [
+            [-0.5, 0.0, -0.5],
+            [0.5, 0.0, -0.5],
+            [0.5, 1.0, -0.5],
+            [-0.5, 1.0, -0.5],
+            [-0.5, 0.0, 0.5],
+            [0.5, 0.0, 0.5],
+            [0.5, 1.0, 0.5],
+            [-0.5, 1.0, 0.5],
+        ];
+        for c in corners {
+            text.push_str(&format!("v {} {} {}\n", c[0], c[1], c[2]));
+        }
+        for n in ["0 0 -1", "0 0 1", "-1 0 0", "1 0 0", "0 -1 0", "0 1 0"] {
+            text.push_str(&format!("vn {n}\n"));
+        }
+        text.push_str("vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n");
+        // The sides in one group, the top in another: seen from above, the top is one colour and the sides the other.
+        for (group, faces) in [
+            (
+                "sides",
+                vec![
+                    ([1, 4, 3, 2], 1),
+                    ([5, 6, 7, 8], 2),
+                    ([1, 5, 8, 4], 3),
+                    ([2, 3, 7, 6], 4),
+                    ([1, 2, 6, 5], 5),
+                ],
+            ),
+            ("top", vec![([4, 8, 7, 3], 6)]),
+        ] {
+            text.push_str(&format!("usemtl {group}\n"));
+            for (quad, normal) in faces {
+                for tri in [[0, 1, 2], [0, 2, 3]] {
+                    text.push('f');
+                    for k in tri {
+                        text.push_str(&format!(" {}/{}/{}", quad[k], k + 1, normal));
+                    }
+                    text.push('\n');
+                }
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn each_sub_mesh_of_a_species_has_its_own_material_and_the_ground_adapts_the_plants() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_terrain_vegetation() {
+            return; // a libcaffeine-capi from before C ABI 31
+        }
+        let root = std::env::temp_dir().join(format!("doppio-veg-slots-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cube = root.join("cube.obj");
+        write_two_slot_cube(&cube);
+        let material = |name: &str, albedo: [f32; 4]| {
+            let path = root.join(name);
+            engine
+                .save_material(
+                    &path.to_string_lossy(),
+                    &Material {
+                        albedo,
+                        roughness: 0.9,
+                        ..Material::default()
+                    },
+                )
+                .unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let sides = material("sides.mat", [1.0, 0.0, 0.0, 1.0]);
+        let top = material("top.mat", [0.0, 0.0, 1.0, 1.0]);
+
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+        let entity = engine.create_entity("Ground").expect("entity");
+        engine
+            .set_terrain(
+                entity,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &vec![0.3; 129 * 129],
+                None,
+            )
+            .expect("terrain");
+        engine
+            .terrain_vegetation_enable(entity, true)
+            .expect("vegetation on");
+        let species = VegSpecies {
+            name: "Cube".to_owned(),
+            meshes: vec![cube.to_string_lossy().into_owned()],
+            slot_materials: vec![sides, top],
+            density_per_ha: 250.0,
+            radius_m: 3.0,
+            min_scale: 4.0,
+            max_scale: 4.5,
+            max_distance_m: 400.0,
+            ..VegSpecies::default()
+        };
+        engine
+            .veg_species_apply(entity, &[species], 0)
+            .expect("a species");
+        let read = engine.veg_species_list(entity);
+        assert_eq!(read[0].slot_materials.len(), 2);
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 0.9,
+                distance: 90.0,
+                focus: [0.0, 4.0, 0.0],
+            })
+            .unwrap();
+        let count = |engine: &mut Engine| {
+            let (mut red, mut blue) = (0usize, 0usize);
+            for _ in 0..16 {
+                let pixels = engine.render(320, 240).expect("a frame");
+                red = 0;
+                blue = 0;
+                for px in pixels.as_chunks::<4>().0 {
+                    let (r, g, b) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+                    if r > 60 && r > 2 * g && r > 2 * b {
+                        red += 1;
+                    }
+                    if b > 60 && b > 2 * r && b > 2 * g {
+                        blue += 1;
+                    }
+                }
+            }
+            (red, blue)
+        };
+        let (red, blue) = count(&mut engine);
+        assert!(red > 200, "{red} pixels of the sides' material");
+        assert!(blue > 100, "{blue} pixels of the top's material");
+
+        // The ground adapts the plants: on flat ground the slope mask is 0, and a species that shrinks to a fifth there is
+        // mostly gone from the picture. (Slope is a mask of the engine; no mask file is needed.)
+        let mut small = read.clone();
+        small[0].adapt = vec![VegAdapt {
+            mask: "slope".to_owned(),
+            target: VegAdaptTarget::Scale,
+            at0: [0.2, 0.0, 0.0],
+            at1: [1.0, 0.0, 0.0],
+        }];
+        engine.veg_species_apply(entity, &small, 0).unwrap();
+        let (shrunk_red, shrunk_blue) = count(&mut engine);
+        assert!(
+            shrunk_red < red / 3,
+            "{shrunk_red} sides pixels left of {red}"
+        );
+        assert!(
+            shrunk_blue < blue / 3,
+            "{shrunk_blue} top pixels left of {blue}"
+        );
+        std::fs::remove_dir_all(&root).ok();
     }
 }

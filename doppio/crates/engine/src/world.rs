@@ -1,4 +1,4 @@
-//! World Composer (C ABI v28), in plain Rust types: build a `.generator.world` composition over a baked terrain.
+//! World Composer (C ABI v32), in plain Rust types: build a `.generator.world` composition over a baked terrain.
 //!
 //! The engine does the whole build (references, water, scatter, edit layer, ground context) and returns data; the
 //! UI decides what to do with it (entities for a small world, an instance bake for a large one).
@@ -290,7 +290,7 @@ pub(crate) struct WorldFunctions {
 }
 
 impl WorldFunctions {
-    /// All of them, or `None` on a library older than v28.
+    /// All of them, or `None` on a library older than v32.
     pub(crate) fn load(library: &Library) -> Option<Self> {
         unsafe {
             Some(Self {
@@ -320,7 +320,7 @@ fn text(chars: &[c_char]) -> String {
         .into_owned()
 }
 
-const NEEDS_V28: &str = "the engine library needs C ABI v28 (World Composer)";
+const NEEDS_V32: &str = "the engine library needs C ABI v32 (World Composer)";
 
 /// The session-free half of the World Composer: copies of the world functions, nothing else. The C ABI library stays
 /// loaded for the process lifetime (`shared_library`), so a builder can be moved to a worker thread and outlive the
@@ -337,17 +337,17 @@ const _: fn() = || {
 };
 
 impl Engine {
-    /// A `WorldBuilder` for worker threads, or `None` on a library older than v28.
+    /// A `WorldBuilder` for worker threads, or `None` on a library older than v32.
     pub fn world_builder(&self) -> Option<WorldBuilder> {
         self.functions.world.map(|f| WorldBuilder { f })
     }
 
     fn builder(&self) -> Result<WorldBuilder, String> {
-        self.world_builder().ok_or_else(|| NEEDS_V28.to_owned())
+        self.world_builder().ok_or_else(|| NEEDS_V32.to_owned())
     }
 
     /// Builds a composition. `Err` only for a desc the engine refuses outright (a NUL in a string, mismatched
-    /// sizes, an engine without v28); a composition that does not build is `Ok` with `ok == false` and its errors.
+    /// sizes, an engine without v32); a composition that does not build is `Ok` with `ok == false` and its errors.
     pub fn world_build(&self, desc: &WorldBuildDesc) -> Result<WorldBuild, String> {
         self.builder()?.build(desc)
     }
@@ -787,7 +787,7 @@ mod tests {
             return;
         };
         if engine.functions.world.is_none() {
-            return; // a libcaffeine-capi from before C ABI 28
+            return; // a libcaffeine-capi from before C ABI 32
         }
         let desc = bowl();
         let world = engine.world_build(&desc).expect("build");
@@ -857,7 +857,7 @@ mod tests {
             return;
         };
         let Some(builder) = engine.world_builder() else {
-            return; // a libcaffeine-capi from before C ABI 28
+            return; // a libcaffeine-capi from before C ABI 32
         };
         let desc = bowl();
         let here = engine.world_build(&desc).expect("build");

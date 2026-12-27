@@ -1904,8 +1904,589 @@ TEST_CASE("C API terrain cursor: a ray meets the terrain and the brush outline h
     caffeine_session_destroy(session);
 }
 
+TEST_CASE("C API brushes: the built-in library, .brush text, stamp previews and a stroke with a preset", "[capi][terrain][brush]") {
+    const uint32_t count = caffeine_terrain_brush_count();
+    REQUIRE(count >= 56);
+    CaffeineBrushPreset first{};
+    REQUIRE(caffeine_terrain_brush_at(0, &first) == CAFFEINE_OK);
+    CHECK(std::string(first.name) == "Round soft");
+    CHECK(first.stamp_kind == CAFFEINE_STAMP_PROCEDURAL);
+    CHECK(std::string(first.stamp) == "round_soft");
+    CHECK(caffeine_terrain_brush_at(count, &first) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_terrain_brush_at(0, nullptr) == CAFFEINE_INVALID_ARGUMENT);
+
+    // Every mode has a brush.
+    bool seen[16] = {};
+    for (uint32_t i = 0; i < count; ++i) {
+        CaffeineBrushPreset p{};
+        REQUIRE(caffeine_terrain_brush_at(i, &p) == CAFFEINE_OK);
+        REQUIRE(p.mode >= 0);
+        REQUIRE(p.mode < 16);
+        seen[p.mode] = true;
+    }
+    for (bool mode : seen) CHECK(mode);
+
+    // A stamp preview.
+    std::vector<float> alpha(32 * 32);
+    REQUIRE(caffeine_terrain_brush_stamp("dome", 32, 0, alpha.data()) == CAFFEINE_OK);
+    CHECK(alpha[16 * 32 + 16] > 0.9f);
+    CHECK(alpha[0] == Approx(0.0f).margin(0.01f));
+    CHECK(caffeine_terrain_brush_stamp("nope", 32, 0, alpha.data()) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_terrain_brush_stamp("dome", 2, 0, alpha.data()) == CAFFEINE_INVALID_ARGUMENT);
+
+    // Text round trip, and the error of a bad line.
+    CaffeineBrushPreset custom{};
+    std::snprintf(custom.name, sizeof(custom.name), "%s", "Ridge");
+    custom.stamp_kind = CAFFEINE_STAMP_PROCEDURAL;
+    std::snprintf(custom.stamp, sizeof(custom.stamp), "%s", "ridged");
+    custom.stamp_size = 64;
+    custom.mode = CAFFEINE_BRUSH_TERRACE;
+    custom.radius_m = 12.0f;
+    custom.strength = 0.9f;
+    custom.step_m = 3.0f;
+    custom.symmetry = CAFFEINE_SYMMETRY_RADIAL;
+    custom.radial_count = 5;
+    custom.protect_count = 1;
+    std::snprintf(custom.protect[0].mask, sizeof(custom.protect[0].mask), "%s", "slope");
+    custom.protect[0].fall1 = 0.2f;
+    custom.protect[0].fall0 = 0.3f;
+    char text[4096];
+    REQUIRE(caffeine_terrain_brush_format(&custom, text, sizeof(text)) == CAFFEINE_OK);
+    CHECK(std::string(text).find("mode terrace") != std::string::npos);
+    CaffeineBrushPreset back{};
+    char error[128] = {};
+    REQUIRE(caffeine_terrain_brush_parse(text, &back, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(std::string(back.name) == "Ridge");
+    CHECK(back.mode == CAFFEINE_BRUSH_TERRACE);
+    CHECK(back.step_m == Approx(3.0f));
+    CHECK(back.symmetry == CAFFEINE_SYMMETRY_RADIAL);
+    CHECK(back.radial_count == 5);
+    CHECK(back.protect_count == 1);
+    CHECK(std::string(back.protect[0].mask) == "slope");
+    CHECK(caffeine_terrain_brush_parse("mode melt\n", &back, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(std::string(error).find("line 1") == 0);
+    CHECK(caffeine_terrain_brush_format(&custom, text, 8) == CAFFEINE_ERROR);
+
+    // A stroke with a built-in preset digs a crater into a terrain; undo restores it.
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129, 0.5f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+    CaffeineBrushPreset crater{};
+    for (uint32_t i = 0; i < count; ++i) {
+        REQUIRE(caffeine_terrain_brush_at(i, &crater) == CAFFEINE_OK);
+        if (std::string(crater.name) == "Crater") break;
+    }
+    REQUIRE(std::string(crater.name) == "Crater");
+    REQUIRE(caffeine_session_terrain_stroke_begin_preset(session, entity, &crater) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 0.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult result{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    CHECK(result.record != 0);
+    float centre = 0.0f, rim = 0.0f;
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f, 128.0f, &centre) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 9.5f, 128.0f, &rim) == CAFFEINE_OK);
+    CHECK(centre < 40.0f - 1.0f);  // a bowl
+    CHECK(rim > 40.0f);            // inside a raised rim
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f, 128.0f, &centre) == CAFFEINE_OK);
+    CHECK(centre == Approx(40.0f).margin(1e-3f));
+
+    // A stamp that cannot be made fails the call, and the open stroke is left alone.
+    CaffeineBrushPreset broken = crater;
+    broken.stamp_kind = CAFFEINE_STAMP_IMAGE;
+    std::snprintf(broken.stamp, sizeof(broken.stamp), "%s", "Textures/does-not-exist.png");
+    CHECK(caffeine_session_terrain_stroke_begin_preset(session, entity, &broken) == CAFFEINE_ERROR);
+    CHECK(caffeine_session_terrain_stroke_begin_preset(session, 9999u, &crater) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_session_terrain_stroke_begin_preset(session, entity, nullptr) == CAFFEINE_INVALID_ARGUMENT);
+    caffeine_session_destroy(session);
+}
+
+TEST_CASE("C API terrain layers: a palette, painting, auto-layering, removal and undo, and a scene round trip", "[capi][terrain][paint]") {
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129, 0.3f);
+    // A ramp on the right half: steep ground for the auto-layering.
+    for (int z = 0; z < 129; ++z) {
+        for (int x = 64; x < 129; ++x) heights[z * 129 + x] = 0.3f + static_cast<float>(x - 64) * 2.0f / 80.0f;
+    }
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+
+    // Layers are off until asked for; painting says so.
+    CaffeineTerrainLayers info{};
+    REQUIRE(caffeine_session_terrain_layers(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.enabled == 0);
+    CaffeinePaintBrush brush{};
+    CHECK(caffeine_session_terrain_paint_begin(session, entity, &brush) == CAFFEINE_ERROR);
+    CHECK(caffeine_session_terrain_layers_enable(session, 9999u, 1) == CAFFEINE_NOT_FOUND);
+
+    REQUIRE(caffeine_session_terrain_layers_enable(session, entity, 1) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_layers(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.enabled == 1);
+    CHECK(info.palette_count == 4);  // the terrain's four layers
+    CHECK(info.map_x >= 129);
+
+    CaffeinePaletteLayer layer{};
+    REQUIRE(caffeine_session_terrain_palette_layer(session, entity, 0, &layer) == CAFFEINE_OK);
+    CHECK(std::string(layer.name) == "Grass");
+    CHECK(layer.texels == info.map_x * info.map_z);  // everything is layer 0 to start with
+    CHECK(caffeine_session_terrain_palette_layer(session, entity, 99, &layer) == CAFFEINE_NOT_FOUND);
+
+    // Add a fifth layer by text; fewer layers than the palette has is refused.
+    size_t needed = 0;
+    REQUIRE(caffeine_session_terrain_palette_text(session, entity, nullptr, 0, &needed) == CAFFEINE_OK);
+    std::string text(needed, '\0');
+    REQUIRE(caffeine_session_terrain_palette_text(session, entity, text.data(), text.size(), nullptr) == CAFFEINE_OK);
+    text.resize(std::strlen(text.c_str()));
+    char error[200] = {};
+    uint32_t record = 0;
+    CHECK(caffeine_session_terrain_palette_apply(session, entity, "layer Only one\n", 0, &record, error, sizeof(error)) == CAFFEINE_ERROR);
+    CHECK(std::string(error).find("fewer layers") != std::string::npos);
+    CHECK(caffeine_session_terrain_palette_apply(session, entity, "layer A\n  tile many\n", 0, &record, error, sizeof(error)) == CAFFEINE_ERROR);
+    CHECK(std::string(error).find("line 2") != std::string::npos);
+    REQUIRE(caffeine_session_terrain_palette_apply(session, entity, (text + "layer Snow\n  tile 3\n  tint 0.9 0.9 1\n").c_str(), 0, &record, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(record != 0);
+    REQUIRE(caffeine_session_terrain_layers(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.palette_count == 5);
+    const uint32_t addRecord = record;
+
+    // An edit that continues folds into its record: one undo step for a whole slider drag.
+    {
+        std::string edited = text + "layer Snow\n  tile 3.5\n  tint 0.9 0.9 1\n";
+        uint32_t merged = 0;
+        REQUIRE(caffeine_session_terrain_palette_apply(session, entity, edited.c_str(), addRecord, &merged, error, sizeof(error)) == CAFFEINE_OK);
+        CHECK(merged == addRecord);
+        CaffeinePaletteLayer snow{};
+        REQUIRE(caffeine_session_terrain_palette_layer(session, entity, 4, &snow) == CAFFEINE_OK);
+        CHECK(snow.tile_size_m == Approx(3.5f));
+        // Without a record to fold into, a new one is made.
+        edited = text + "layer Snow\n  tile 4\n  tint 0.9 0.9 1\n";
+        REQUIRE(caffeine_session_terrain_palette_apply(session, entity, edited.c_str(), 0, &merged, error, sizeof(error)) == CAFFEINE_OK);
+        CHECK(merged != addRecord);
+        // A record that is not a palette edit of this terrain is not folded into.
+        edited = text + "layer Snow\n  tile 5\n  tint 0.9 0.9 1\n";
+        uint32_t again = 0;
+        REQUIRE(caffeine_session_terrain_palette_apply(session, entity, edited.c_str(), 987654u, &again, error, sizeof(error)) == CAFFEINE_OK);
+        CHECK(again != 987654u);
+        // Undoing the folded record puts back the palette as it was before the first edit of the drag.
+        REQUIRE(caffeine_session_terrain_stroke_revert(session, again) == CAFFEINE_OK);
+        REQUIRE(caffeine_session_terrain_stroke_revert(session, merged) == CAFFEINE_OK);
+        REQUIRE(caffeine_session_terrain_palette_layer(session, entity, 4, &snow) == CAFFEINE_OK);
+        CHECK(snow.tile_size_m == Approx(3.5f));
+        REQUIRE(caffeine_session_terrain_stroke_reapply(session, merged) == CAFFEINE_OK);
+        REQUIRE(caffeine_session_terrain_stroke_reapply(session, again) == CAFFEINE_OK);
+        // Settle on the 3 m tile the rest of this case expects.
+        edited = text + "layer Snow\n  tile 3\n  tint 0.9 0.9 1\n";
+        REQUIRE(caffeine_session_terrain_palette_apply(session, entity, edited.c_str(), 0, &merged, error, sizeof(error)) == CAFFEINE_OK);
+    }
+
+    // Paint layer 4 with a round brush.
+    CaffeineBrushPreset round{};
+    for (uint32_t i = 0; i < caffeine_terrain_brush_count(); ++i) {
+        REQUIRE(caffeine_terrain_brush_at(i, &round) == CAFFEINE_OK);
+        if (std::string(round.name) == "Round hard") break;
+    }
+    brush.shape = round;
+    brush.shape.radius_m = 12.0f;
+    brush.shape.strength = 1.0f;
+    brush.mode = CAFFEINE_PAINT_PAINT;
+    brush.layer = 4;
+    CHECK(caffeine_session_terrain_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    CaffeineBrushPreset keep = round;
+    (void)keep;
+    REQUIRE(caffeine_session_terrain_stroke_point(session, -40.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, -30.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult result{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    CHECK(result.record != 0);
+    CHECK(result.stamps >= 2);
+    CaffeineLayerSample sample{};
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 4);
+    CHECK(sample.weight[0] == Approx(1.0f));
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, 40.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 0);
+    CHECK(caffeine_session_terrain_layer_at(session, entity, 5000.0, 0.0, 0.0, &sample) == CAFFEINE_NOT_FOUND);
+
+    // Undo and redo a paint stroke by its record, the same calls as for a height stroke.
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 0);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 4);
+
+    // Bad paint requests.
+    CaffeinePaintBrush wrong = brush;
+    wrong.layer = 77;
+    CHECK(caffeine_session_terrain_paint_begin(session, entity, &wrong) == CAFFEINE_INVALID_ARGUMENT);
+    wrong = brush;
+    wrong.mode = 9;
+    CHECK(caffeine_session_terrain_paint_begin(session, entity, &wrong) == CAFFEINE_INVALID_ARGUMENT);
+
+    // Auto-layering: layer 1 (rock) on steep ground, layer 0 elsewhere. One undoable edit.
+    uint32_t autoRecord = 0;
+    CHECK(caffeine_session_terrain_autolayer(session, entity, "class 1 base 1\n  slope 0.3 0.4 1 1\n", 0, nullptr, &autoRecord, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(autoRecord != 0);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, 40.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 1);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 0);  // the rules repaint everything they cover, even the stroke
+    CHECK(caffeine_session_terrain_autolayer(session, entity, "class 9 base 1\n", 0, nullptr, &autoRecord, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(std::string(error).find("class 9") != std::string::npos);
+    CHECK(caffeine_session_terrain_autolayer(session, entity, "slope 1 2 3 4\n", 0, nullptr, &autoRecord, error, sizeof(error)) == CAFFEINE_ERROR);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, autoRecord == 0 ? 0u : autoRecord) != CAFFEINE_OK);  // a failed call left no record
+    // (The earlier auto-layering's record is the one before the failed calls.)
+
+    // Removing a layer renumbers the painting; undo puts both back.
+    uint32_t removeRecord = 0;
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, result.record) == CAFFEINE_OK);  // layer 4 painted again at the old spot
+    REQUIRE(caffeine_session_terrain_palette_remove(session, entity, 2, &removeRecord) == CAFFEINE_OK);
+    CHECK(removeRecord != 0);
+    REQUIRE(caffeine_session_terrain_layers(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.palette_count == 4);
+    uint32_t unused = 0;
+    CHECK(caffeine_session_terrain_palette_remove(session, 9999u, 0, &unused) == CAFFEINE_NOT_FOUND);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 3);  // layer 4 is layer 3 now
+    uint32_t afterRemove = 0;
+    REQUIRE(caffeine_session_terrain_palette_remove(session, entity, 3, &afterRemove) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, afterRemove) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, removeRecord) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_layers(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.palette_count == 5);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 4);
+    // The last layer cannot be removed.
+    (void)addRecord;
+
+    // A layer move renumbers too.
+    uint32_t moveRecord = 0;
+    REQUIRE(caffeine_session_terrain_palette_move(session, entity, 4, 0, &moveRecord) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_palette_layer(session, entity, 0, &layer) == CAFFEINE_OK);
+    CHECK(std::string(layer.name) == "Snow");
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, -35.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 0);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, moveRecord) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_palette_layer(session, entity, 0, &layer) == CAFFEINE_OK);
+    CHECK(std::string(layer.name) == "Grass");
+
+    // The scene saves the palette and the layer map with the terrain, and a new session reads them back.
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "caffeine_layers_project";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Scenes");
+    const std::string scene = (root / "Scenes" / "main.caf").string();
+    REQUIRE(caffeine_session_save_scene(session, scene.c_str()) == CAFFEINE_OK);
+    CHECK(std::filesystem::exists(root / "terrain"));
+    bool foundPalette = false, foundMap = false;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        foundPalette |= entry.path().extension() == ".terrainpalette";
+        foundMap |= entry.path().extension() == ".terrainlayers";
+    }
+    CHECK(foundPalette);
+    CHECK(foundMap);
+    caffeine_session_destroy(session);
+
+    CaffeineSession* second = caffeine_session_create();
+    REQUIRE(caffeine_session_load_scene(second, scene.c_str()) == CAFFEINE_OK);
+    CaffeineEntity loaded = 0;
+    bool haveGround = false;
+    for (uint32_t i = 0; i < caffeine_session_entity_count(second); ++i) {
+        CaffeineEntityInfo entityInfo{};
+        if (caffeine_session_entity_at(second, i, &entityInfo) == CAFFEINE_OK && std::string(entityInfo.name) == "Ground") {
+            loaded = entityInfo.id;
+            haveGround = true;
+        }
+    }
+    REQUIRE(haveGround);
+    CaffeineTerrainLayers back{};
+    REQUIRE(caffeine_session_terrain_layers(second, loaded, &back) == CAFFEINE_OK);
+    CHECK(back.enabled == 1);
+    CHECK(back.palette_count == 5);
+    CaffeineLayerSample again{};
+    REQUIRE(caffeine_session_terrain_layer_at(second, loaded, -35.0, 0.0, 0.0, &again) == CAFFEINE_OK);
+    CHECK(again.layer[0] == 4);
+    caffeine_session_destroy(second);
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("C API terrain vegetation: species, procedural and painted instances, edits, undo and a scene round trip", "[capi][terrain][vegetation]") {
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129, 0.3f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+
+    // Off until asked for; every call says so.
+    CaffeineVegInfo info{};
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.enabled == 0);
+    CaffeineVegBrush brush{};
+    CHECK(caffeine_session_terrain_veg_paint_begin(session, entity, &brush) == CAFFEINE_ERROR);
+    CHECK(caffeine_session_terrain_vegetation_enable(session, 9999u, 1) == CAFFEINE_NOT_FOUND);
+    REQUIRE(caffeine_session_terrain_vegetation_enable(session, entity, 1) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.enabled == 1);
+    CHECK(info.species_count == 0);
+
+    // Two species: a pine that grows by itself on flat ground and a rock that is only ever placed by hand.
+    CaffeineVegSpecies pine{};
+    std::snprintf(pine.name, sizeof(pine.name), "%s", "Pine");
+    pine.mesh_count = 2;
+    std::snprintf(pine.meshes[0], sizeof(pine.meshes[0]), "%s", "Meshes/pine_a.obj");
+    std::snprintf(pine.meshes[1], sizeof(pine.meshes[1]), "%s", "Meshes/pine_b.obj");
+    pine.density_per_ha = 300.0f;
+    pine.radius_m = 2.0f;
+    pine.priority = 1;
+    pine.min_scale = 0.8f;
+    pine.max_scale = 1.2f;
+    pine.tilt = 0.15f;
+    pine.tint_jitter = 0.05f;
+    pine.tint[0] = pine.tint[1] = pine.tint[2] = 1.0f;
+    pine.max_distance_m = 300.0f;
+    pine.procedural = 1;
+    pine.visible = 1;
+    CaffeineVegSpecies rock = pine;
+    std::snprintf(rock.name, sizeof(rock.name), "%s", "Rock");
+    rock.mesh_count = 1;
+    std::snprintf(rock.meshes[0], sizeof(rock.meshes[0]), "%s", "Meshes/rock.obj");
+    rock.density_per_ha = 0.0f;
+    rock.radius_m = 1.5f;
+    rock.priority = 5;
+    rock.procedural = 0;
+    std::vector<CaffeineVegSpecies> list = {pine, rock};
+    char error[200] = {};
+    uint32_t record = 0;
+    CHECK(caffeine_session_terrain_veg_species_apply(session, entity, list.data(), 2, 0, &record, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(record != 0);
+    const uint32_t addRecord = record;
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.species_count == 2);
+    CaffeineVegSpecies back{};
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CHECK(std::string(back.name) == "Pine");
+    CHECK(back.uid != 0);
+    CHECK(back.mesh_count == 2);
+    CHECK(back.density_per_ha == Approx(300.0f));
+    CHECK(caffeine_session_terrain_veg_species(session, entity, 2, &back) == CAFFEINE_NOT_FOUND);
+
+    // Slot materials, the recipe hash and adaptation go through the struct and come back.
+    {
+        CaffeineVegSpecies rich = list[0];
+        rich.slot_material_count = 2;
+        std::snprintf(rich.slot_materials[0], sizeof(rich.slot_materials[0]), "%s", "Materials/bark.mat");
+        std::snprintf(rich.slot_materials[1], sizeof(rich.slot_materials[1]), "%s", "Materials/needles.mat");
+        std::snprintf(rich.recipe, sizeof(rich.recipe), "%s", "Nature/Pine.generator.nature");
+        rich.recipe_hash = 0xABCDEF0123456789ull;
+        rich.adapt_count = 2;
+        std::snprintf(rich.adapt[0].mask, sizeof(rich.adapt[0].mask), "%s", "slope");
+        rich.adapt[0].target = 0;
+        rich.adapt[0].at0[0] = 1.0f;
+        rich.adapt[0].at1[0] = 0.4f;
+        std::snprintf(rich.adapt[1].mask, sizeof(rich.adapt[1].mask), "%s", "height");
+        rich.adapt[1].target = 1;
+        rich.adapt[1].at0[1] = 1.0f;
+        rich.adapt[1].at1[1] = 0.6f;
+        std::vector<CaffeineVegSpecies> richList = {rich, list[1]};
+        uint32_t richRecord = 0;
+        REQUIRE(caffeine_session_terrain_veg_species_apply(session, entity, richList.data(), 2, 0, &richRecord, error, sizeof(error)) == CAFFEINE_OK);
+        CHECK(richRecord != 0);
+        CaffeineVegSpecies readBack{};
+        REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &readBack) == CAFFEINE_OK);
+        CHECK(readBack.slot_material_count == 2);
+        CHECK(std::string(readBack.slot_materials[1]) == "Materials/needles.mat");
+        CHECK(readBack.recipe_hash == 0xABCDEF0123456789ull);
+        CHECK(std::string(readBack.recipe) == "Nature/Pine.generator.nature");
+        CHECK(readBack.adapt_count == 2);
+        CHECK(std::string(readBack.adapt[0].mask) == "slope");
+        CHECK(readBack.adapt[0].at1[0] == Approx(0.4f));
+        CHECK(readBack.adapt[1].target == 1);
+        REQUIRE(caffeine_session_terrain_stroke_revert(session, richRecord) == CAFFEINE_OK);
+        REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &readBack) == CAFFEINE_OK);
+        CHECK(readBack.slot_material_count == 0);
+        CHECK(readBack.adapt_count == 0);
+    }
+
+    // A bad edit is refused with the reason.
+    CaffeineVegSpecies bad = list[0];
+    bad.min_scale = 3.0f;
+    bad.max_scale = 1.0f;
+    list[0] = bad;
+    CHECK(caffeine_session_terrain_veg_species_apply(session, entity, list.data(), 2, 0, &record, error, sizeof(error)) == CAFFEINE_ERROR);
+    CHECK(std::string(error).find("scale") != std::string::npos);
+
+    // The procedural pines are there: about 300 per hectare, 6.5 ha.
+    std::vector<CaffeineVegInstance> found(20000);
+    uint32_t count = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 400.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    CHECK(count > 1200);
+    CHECK(count < 2800);
+    bool allPines = true;
+    for (uint32_t i = 0; i < std::min<uint32_t>(count, 20000); ++i) allPines &= found[i].species == 0 && found[i].manual == 0;
+    CHECK(allPines);
+    // A pine edit by uid keeps its instances; dragging a slider folds into one record.
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CaffeineVegSpecies edited = back;
+    edited.max_distance_m = 120.0f;
+    CaffeineVegSpecies rockBack{};
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 1, &rockBack) == CAFFEINE_OK);
+    std::vector<CaffeineVegSpecies> both = {edited, rockBack};
+    uint32_t merged = 0;
+    REQUIRE(caffeine_session_terrain_veg_species_apply(session, entity, both.data(), 2, addRecord, &merged, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(merged == addRecord);
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CHECK(back.max_distance_m == Approx(120.0f));
+    uint32_t countAfter = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 400.0f, found.data(), static_cast<uint32_t>(found.size()), &countAfter) == CAFFEINE_OK);
+    CHECK(countAfter == count);
+
+    // Paint rocks by hand with the round brush.
+    CaffeineBrushPreset round{};
+    for (uint32_t i = 0; i < caffeine_terrain_brush_count(); ++i) {
+        REQUIRE(caffeine_terrain_brush_at(i, &round) == CAFFEINE_OK);
+        if (std::string(round.name) == "Round hard") break;
+    }
+    brush.shape = round;
+    brush.shape.radius_m = 12.0f;
+    brush.shape.strength = 1.0f;
+    brush.tool = CAFFEINE_VEG_PAINT;
+    brush.species = 1;
+    brush.only_species = -1;
+    brush.per_100m2 = 6.0f;
+    brush.respect_rules = 1;
+    CHECK(caffeine_session_terrain_veg_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 0.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 20.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult result{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    CHECK(result.record != 0);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    const uint64_t painted = info.manual_instances;
+    CHECK(painted > 10);
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 1, &rockBack) == CAFFEINE_OK);
+    CHECK(rockBack.manual_instances == painted);
+
+    // Undo and redo the stroke by its record, the same calls as for a height stroke.
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.manual_instances == 0);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.manual_instances == painted);
+
+    // Erase pines under the brush: an override, not a deletion; undo gives them back.
+    uint32_t pinesBefore = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 30.0f, found.data(), static_cast<uint32_t>(found.size()), &pinesBefore) == CAFFEINE_OK);
+    CaffeineVegBrush erase = brush;
+    erase.tool = CAFFEINE_VEG_ERASE;
+    erase.only_species = 0;
+    erase.shape.radius_m = 40.0f;
+    REQUIRE(caffeine_session_terrain_veg_paint_begin(session, entity, &erase) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 0.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult erased{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &erased) == CAFFEINE_OK);
+    uint32_t pinesAfter = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 30.0f, found.data(), static_cast<uint32_t>(found.size()), &pinesAfter) == CAFFEINE_OK);
+    CHECK(pinesAfter < pinesBefore);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.overrides > 0);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, erased.record) == CAFFEINE_OK);
+    uint32_t pinesBack = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 30.0f, found.data(), static_cast<uint32_t>(found.size()), &pinesBack) == CAFFEINE_OK);
+    CHECK(pinesBack == pinesBefore);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, erased.record) == CAFFEINE_OK);
+
+    // Bad requests.
+    CaffeineVegBrush wrong = brush;
+    wrong.species = 9;
+    CHECK(caffeine_session_terrain_veg_paint_begin(session, entity, &wrong) == CAFFEINE_INVALID_ARGUMENT);
+    wrong = brush;
+    wrong.tool = 12;
+    CHECK(caffeine_session_terrain_veg_paint_begin(session, entity, &wrong) == CAFFEINE_INVALID_ARGUMENT);
+
+    // Bake the pines: the same trees, now manual; the procedural source of the species is off; undo restores it.
+    uint32_t bakeRecord = 0;
+    REQUIRE(caffeine_session_terrain_veg_bake(session, entity, 0, &bakeRecord) == CAFFEINE_OK);
+    CHECK(bakeRecord != 0);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.manual_instances > painted + 1000);
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CHECK(back.procedural == 0);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, bakeRecord) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.manual_instances == painted);
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CHECK(back.procedural == 1);
+
+    // A new seed grows another forest.
+    uint32_t seedRecord = 0;
+    REQUIRE(caffeine_session_terrain_veg_reseed(session, entity, 777, &seedRecord) == CAFFEINE_OK);
+    CHECK(seedRecord != 0);
+    std::vector<CaffeineVegInstance> other(20000);
+    uint32_t otherCount = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 30.0f, other.data(), static_cast<uint32_t>(other.size()), &otherCount) == CAFFEINE_OK);
+    CHECK(other[0].id != found[0].id);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, seedRecord) == CAFFEINE_OK);
+
+    // The scene saves the vegetation next to the terrain; a new session reads it back.
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "caffeine_vegetation_project";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Scenes");
+    const std::string scene = (root / "Scenes" / "main.caf").string();
+    REQUIRE(caffeine_session_save_scene(session, scene.c_str()) == CAFFEINE_OK);
+    bool foundFile = false;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) foundFile |= entry.path().extension() == ".terrainveg";
+    CHECK(foundFile);
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    const uint64_t manualNow = info.manual_instances;
+    caffeine_session_destroy(session);
+
+    CaffeineSession* second = caffeine_session_create();
+    REQUIRE(caffeine_session_load_scene(second, scene.c_str()) == CAFFEINE_OK);
+    CaffeineEntity loaded = 0;
+    bool haveGround = false;
+    for (uint32_t i = 0; i < caffeine_session_entity_count(second); ++i) {
+        CaffeineEntityInfo entityInfo{};
+        if (caffeine_session_entity_at(second, i, &entityInfo) == CAFFEINE_OK && std::string(entityInfo.name) == "Ground") {
+            loaded = entityInfo.id;
+            haveGround = true;
+        }
+    }
+    REQUIRE(haveGround);
+    CaffeineVegInfo loadedInfo{};
+    REQUIRE(caffeine_session_terrain_vegetation(second, loaded, &loadedInfo) == CAFFEINE_OK);
+    CHECK(loadedInfo.enabled == 1);
+    CHECK(loadedInfo.species_count == 2);
+    CHECK(loadedInfo.manual_instances == manualNow);
+    uint32_t loadedPines = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(second, loaded, 0.0, 0.0, 30.0f, found.data(), static_cast<uint32_t>(found.size()), &loadedPines) == CAFFEINE_OK);
+    CHECK(loadedPines == pinesAfter);  // the erase override came back too
+    caffeine_session_destroy(second);
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("C API builds a World Composer composition without a session", "[capi][world]") {
-    CHECK(caffeine_capi_version() >= 28);
+    CHECK(caffeine_capi_version() >= 32);
     constexpr uint32_t N = 65;
     std::vector<float> heights(N * N);
     std::vector<uint8_t> wetness(N * N);
@@ -2044,4 +2625,341 @@ TEST_CASE("C API builds a World Composer composition without a session", "[capi]
     CHECK(caffeine_world_check(graph, error, sizeof(error)) == CAFFEINE_OK);
     CHECK(caffeine_world_check("class oak\n", error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
     CHECK(std::string(error).find("no `terrain`") != std::string::npos);
+}
+
+TEST_CASE("C API painted masks: create, paint, edit, undo, vegetation that follows the mask, and a scene round trip", "[capi][terrain][mask]") {
+    CHECK(caffeine_capi_version() >= 33);
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129, 0.3f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+
+    // Make a mask (the terrain's own grid), with the reason when it is refused.
+    char error[200] = {};
+    uint32_t created = 0;
+    CHECK(caffeine_session_terrain_mask_create(session, entity, "slope", 0, 0, 0.0f, nullptr, &created, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(std::string(error).find("built-in") != std::string::npos);
+    CHECK(caffeine_session_terrain_mask_create(session, 9999u, "wet", 0, 0, 0.0f, nullptr, &created, error, sizeof(error)) == CAFFEINE_NOT_FOUND);
+    REQUIRE(caffeine_session_terrain_mask_create(session, entity, "wet", 0, 0, 0.0f, nullptr, &created, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(created != 0);
+    CaffeineTerrainMaskInfo maskInfo{};
+    uint32_t maskCount = 0;
+    REQUIRE(caffeine_session_terrain_mask_count(session, entity, &maskCount) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask_at(session, entity, maskCount - 1, &maskInfo) == CAFFEINE_OK);
+    CHECK(std::string(maskInfo.name) == "wet");
+    CHECK(maskInfo.resolution_x == 129);
+    CHECK(caffeine_session_terrain_mask_create(session, entity, "wet", 0, 0, 0.0f, nullptr, &created, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+
+    // A pine that grows only where the mask is 1: none until the mask is painted.
+    REQUIRE(caffeine_session_terrain_vegetation_enable(session, entity, 1) == CAFFEINE_OK);
+    CaffeineVegSpecies pine{};
+    std::snprintf(pine.name, sizeof(pine.name), "%s", "Pine");
+    pine.mesh_count = 1;
+    std::snprintf(pine.meshes[0], sizeof(pine.meshes[0]), "%s", "Meshes/pine.obj");
+    pine.density_per_ha = 400.0f;
+    pine.radius_m = 2.0f;
+    pine.priority = 1;
+    pine.min_scale = 0.9f;
+    pine.max_scale = 1.1f;
+    pine.tint[0] = pine.tint[1] = pine.tint[2] = 1.0f;
+    pine.max_distance_m = 300.0f;
+    pine.procedural = 1;
+    pine.visible = 1;
+    pine.rule_count = 1;
+    std::snprintf(pine.rules[0].mask, sizeof(pine.rules[0].mask), "%s", "wet");
+    pine.rules[0].rise0 = 0.4f;
+    pine.rules[0].rise1 = 0.6f;
+    pine.rules[0].fall1 = 1.0f;
+    pine.rules[0].fall0 = 1.0f;
+    uint32_t speciesRecord = 0;
+    REQUIRE(caffeine_session_terrain_veg_species_apply(session, entity, &pine, 1, 0, &speciesRecord, error, sizeof(error)) == CAFFEINE_OK);
+    std::vector<CaffeineVegInstance> found(20000);
+    uint32_t dry = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 400.0f, found.data(), static_cast<uint32_t>(found.size()), &dry) == CAFFEINE_OK);
+    CHECK(dry == 0);
+
+    // Paint it by hand with the round brush.
+    CaffeineMaskBrush brush{};
+    for (uint32_t i = 0; i < caffeine_terrain_brush_count(); ++i) {
+        REQUIRE(caffeine_terrain_brush_at(i, &brush.shape) == CAFFEINE_OK);
+        if (std::string(brush.shape.name) == "Round hard") break;
+    }
+    brush.shape.radius_m = 30.0f;
+    brush.shape.strength = 1.0f;
+    brush.mode = CAFFEINE_MASK_PAINT;
+    brush.value = 1.0f;
+    std::snprintf(brush.mask, sizeof(brush.mask), "%s", "slope");
+    CHECK(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_INVALID_ARGUMENT);  // built-in: not paintable
+    std::snprintf(brush.mask, sizeof(brush.mask), "%s", "nothing");
+    CHECK(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_NOT_FOUND);
+    std::snprintf(brush.mask, sizeof(brush.mask), "%s", "wet");
+    brush.mode = 7;
+    CHECK(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_INVALID_ARGUMENT);
+    brush.mode = CAFFEINE_MASK_PAINT;
+    REQUIRE(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    uint32_t stamps = 0;
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 0.0, 0.0, 0.0, 1.0f, &stamps) == CAFFEINE_OK);
+    CHECK(stamps == 1);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 10.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult result{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    CHECK(result.record != 0);
+    CHECK(result.has_region == 1);
+
+    // The mask reads 1 under the stroke (metres from the corner: the centre is at 128) and 0 away from it.
+    float value = -1.0f;
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(1.0f));
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 20.0f, 20.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(0.0f));
+
+    // The pines grow on the painted ground only.
+    uint32_t wet = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 400.0f, found.data(), static_cast<uint32_t>(found.size()), &wet) == CAFFEINE_OK);
+    CHECK(wet > 10);
+    for (uint32_t i = 0; i < std::min<uint32_t>(wet, 20000); ++i) {
+        CHECK(std::fabs(found[i].x) < 50.0f);
+        CHECK(std::fabs(found[i].z) < 50.0f);
+    }
+
+    // Undo and redo the stroke by its record, the same calls as for a height stroke.
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(0.0f));
+    uint32_t afterUndo = 0;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 400.0f, found.data(), static_cast<uint32_t>(found.size()), &afterUndo) == CAFFEINE_OK);
+    CHECK(afterUndo == 0);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(1.0f));
+
+    // Erase a part of it; a stroke that changes nothing leaves no record.
+    brush.mode = CAFFEINE_MASK_ERASE;
+    REQUIRE(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 0.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult erased{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &erased) == CAFFEINE_OK);
+    CHECK(erased.record != 0);
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(0.0f));
+    REQUIRE(caffeine_session_terrain_mask_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 100.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult nothing{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &nothing) == CAFFEINE_OK);
+    CHECK(nothing.record == 0);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, erased.record) == CAFFEINE_OK);
+
+    // Fill, invert and delete are one step each.
+    uint32_t fill = 0, invert = 0, noop = 0;
+    CHECK(caffeine_session_terrain_mask_edit(session, entity, "slope", CAFFEINE_MASK_OP_FILL, 1.0f, &fill) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(caffeine_session_terrain_mask_edit(session, entity, "nothing", CAFFEINE_MASK_OP_FILL, 1.0f, &fill) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_session_terrain_mask_edit(session, entity, "wet", 9, 1.0f, &fill) == CAFFEINE_INVALID_ARGUMENT);
+    REQUIRE(caffeine_session_terrain_mask_edit(session, entity, "wet", CAFFEINE_MASK_OP_INVERT, 0.0f, &invert) == CAFFEINE_OK);
+    CHECK(invert != 0);
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(0.0f));
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "wet", 20.0f, 20.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(1.0f));
+    REQUIRE(caffeine_session_terrain_mask_edit(session, entity, "wet", CAFFEINE_MASK_OP_INVERT, 0.0f, &noop) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask_edit(session, entity, "wet", CAFFEINE_MASK_OP_FILL, 1.0f, &fill) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask_edit(session, entity, "wet", CAFFEINE_MASK_OP_FILL, 1.0f, &noop) == CAFFEINE_OK);
+    CHECK(noop == 0);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, fill) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, invert) == CAFFEINE_OK);
+
+    // The scene saves the painted mask with the terrain, and a new session reads it back.
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "caffeine_painted_mask_project";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Scenes");
+    const std::string scene = (root / "Scenes" / "main.caf").string();
+    REQUIRE(caffeine_session_save_scene(session, scene.c_str()) == CAFFEINE_OK);
+    caffeine_session_destroy(session);
+
+    CaffeineSession* second = caffeine_session_create();
+    REQUIRE(caffeine_session_load_scene(second, scene.c_str()) == CAFFEINE_OK);
+    CaffeineEntity loaded = 0;
+    bool haveGround = false;
+    for (uint32_t i = 0; i < caffeine_session_entity_count(second); ++i) {
+        CaffeineEntityInfo info{};
+        if (caffeine_session_entity_at(second, i, &info) == CAFFEINE_OK && std::string(info.name) == "Ground") {
+            loaded = info.id;
+            haveGround = true;
+        }
+    }
+    REQUIRE(haveGround);
+    REQUIRE(caffeine_session_terrain_mask(second, loaded, "wet", 128.0f, 128.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(1.0f));
+    REQUIRE(caffeine_session_terrain_mask(second, loaded, "wet", 20.0f, 20.0f, &value) == CAFFEINE_OK);
+    CHECK(value == Approx(0.0f));
+    caffeine_session_destroy(second);
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("C API roads and rivers by spline: one undoable edit that shapes the ground, paints a layer and writes a mask", "[capi][terrain][spline]") {
+    CHECK(caffeine_capi_version() >= 34);
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129);
+    for (int z = 0; z < 129; ++z) {
+        for (int x = 0; x < 129; ++x) heights[z * 129 + x] = (30.0f + 10.0f * std::sin(static_cast<float>(x) * 2.0f * 0.08f)) / 80.0f;
+    }
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_layers_enable(session, entity, 1) == CAFFEINE_OK);
+
+    // World space is centred on the terrain: x and z run from -128 to 128.
+    CaffeineSplinePoint points[3] = {{-100.0, 0.0, 0.0, 0.0f}, {0.0, 0.0, 0.0, 0.0f}, {100.0, 0.0, 0.0, 0.0f}};
+    CaffeineSplineDesc desc{};
+    desc.kind = CAFFEINE_SPLINE_ROAD;
+    desc.width_m = 6.0f;
+    desc.shoulder_m = 5.0f;
+    desc.smooth_m = 80.0f;
+    desc.max_grade = 0.03f;
+    desc.layer = 2;
+    desc.layer_strength = 1.0f;
+    std::snprintf(desc.mask, sizeof(desc.mask), "%s", "road");
+
+    // The preview changes nothing.
+    uint32_t sampleCount = 0;
+    REQUIRE(caffeine_session_terrain_spline_sample(session, entity, &desc, points, 3, 5.0f, nullptr, 0, &sampleCount) == CAFFEINE_OK);
+    CHECK(sampleCount > 30);
+    std::vector<CaffeineSplineSample> preview(sampleCount);
+    REQUIRE(caffeine_session_terrain_spline_sample(session, entity, &desc, points, 3, 5.0f, preview.data(), sampleCount, &sampleCount) == CAFFEINE_OK);
+    CHECK(preview.front().x == Approx(-100.0f).margin(0.5f));
+    CHECK(preview.back().x == Approx(100.0f).margin(0.5f));
+    CHECK(preview.back().along_m == Approx(200.0f).margin(2.0f));
+    float before = 0.0f;
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 20.0f, 128.0f, &before) == CAFFEINE_OK);
+    uint32_t maskCount = 0;
+    REQUIRE(caffeine_session_terrain_mask_count(session, entity, &maskCount) == CAFFEINE_OK);
+    CHECK(maskCount == 3);  // only the built-ins
+
+    // Refusals say why and change nothing.
+    char error[200] = {};
+    uint32_t record = 0;
+    CaffeineSplineDesc bad = desc;
+    bad.mask[0] = 0;
+    bad.layer = 40;
+    CHECK(caffeine_session_terrain_spline_apply(session, entity, &bad, points, 3, &record, nullptr, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(std::string(error).find("layer") != std::string::npos);
+    bad = desc;
+    std::snprintf(bad.mask, sizeof(bad.mask), "%s", "slope");
+    CHECK(caffeine_session_terrain_spline_apply(session, entity, &bad, points, 3, &record, nullptr, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(caffeine_session_terrain_spline_apply(session, entity, &desc, points, 1, &record, nullptr, error, sizeof(error)) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(std::string(error).find("two points") != std::string::npos);
+    CHECK(caffeine_session_terrain_spline_apply(session, 9999u, &desc, points, 3, &record, nullptr, error, sizeof(error)) == CAFFEINE_NOT_FOUND);
+    CHECK(record == 0);
+
+    float length = 0.0f;
+    REQUIRE(caffeine_session_terrain_spline_apply(session, entity, &desc, points, 3, &record, &length, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(record != 0);
+    CHECK(length == Approx(200.0f).margin(2.0f));
+    float after = 0.0f, side = 0.0f;
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 20.0f, 128.0f, &after) == CAFFEINE_OK);
+    CHECK(after != Approx(before).margin(0.1f));
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 20.0f, 128.0f + 2.0f, &side) == CAFFEINE_OK);
+    CHECK(side == Approx(after).margin(0.2f));
+
+    // The mask and the layer.
+    float onRoad = 0.0f, offRoad = 1.0f;
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "road", 128.0f, 128.0f, &onRoad) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "road", 128.0f, 40.0f, &offRoad) == CAFFEINE_OK);
+    CHECK(onRoad == Approx(1.0f));
+    CHECK(offRoad == Approx(0.0f));
+    CaffeineLayerSample sample{};
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, 0.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] == 2);
+
+    // Undo and redo by the record: heights, layer and mask together.
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, record) == CAFFEINE_OK);
+    float reverted = 0.0f;
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 20.0f, 128.0f, &reverted) == CAFFEINE_OK);
+    CHECK(reverted == Approx(before).margin(1e-4f));
+    CHECK(caffeine_session_terrain_mask(session, entity, "road", 128.0f, 128.0f, &onRoad) == CAFFEINE_NOT_FOUND);
+    REQUIRE(caffeine_session_terrain_layer_at(session, entity, 0.0, 0.0, 0.0, &sample) == CAFFEINE_OK);
+    CHECK(sample.layer[0] != 2);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f + 20.0f, 128.0f, &reverted) == CAFFEINE_OK);
+    CHECK(reverted == Approx(after).margin(1e-4f));
+    REQUIRE(caffeine_session_terrain_mask(session, entity, "road", 128.0f, 128.0f, &onRoad) == CAFFEINE_OK);
+    CHECK(onRoad == Approx(1.0f));
+
+    // A river: the same call with another kind; its bed is below the ground it cuts.
+    CaffeineSplineDesc river{};
+    river.kind = CAFFEINE_SPLINE_RIVER;
+    river.width_m = 8.0f;
+    river.shoulder_m = 6.0f;
+    river.depth_m = 2.0f;
+    river.layer = -1;
+    CaffeineSplinePoint bank[2] = {{-100.0, 0.0, 60.0, 0.0f}, {100.0, 0.0, 60.0, 0.0f}};
+    float ground = 0.0f, bed = 0.0f;
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f, 128.0f + 60.0f, &ground) == CAFFEINE_OK);
+    uint32_t riverRecord = 0;
+    REQUIRE(caffeine_session_terrain_spline_apply(session, entity, &river, bank, 2, &riverRecord, nullptr, error, sizeof(error)) == CAFFEINE_OK);
+    CHECK(riverRecord != 0);
+    REQUIRE(caffeine_session_terrain_height(session, entity, 128.0f, 128.0f + 60.0f, &bed) == CAFFEINE_OK);
+    CHECK(bed < ground);
+
+    // The scene saves the road's mask; a new session reads it back.
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "caffeine_spline_project";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Scenes");
+    const std::string scene = (root / "Scenes" / "main.caf").string();
+    REQUIRE(caffeine_session_save_scene(session, scene.c_str()) == CAFFEINE_OK);
+    caffeine_session_destroy(session);
+    CaffeineSession* second = caffeine_session_create();
+    REQUIRE(caffeine_session_load_scene(second, scene.c_str()) == CAFFEINE_OK);
+    CaffeineEntity loaded = 0;
+    bool haveGround = false;
+    for (uint32_t i = 0; i < caffeine_session_entity_count(second); ++i) {
+        CaffeineEntityInfo info{};
+        if (caffeine_session_entity_at(second, i, &info) == CAFFEINE_OK && std::string(info.name) == "Ground") {
+            loaded = info.id;
+            haveGround = true;
+        }
+    }
+    REQUIRE(haveGround);
+    float again = 0.0f;
+    REQUIRE(caffeine_session_terrain_mask(second, loaded, "road", 128.0f, 128.0f, &again) == CAFFEINE_OK);
+    CHECK(again == Approx(1.0f));
+    caffeine_session_destroy(second);
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("C API vegetation GPU stats: arguments are checked and nothing is reported before a frame drew the plants", "[capi][terrain][vegetation]") {
+    CHECK(caffeine_capi_version() >= 35);
+    CaffeineVegGpuStats stats{};
+    CHECK(caffeine_session_terrain_veg_gpu_stats(nullptr, 0, &stats) == CAFFEINE_INVALID_ARGUMENT);
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, 0, nullptr) == CAFFEINE_INVALID_ARGUMENT);
+    // No terrain, then a terrain whose vegetation was never culled: not found, and the struct stays zero.
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, 12345, &stats) == CAFFEINE_NOT_FOUND);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 33;
+    terrain.resolution_z = 33;
+    terrain.size_x = 64.0f;
+    terrain.size_z = 64.0f;
+    terrain.max_height = 20.0f;
+    std::vector<float> heights(33 * 33, 0.2f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation_enable(session, entity, 1) == CAFFEINE_OK);
+    CHECK(caffeine_session_terrain_veg_gpu_stats(session, entity, &stats) == CAFFEINE_NOT_FOUND);
+    CHECK(stats.instances_drawn == 0);
+    CHECK(stats.groups == 0);
+    caffeine_session_destroy(session);
 }

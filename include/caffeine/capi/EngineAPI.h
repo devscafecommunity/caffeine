@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 28
+#define CAFFEINE_CAPI_VERSION 35
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -1016,7 +1016,19 @@ typedef enum CaffeineTerrainBrushMode {
     CAFFEINE_BRUSH_LOWER = 1,
     CAFFEINE_BRUSH_SMOOTH = 2,
     CAFFEINE_BRUSH_FLATTEN = 3,
-    CAFFEINE_BRUSH_NOISE = 4
+    CAFFEINE_BRUSH_NOISE = 4,
+    /* v28 */
+    CAFFEINE_BRUSH_RAMP = 5,
+    CAFFEINE_BRUSH_TERRACE = 6,
+    CAFFEINE_BRUSH_PINCH = 7,
+    CAFFEINE_BRUSH_BULGE = 8,
+    CAFFEINE_BRUSH_STAMP_ABSOLUTE = 9,
+    CAFFEINE_BRUSH_STAMP_MAX = 10,
+    CAFFEINE_BRUSH_STAMP_MIN = 11,
+    CAFFEINE_BRUSH_CLONE = 12,
+    CAFFEINE_BRUSH_SMUDGE = 13,
+    CAFFEINE_BRUSH_ERODE_THERMAL = 14,
+    CAFFEINE_BRUSH_ERODE_HYDRAULIC = 15
 } CaffeineTerrainBrushMode;
 
 typedef enum CaffeineTerrainFalloff {
@@ -1065,6 +1077,69 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_convert_native(Caffein
                                                          size_t out_path_size);
 
 /**
+ * Brushes as documents (v28). A `CaffeineBrushPreset` is everything a stroke needs besides the path: the mode and its
+ * numbers, the falloff, variation per stamp, symmetry, protection masks and a stamp (a procedural one of the library, or a
+ * project picture). The engine ships `caffeine_terrain_brush_count()` built-in brushes (one for each of the 42 procedural
+ * stamps and a tool for every mode); `.brush` files are text (`caffeine_terrain_brush_parse` / `_format`).
+ */
+enum { CAFFEINE_BRUSH_PROTECT_MAX = 4 };
+typedef enum CaffeineStampKind { CAFFEINE_STAMP_NONE = 0, CAFFEINE_STAMP_PROCEDURAL = 1, CAFFEINE_STAMP_IMAGE = 2 } CaffeineStampKind;
+typedef enum CaffeineSymmetryKind {
+    CAFFEINE_SYMMETRY_NONE = 0,
+    CAFFEINE_SYMMETRY_MIRROR_X = 1,
+    CAFFEINE_SYMMETRY_MIRROR_Z = 2,
+    CAFFEINE_SYMMETRY_MIRROR_BOTH = 3,
+    CAFFEINE_SYMMETRY_RADIAL = 4
+} CaffeineSymmetryKind;
+typedef struct CaffeineBrushProtect {
+    char mask[32];  /* slope, height, curvature, or a stored mask */
+    float rise0, rise1, fall1, fall0;
+} CaffeineBrushProtect;
+typedef struct CaffeineBrushPreset {
+    char name[64];
+    char category[32];
+    int32_t stamp_kind;   /* CaffeineStampKind */
+    char stamp[256];      /* a procedural stamp's id, or the project path of the picture */
+    uint32_t stamp_size;
+    int32_t mode;         /* CaffeineTerrainBrushMode, 0 to 15 */
+    float radius_m, strength, spacing_m;
+    int32_t falloff;      /* CaffeineTerrainFalloff */
+    float rotation_degrees, target_height_m;
+    uint64_t seed;
+    int32_t signed_stamp; /* 0.5 of the stamp is neutral */
+    float step_m, talus_degrees;
+    uint32_t iterations, droplets;
+    float offset_x, offset_z;
+    float position_jitter, rotation_jitter_degrees, size_jitter, opacity_jitter;
+    int32_t symmetry;     /* CaffeineSymmetryKind */
+    uint32_t radial_count;
+    float symmetry_center_x, symmetry_center_z;
+    float pressure_to_strength;
+    uint32_t protect_count;
+    CaffeineBrushProtect protect[CAFFEINE_BRUSH_PROTECT_MAX];
+} CaffeineBrushPreset;
+
+CAFFEINE_CAPI_API uint32_t caffeine_terrain_brush_count(void);
+CAFFEINE_CAPI_API CaffeineResult caffeine_terrain_brush_at(uint32_t index, CaffeineBrushPreset* out);
+/** The 0..1 image of a procedural stamp (`size` x `size` floats, 4 to 1024, row-major): the brush grid's preview. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_terrain_brush_stamp(const char* procedural_id, uint32_t size, uint64_t seed,
+                                              float* out_alpha);
+/** Reads the text of a `.brush`; on a bad line returns CAFFEINE_INVALID_ARGUMENT and says which in `error`. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_terrain_brush_parse(const char* text, CaffeineBrushPreset* out, char* error,
+                                              size_t error_size);
+/** The `.brush` text of a preset (CAFFEINE_ERROR when `text_size` is too small). */
+CAFFEINE_CAPI_API CaffeineResult caffeine_terrain_brush_format(const CaffeineBrushPreset* preset, char* text,
+                                               size_t text_size);
+/**
+ * Starts a stroke with a preset. A picture stamp is read through the session's asset manager (a project path); a stamp
+ * that cannot be made fails the call with CAFFEINE_ERROR. Protection masks name the terrain's built-in masks or the
+ * masks stored on it. Like `caffeine_session_terrain_stroke_begin`, an open stroke is ended first.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_stroke_begin_preset(CaffeineSession* session,
+                                                              CaffeineEntity entity,
+                                                              const CaffeineBrushPreset* preset);
+
+/**
  * Where a world-space ray meets a terrain (v27), in world space (metres): what a brush follows under the mouse.
  * CAFFEINE_NOT_FOUND when the ray misses the terrain.
  */
@@ -1098,6 +1173,331 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_stroke_revert(Caffeine
                                                         uint32_t record);
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_stroke_reapply(CaffeineSession* session,
                                                          uint32_t record);
+/**
+ * Terrain layers (v29): a material palette of up to 64 layers (CAFFEINE_PALETTE_MAX) a terrain is painted with, and a
+ * layer map naming up to four of them, with weights, at every splat texel. A terrain with layers off is painted with its
+ * four splat layers as before. Painting is a stroke like sculpting (`..._stroke_point`, `_stroke_end`, `_revert`,
+ * `_reapply` work for it unchanged); a record id may belong to a height stroke, a layer stroke or a palette edit, and
+ * revert and reapply know which.
+ */
+#define CAFFEINE_PALETTE_MAX 64
+
+typedef struct CaffeinePaletteLayer {
+    char name[64];
+    char albedo[256];           /* project path of the picture; empty draws the tint as a flat colour */
+    char normal[256];           /* reserved: kept in the file, not drawn yet */
+    float tile_size_m;          /* metres one repeat covers */
+    float rotation_degrees;     /* turns the picture on the ground */
+    float tint[3];
+    uint32_t resolution;        /* 256..4096, a power of two (rounded to the nearest) */
+    int32_t locked;             /* painting never changes the weight of a locked layer */
+    uint32_t texels;            /* out only: how many texels use the layer */
+} CaffeinePaletteLayer;
+
+typedef enum CaffeinePaintMode {
+    CAFFEINE_PAINT_PAINT = 0,    /* moves weight toward `layer` */
+    CAFFEINE_PAINT_ERASE = 1,    /* takes `layer` away, the others fill in */
+    CAFFEINE_PAINT_REPLACE = 2,  /* moves the weight of `from_layer` to `layer` */
+    CAFFEINE_PAINT_SMOOTH = 3    /* blends each texel toward its neighbours */
+} CaffeinePaintMode;
+
+typedef struct CaffeinePaintBrush {
+    CaffeineBrushPreset shape;   /* radius, strength (share per stamp), spacing, falloff, stamp, jitter, symmetry, protection */
+    int32_t mode;                /* CaffeinePaintMode */
+    uint32_t layer;
+    uint32_t from_layer;
+} CaffeinePaintBrush;
+
+typedef struct CaffeineTerrainLayers {
+    int32_t enabled;
+    uint32_t palette_count;
+    uint32_t map_x, map_z;       /* texels of the layer map */
+    uint32_t gpu_slices;         /* array slices on the GPU (the layers in use) */
+    uint32_t gpu_array_size;     /* pixels a side of every slice (lowered to fit the budget) */
+    uint64_t gpu_array_bytes;    /* VRAM the array takes */
+} CaffeineTerrainLayers;
+
+typedef struct CaffeineLayerSample {
+    uint32_t layer[4];
+    float weight[4];             /* add up to 1 */
+} CaffeineLayerSample;
+
+/** Layered painting on or off for a terrain. On: the palette is the terrain's four layers and the map its splat map, unless it has them already. Off: the splat map is rebuilt from layers 0 to 3. Marks the scene changed. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_layers_enable(CaffeineSession* session, CaffeineEntity entity,
+                                                                        int enabled);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_layers(const CaffeineSession* session, CaffeineEntity entity,
+                                                                 CaffeineTerrainLayers* out);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_layer(const CaffeineSession* session, CaffeineEntity entity,
+                                                                        uint32_t index, CaffeinePaletteLayer* out);
+/** The palette as `.terrainpalette` text (`out` may be null to ask for `*needed`, which counts the terminating zero). */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_text(const CaffeineSession* session, CaffeineEntity entity,
+                                                                       char* out, size_t capacity, size_t* needed);
+/**
+ * Replaces the palette by the layers of `.terrainpalette` text, as one undoable edit (`out_record`, 0 if nothing changed).
+ * The text must hold at least as many layers as the palette has (a layer is removed with `_palette_remove`, which
+ * renumbers the map); extra layers are appended. `error` (optional) receives the reason with its line number.
+ * `merge_into` (0 for none) is the record of an earlier palette edit to fold this one into instead of making a new
+ * record, so dragging a slider is one undo step: it works only when that record is a palette edit of this terrain; the
+ * caller says when it is still the latest step.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_apply(CaffeineSession* session, CaffeineEntity entity,
+                                                                        const char* text, uint32_t merge_into,
+                                                                        uint32_t* out_record, char* error, size_t error_size);
+/** Removes a layer: its weight goes to the other layers of each texel (layer 0 when it stood alone) and the layers after it move down. Undoable. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_remove(CaffeineSession* session, CaffeineEntity entity,
+                                                                         uint32_t index, uint32_t* out_record);
+/** Moves a layer to another position; the map is renumbered with it. Undoable. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_move(CaffeineSession* session, CaffeineEntity entity,
+                                                                       uint32_t from, uint32_t to, uint32_t* out_record);
+/** Starts a paint stroke (an open stroke is ended first). Points go through `caffeine_session_terrain_stroke_point` (world space, metres) and it ends with `_stroke_end`. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_paint_begin(CaffeineSession* session, CaffeineEntity entity,
+                                                                      const CaffeinePaintBrush* brush);
+/**
+ * Fills the layers from rules on slope, height and masks: `rules` is the biome-table text (`class 2 base 0.9` and indented
+ * `slope 0 0.1 0.3 0.4` terms) where the class number is the palette layer. A texel no rule claims takes `fallback`.
+ * `region` (optional, four texel coordinates min_x, min_z, max_x, max_z) limits it. One undoable edit.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_autolayer(CaffeineSession* session, CaffeineEntity entity,
+                                                                    const char* rules, uint32_t fallback,
+                                                                    const uint32_t* region, uint32_t* out_record,
+                                                                    char* error, size_t error_size);
+/** The layers under a world-space point (metres): what an eyedropper reads. CAFFEINE_NOT_FOUND off the terrain or with layers off. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_layer_at(const CaffeineSession* session, CaffeineEntity entity,
+                                                                   double x, double y, double z, CaffeineLayerSample* out);
+
+/**
+ * Painted masks (v33): a stored terrain mask (see above) edited with the brush that sculpts and paints layers. A painted
+ * mask is an ordinary mask, so rules, auto-layering, protection terms and the size and colour adaptations of vegetation
+ * species read it, and the vegetation it reaches is resolved again as it is painted. Painting is a stroke like the others
+ * (`..._stroke_point`, `_stroke_end`, `_revert` and `_reapply` work for it unchanged); creating, filling, inverting and
+ * deleting a mask are one undoable edit each. A mask has a grid of its own, so one is made at the resolution it needs.
+ * Built-in masks (height, slope, curvature) are derived from the ground and cannot be painted or edited.
+ */
+typedef enum CaffeineMaskPaintMode {
+    CAFFEINE_MASK_PAINT = 0,   /* toward `value` */
+    CAFFEINE_MASK_ERASE = 1,   /* toward 0 */
+    CAFFEINE_MASK_SMOOTH = 2   /* toward the average of the neighbours */
+} CaffeineMaskPaintMode;
+
+typedef struct CaffeineMaskBrush {
+    CaffeineBrushPreset shape;  /* radius, strength, spacing, falloff, stamp, jitter, symmetry, protection (its `mode` is not used) */
+    int32_t mode;               /* CaffeineMaskPaintMode */
+    char mask[32];              /* the stored mask to paint */
+    float value;                /* Paint: the level it moves toward, 0..1 */
+} CaffeineMaskBrush;
+
+typedef enum CaffeineMaskOp {
+    CAFFEINE_MASK_OP_FILL = 0,    /* every texel to `value` */
+    CAFFEINE_MASK_OP_INVERT = 1,  /* 1 - mask */
+    CAFFEINE_MASK_OP_DELETE = 2
+} CaffeineMaskOp;
+
+/** Starts a mask stroke (an open stroke is ended first). NOT_FOUND for a mask that is not stored, INVALID_ARGUMENT for a built-in one. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_mask_paint_begin(CaffeineSession* session, CaffeineEntity entity,
+                                                                           const CaffeineMaskBrush* brush);
+/**
+ * Makes a stored mask: `resolution_x` x `resolution_z` texels (0 for the terrain's own), all `value` or, when `from` is a
+ * mask name (a built-in one such as "slope" too), a copy of it. One undoable edit (`out_record`). INVALID_ARGUMENT, with
+ * the reason in `error`, for a bad or taken name, a bad grid, a 17th mask or an unknown `from`.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_mask_create(CaffeineSession* session, CaffeineEntity entity,
+                                                                      const char* name, uint32_t resolution_x,
+                                                                      uint32_t resolution_z, float value, const char* from,
+                                                                      uint32_t* out_record, char* error, size_t error_size);
+/** Fills, inverts or deletes a stored mask: one undoable edit; `out_record` stays 0 when nothing changed. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_mask_edit(CaffeineSession* session, CaffeineEntity entity,
+                                                                    const char* name, int32_t op, float value,
+                                                                    uint32_t* out_record);
+
+/**
+ * Roads and rivers by spline (v34): a path through points (world space, metres; the height is ignored) that shapes the
+ * ground along it, paints a palette layer on it and writes a stored mask of where it runs, as ONE undoable edit (its
+ * record id works with `_stroke_revert` and `_stroke_reapply`). The path is a Catmull-Rom curve.
+ *
+ * A road levels the ground to a profile taken from the terrain along the path, averaged over `smooth_m` and limited to
+ * `max_grade` (rise over run), so it cuts and fills hills; the corridor is `width_m` wide (a point's own `width_m`, when
+ * above 0, overrides it there) and blends into the ground over `shoulder_m`. A river cuts a channel `depth_m` deep with
+ * a rounded bed that never rises from the first point (the source) to the last, with the same banks. `layer` (-1 for
+ * none) is painted on the corridor, which needs layered painting on; `mask` (empty for none) is made when missing and
+ * set to 1 on the corridor, falling to 0 over the shoulder: a species rule on it keeps plants off the road. The result
+ * is a pure function of the terrain and the description.
+ */
+#define CAFFEINE_SPLINE_POINTS_MAX 256
+typedef enum CaffeineSplineKind { CAFFEINE_SPLINE_ROAD = 0, CAFFEINE_SPLINE_RIVER = 1 } CaffeineSplineKind;
+
+typedef struct CaffeineSplinePoint {
+    double x, y, z;   /* world space, metres */
+    float width_m;    /* 0 or less: the description's width */
+} CaffeineSplinePoint;
+
+typedef struct CaffeineSplineDesc {
+    int32_t kind;           /* CaffeineSplineKind */
+    float width_m;          /* the full width of the corridor */
+    float shoulder_m;       /* the blend into the ground on each side */
+    float depth_m;          /* River */
+    float smooth_m;         /* Road: the window the profile is averaged over */
+    float max_grade;        /* Road: the steepest rise over run */
+    int32_t layer;          /* palette layer to paint on the corridor; negative for none */
+    float layer_strength;   /* 0..1 */
+    char mask[32];          /* stored mask to write; empty for none */
+} CaffeineSplineDesc;
+
+/** A point of the path with the profile height: world space, the corridor's full width and the metres along the path. */
+typedef struct CaffeineSplineSample {
+    float x, y, z;
+    float width_m;
+    float along_m;
+} CaffeineSplineSample;
+
+/**
+ * Applies a spline to a terrain. `out_record` is the undo record (0 when nothing changed), `out_length_m` the length of the
+ * path. INVALID_ARGUMENT, with the reason in `error`, for under two points, none on the terrain, a bad number, a mask name
+ * that is built in, a layer that does not exist or layered painting off. A failed call changes nothing.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_spline_apply(CaffeineSession* session, CaffeineEntity entity,
+                                                                       const CaffeineSplineDesc* desc, const CaffeineSplinePoint* points,
+                                                                       uint32_t point_count, uint32_t* out_record, float* out_length_m,
+                                                                       char* error, size_t error_size);
+/**
+ * The path a spline would follow, `step_m` apart, with the profile height it would level or cut to: what a viewport draws
+ * as a preview. Changes nothing. `out` may be NULL to ask for `*out_count`; at most `capacity` samples are written.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_spline_sample(const CaffeineSession* session, CaffeineEntity entity,
+                                                                        const CaffeineSplineDesc* desc, const CaffeineSplinePoint* points,
+                                                                        uint32_t point_count, float step_m, CaffeineSplineSample* out,
+                                                                        uint32_t capacity, uint32_t* out_count);
+
+/**
+ * Terrain vegetation (v30): plants and rocks as terrain data, not entities. A terrain has a palette of species (variant
+ * meshes, density per hectare, room, size, where it may stand) and two stacking sources: the procedural one, which grows
+ * each species by itself (deterministic for the world seed), and the manual one, instances placed by hand. An edit of a
+ * procedural instance is an override keyed by its stable id, so it survives regenerating. Painting is a stroke like
+ * sculpting (`..._stroke_point`, `_stroke_end`, `_revert`, `_reapply` work for it unchanged). The renderer draws one
+ * instanced call per chunk (32 m) and species variant.
+ */
+#define CAFFEINE_VEG_SPECIES_MAX 256
+#define CAFFEINE_VEG_VARIANTS_MAX 8
+#define CAFFEINE_VEG_RULES_MAX 4
+#define CAFFEINE_VEG_ADAPT_MAX 4
+
+typedef struct CaffeineVegRule {
+    char mask[32];               /* slope, height, curvature or a stored mask */
+    float rise0, rise1, fall1, fall0;  /* the species grows where the mask is inside this trapezoid (0..1) */
+} CaffeineVegRule;
+
+/** How the ground changes a plant (v31): a mask scales it (target 0: `at0[0]` at mask 0, `at1[0]` at mask 1) or tints it (target 1: colours). */
+typedef struct CaffeineVegAdapt {
+    char mask[32];
+    int32_t target;              /* 0 scale, 1 tint */
+    float at0[3];
+    float at1[3];
+} CaffeineVegAdapt;
+
+typedef struct CaffeineVegSpecies {
+    uint32_t uid;                /* stable; 0 on a species to be added */
+    char name[64];
+    uint32_t mesh_count;         /* variants, at most CAFFEINE_VEG_VARIANTS_MAX */
+    char meshes[CAFFEINE_VEG_VARIANTS_MAX][256];
+    char material[256];
+    char recipe[256];
+    uint64_t recipe_hash;        /* content hash of the recipe the variants were baked from (0 when not from a recipe) */
+    uint32_t slot_material_count;/* a .mat per sub-mesh of the variants, at most CAFFEINE_VEG_VARIANTS_MAX */
+    char slot_materials[CAFFEINE_VEG_VARIANTS_MAX][256];
+    uint32_t adapt_count;        /* at most CAFFEINE_VEG_ADAPT_MAX */
+    CaffeineVegAdapt adapt[CAFFEINE_VEG_ADAPT_MAX];
+    float density_per_ha;
+    float radius_m;
+    int32_t priority;
+    float min_scale, max_scale;
+    float tilt;
+    float sink_m;
+    float tint_jitter;
+    float tint[3];
+    float max_distance_m;
+    int32_t procedural;
+    int32_t visible;
+    uint32_t rule_count;         /* at most CAFFEINE_VEG_RULES_MAX */
+    CaffeineVegRule rules[CAFFEINE_VEG_RULES_MAX];
+    uint32_t manual_instances;   /* out only */
+} CaffeineVegSpecies;
+
+typedef enum CaffeineVegTool {
+    CAFFEINE_VEG_PAINT = 0,
+    CAFFEINE_VEG_ERASE = 1,
+    CAFFEINE_VEG_SCALE = 2,
+    CAFFEINE_VEG_ROTATE = 3,
+    CAFFEINE_VEG_TINT = 4,
+    CAFFEINE_VEG_REPLACE = 5,
+    CAFFEINE_VEG_THIN = 6
+} CaffeineVegTool;
+
+typedef struct CaffeineVegBrush {
+    CaffeineBrushPreset shape;   /* radius, strength, spacing, falloff, stamp, jitter, symmetry, protection */
+    int32_t tool;                /* CaffeineVegTool */
+    uint32_t species;            /* Paint, Replace: the species placed (palette index) */
+    int32_t only_species;        /* the other tools: act on this species only; -1 for all */
+    float per_100m2;             /* Paint: candidate instances per 100 m2 per stamp */
+    float amount;                /* Scale: share added; Rotate: degrees */
+    float tint[3];               /* Tint: the colour moved toward */
+    int32_t respect_rules;       /* Paint: 0 places on purpose where the species' rules say no */
+} CaffeineVegBrush;
+
+typedef struct CaffeineVegInfo {
+    int32_t enabled;
+    uint32_t species_count;
+    uint64_t manual_instances;
+    uint64_t overrides;
+    uint64_t seed;
+    uint64_t gpu_bytes;          /* instance buffers on the GPU */
+} CaffeineVegInfo;
+
+/** What the GPU culling kept in the camera's last frame. Read back from the draw arguments: it waits for the GPU. */
+typedef struct CaffeineVegGpuStats {
+    uint32_t groups;                    /* draws per species variant and level of detail */
+    uint32_t reserved;
+    uint64_t instances_before_culling;  /* the plants of the chunks the camera could see */
+    uint64_t instances_drawn;
+    uint64_t triangles_drawn;
+    uint64_t instances_by_level[4];
+    uint64_t triangles_by_level[4];
+} CaffeineVegGpuStats;
+
+typedef struct CaffeineVegInstance {
+    uint64_t id;
+    uint32_t species;            /* palette index */
+    uint32_t variant;
+    int32_t manual;
+    float x, y, z;               /* world space, metres */
+    float scale, yaw;
+} CaffeineVegInstance;
+
+/** Vegetation on or off for a terrain. On: an empty store (species palette and instances) unless it has one. Marks the scene changed. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_vegetation_enable(CaffeineSession* session, CaffeineEntity entity, int enabled);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_vegetation(const CaffeineSession* session, CaffeineEntity entity, CaffeineVegInfo* out);
+/** The camera's last culling, counted on the GPU (CAFFEINE_NOT_FOUND before a frame drew vegetation, or without GPU culling). */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_gpu_stats(const CaffeineSession* session, CaffeineEntity entity, CaffeineVegGpuStats* out);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_species(const CaffeineSession* session, CaffeineEntity entity, uint32_t index, CaffeineVegSpecies* out);
+/**
+ * Replaces the species palette by `count` species (a species keeps its instances by `uid`; uid 0 adds one; a species left
+ * out is removed with its manual instances). One undoable edit (`out_record`, 0 when nothing changed); `merge_into` (0
+ * for none) folds an edit that continues into the record of the one before it, so a slider drag is one undo step.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_species_apply(CaffeineSession* session, CaffeineEntity entity,
+                                                                            const CaffeineVegSpecies* species, uint32_t count,
+                                                                            uint32_t merge_into, uint32_t* out_record,
+                                                                            char* error, size_t error_size);
+/** Starts a vegetation stroke (an open stroke is ended first); points and the end are the stroke calls of version 25. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_paint_begin(CaffeineSession* session, CaffeineEntity entity, const CaffeineVegBrush* brush);
+/** Turns a species' procedural instances into manual ones (the procedural source of it goes off) so they can be edited one by one. Undoable. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_bake(CaffeineSession* session, CaffeineEntity entity, uint32_t species, uint32_t* out_record);
+/** The opposite: removes the baked instances of a species and turns its procedural source back on. Undoable. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_rederive(CaffeineSession* session, CaffeineEntity entity, uint32_t species, uint32_t* out_record);
+/** A new world seed for the procedural source. Undoable. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_reseed(CaffeineSession* session, CaffeineEntity entity, uint64_t seed, uint32_t* out_record);
+/** The instances within `radius` metres of a world-space point, nearest chunks first (up to `capacity`; `*count` is how many were found in all). */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_instances(const CaffeineSession* session, CaffeineEntity entity, double x, double z,
+                                                                        float radius, CaffeineVegInstance* out, uint32_t capacity, uint32_t* count);
+
 /** Terrain height in metres at (x, z) metres from the terrain's corner. The mesh is centred on its entity, so the corner is at the entity position minus half the size. */
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_height(const CaffeineSession* session,
                                                                  CaffeineEntity entity, float x,
@@ -1204,7 +1604,7 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_biome_check(const char* biome_text, ch
                                                       uint32_t error_size);
 
 /**
- * World Composer (v28): builds a `.generator.world` composition (see doppio/world-composition.md and
+ * World Composer (v32): builds a `.generator.world` composition (see doppio/world-composition.md and
  * src/caffeine/world/WorldBuild.hpp). Needs no session: the caller passes the composition's graph text, the baked
  * terrain it names (normalised heights and stored masks), what the project knows about every referenced recipe and a
  * region. The result is a pure function of those inputs: same desc, same world, on any machine and for any split of
