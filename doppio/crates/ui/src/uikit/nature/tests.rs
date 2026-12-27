@@ -2142,4 +2142,13 @@ fn a_leaf_picture_comes_with_its_relief_roughness_and_thickness() {
     );
 
     assert!(texture_graph::surface_of(preset("Blue Feather")).is_none());
+    // A frond is cut out inside the outline its mesh has; a grass blade fills its card.
+    let frond = bake(&preset("Fern Frond"));
+    let covered = outline(&frond).iter().filter(|c| **c).count() as f32 / 65536.0;
+    assert!((0.25..0.7).contains(&covered), "{covered}");
+    let blade = outline(&bake(&preset("Grass Blade")));
+    assert!(blade.iter().filter(|c| **c).count() > 60_000);
+    for name in ["Fern Frond", "Grass Blade"] {
+        assert!(texture_graph::surface_of(preset(name)).is_some(), "{name}");
+    }
 }

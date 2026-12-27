@@ -216,6 +216,16 @@ const EXTRA_CARDS: &[(&str, Source, [f32; 3])] = &[
         Source::Cards(super::sprigs::PINE_NEEDLES),
         [0.18, 0.34, 0.13],
     ),
+    (
+        "Leaves · Fern Frond",
+        Source::Cards("Fern Frond"),
+        [0.24, 0.42, 0.14],
+    ),
+    (
+        "Leaves · Grass Blade",
+        Source::Cards("Grass Blade"),
+        [0.30, 0.45, 0.16],
+    ),
 ];
 
 /// True when the label table the editor shows matches the material table graphs index into.
@@ -239,7 +249,7 @@ pub fn material_index(label: &str) -> f32 {
 
 /// True when a Part's material choice is "From nodes" (keep what upstream produced).
 pub fn is_from_nodes_choice(index: usize) -> bool {
-    index == MATERIAL_LABELS.len() - 1
+    matches!(MATERIALS.get(index), Some((_, Source::FromNode, _)))
 }
 
 const PART_NAMES: &[&str] = &[
@@ -279,6 +289,10 @@ pub fn spec_for_label(label: &str, quality: super::Quality) -> MaterialSpec {
 
 /// The colour of a `Solid · ...` label.
 pub fn solid_rgb(label: &str) -> [f32; 3] {
+    debug_assert!(
+        MATERIALS.iter().any(|m| m.0 == label),
+        "no material is called {label}"
+    );
     MATERIALS
         .iter()
         .find_map(|m| match m.1 {
@@ -315,6 +329,8 @@ pub const CARD_LABELS: &[&str] = &[
     "Leaves · Autumn Sprigs (atlas)",
     "Leaves · Conifer Sprays (atlas)",
     "Leaves · Pine Needles (atlas)",
+    "Leaves · Fern Frond",
+    "Leaves · Grass Blade",
 ];
 
 /// Atlas columns and rows of a card material (1 x 1 = one picture).

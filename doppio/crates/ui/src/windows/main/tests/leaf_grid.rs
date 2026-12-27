@@ -82,12 +82,12 @@ fn leaves() -> Vec<(&'static str, Part, &'static str)> {
         (
             "8-fern-frond",
             facing_camera(plant::fronds(1, 1.0, 0.29, 0.0, 0.8, 6, 1)),
-            "Willow Leaf",
+            "Fern Frond",
         ),
         (
             "9-grass-blade",
             facing_camera(plant::blade_clump(1, 1.0, 0.11, 0.0, 0.55, 4, 1)),
-            "Willow Leaf",
+            "Grass Blade",
         ),
     ]
 }

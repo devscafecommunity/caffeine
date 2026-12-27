@@ -33,7 +33,7 @@ const NET: i32 = 56;
 const LADDER: f32 = 46.0;
 
 /// An anti-aliased line `half` wide; one thinner than a pixel fades instead of breaking up.
-fn line(distance: f32, half: f32, px: f32) -> f32 {
+pub fn line(distance: f32, half: f32, px: f32) -> f32 {
     let drawn = half.max(px * 0.6);
     (1.0 - smoothstep(drawn - px * 0.6, drawn + px * 0.6, distance)) * (half / drawn)
 }

@@ -388,7 +388,7 @@ pub fn atlas(name: &str) -> Option<(u32, u32, Vec<MaterialGraph>)> {
 }
 
 /// The graph that bakes the surface of a leaf (red relief, green roughness, blue light let through, alpha the mask)
-/// pixel for pixel over its colour picture. `None` when the picture is not a Leaf's.
+/// pixel for pixel over its colour picture. `None` when the op that draws it has no Surface output.
 pub fn surface_of(mut graph: MaterialGraph) -> Option<MaterialGraph> {
     let output = graph.texture_output_node()?;
     let link = graph
@@ -396,10 +396,14 @@ pub fn surface_of(mut graph: MaterialGraph) -> Option<MaterialGraph> {
         .iter()
         .position(|l| l.to == output && l.input == 0)?;
     let from = graph.links[link].from;
-    let is_leaf =
-        |node: &GeneratorNode| matches!(&node.kind, NodeKind::Proc { op, .. } if op.0.id == "leaf");
-    graph.nodes.iter().find(|n| n.id == from && is_leaf(n))?;
-    graph.links[link].output = 4;
+    let NodeKind::Proc { op, .. } = &graph.nodes.iter().find(|n| n.id == from)?.kind else {
+        return None;
+    };
+    let surface =
+        op.0.outputs
+            .iter()
+            .position(|port| port.label == "Surface")?;
+    graph.links[link].output = surface;
     Some(graph)
 }
 
@@ -647,6 +651,13 @@ fn packed_vfx_masks() -> MaterialGraph {
     graph
 }
 
+fn fern_frond() -> MaterialGraph {
+    single("fern_frond", &[], &[])
+}
+fn grass_blade() -> MaterialGraph {
+    single("grass_blade", &[], &[])
+}
+
 const PRESETS: &[TexturePreset] = &[
     TexturePreset {
         name: "Green Leaf",
@@ -665,6 +676,18 @@ const PRESETS: &[TexturePreset] = &[
         category: "Foliage",
         description: "Long narrow leaf with a sharp tip.",
         build: narrow_leaf,
+    },
+    TexturePreset {
+        name: "Fern Frond",
+        category: "Foliage",
+        description: "Lobed leaflets in alternate pairs along a rib; fills its card.",
+        build: fern_frond,
+    },
+    TexturePreset {
+        name: "Grass Blade",
+        category: "Foliage",
+        description: "Parallel veins, a keel, a pale base and a dry tip; fills its card.",
+        build: grass_blade,
     },
     TexturePreset {
         name: "Petal Pink",

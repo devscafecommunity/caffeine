@@ -1260,7 +1260,7 @@ impl App {
             MaterialSpec::Preset(name) => {
                 // A material written by an older, lower-resolution build is rebuilt once.
                 write = !mat_file.exists()
-                    || is_low_res(&tex_folder.join(format!("{slug}_albedo.png")))
+                    || is_low_res(&tex_folder.join(format!("{slug}_plates.png")))
                         && is_low_res(&tex_folder.join(format!("{slug}_base.png")));
                 if write && nature::surface::BarkKind::from_name(name).is_some() {
                     // Generated bark: albedo, normal + height and occlusion/roughness, with
@@ -1278,12 +1278,12 @@ impl App {
                         )
                         .map_err(|e| e.to_string())
                     };
-                    save(&format!("{slug}_albedo.png"), &set.albedo)?;
-                    save(&format!("{slug}_normal.png"), &set.normal)?;
-                    save(&format!("{slug}_orm.png"), &set.orm)?;
-                    material.albedo_map = map_ref(&format!("{slug}_albedo.png"));
-                    material.normal_map = map_ref(&format!("{slug}_normal.png"));
-                    material.orm_map = map_ref(&format!("{slug}_orm.png"));
+                    save(&format!("{slug}_plates.png"), &set.albedo)?;
+                    save(&format!("{slug}_plates_n.png"), &set.normal)?;
+                    save(&format!("{slug}_plates_orm.png"), &set.orm)?;
+                    material.albedo_map = map_ref(&format!("{slug}_plates.png"));
+                    material.normal_map = map_ref(&format!("{slug}_plates_n.png"));
+                    material.orm_map = map_ref(&format!("{slug}_plates_orm.png"));
                     material.roughness = 1.0;
                     material.metallic = 1.0;
                     material.uv_object_scale = false;

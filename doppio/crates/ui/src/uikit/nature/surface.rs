@@ -311,6 +311,88 @@ fn periodic_fbm(u: f32, v: f32, cells: (i32, i32), octaves: u32, seed: u32) -> f
     total / norm
 }
 
+/// Tileable cells: how far a point is from the border between two plates (0 on it, 1 a cell's width away, in whichever
+/// direction the border runs) and a random number for its plate.
+fn periodic_plates(u: f32, v: f32, cells: (i32, i32), seed: u32) -> (f32, f32) {
+    let (x, y) = (u * cells.0 as f32, v * cells.1 as f32);
+    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+    // Distance, offset and plate number of the two nearest centres.
+    let far = (f32::MAX, [0.0f32; 2], 0.0f32);
+    let (mut near, mut next) = (far, far);
+    for (ox, oy) in (-1..=1).flat_map(|oy| (-1..=1).map(move |ox| (ox, oy))) {
+        let (cx, cy) = (ix + ox, iy + oy);
+        let (wx, wy) = (cx.rem_euclid(cells.0), cy.rem_euclid(cells.1));
+        let dx = cx as f32 + 0.1 + 0.8 * pn_hash(wx, wy, seed) - x;
+        let dy = cy as f32 + 0.1 + 0.8 * pn_hash(wx, wy, seed + 17) - y;
+        let found = (dx.hypot(dy), [dx, dy], pn_hash(wx, wy, seed + 31));
+        if found.0 < near.0 {
+            (next, near) = (near, found);
+        } else if found.0 < next.0 {
+            next = found;
+        }
+    }
+    // Cells are stretched along the trunk: measure across the border in units of their width.
+    let (ex, ey) = (next.1[0] - near.1[0], next.1[1] - near.1[1]);
+    let length = ex.hypot(ey).max(1e-4);
+    let stretch = (ex / length).hypot(ey / length * cells.1 as f32 / cells.0 as f32);
+    ((next.0 - near.0) / stretch.max(0.05), near.2)
+}
+
+/// The dead outer layer of an old trunk: long plates with cracked, fibrous faces between furrows.
+struct Plates {
+    /// Plates around the trunk and along one repeat.
+    cells: (i32, i32),
+    /// Smaller plates each one breaks into.
+    cracks: (i32, i32),
+    /// Share of a plate's width its furrow takes.
+    furrow: f32,
+    /// Depth of the cracks, 0..1.
+    cracked: f32,
+    /// Thin scales lifting off the face, as pines have.
+    scales: f32,
+}
+
+const OAK: Plates = Plates {
+    cells: (17, 3),
+    cracks: (30, 11),
+    furrow: 0.42,
+    cracked: 0.55,
+    scales: 0.25,
+};
+const PINE: Plates = Plates {
+    cells: (8, 5),
+    cracks: (17, 15),
+    furrow: 0.22,
+    cracked: 1.0,
+    scales: 1.0,
+};
+
+/// Height, tone and roughness of plated bark.
+fn plated(p: &Plates, (u, v): (f32, f32), seed: u32) -> (f32, f32, f32) {
+    // Two sizes of warp: furrows meander, and their walls are ragged.
+    let warp = |cells, amount: f32, k: u32| (periodic_fbm(u, v, cells, 3, seed + k) - 0.5) * amount;
+    let wu = u + warp((5, 4), 0.10, 1) + warp((40, 22), 0.03, 41);
+    let wv = v + warp((4, 5), 0.16, 2) + warp((30, 30), 0.03, 42);
+    let (border, id) = periodic_plates(wu, wv, p.cells, seed + 3);
+    let wall = smoothstep(0.0, p.furrow, border);
+    let (crack, piece) = periodic_plates(wu, wv, p.cracks, seed + 5);
+    let crack = (1.0 - smoothstep(0.0, 0.16, crack)) * p.cracked;
+    let fibre = periodic_fbm(wu, v, (120, 9), 3, seed + 7) - 0.5;
+    let grain = periodic_fbm(u, v, (150, 110), 2, seed + 9) - 0.5;
+    // Scales: contour steps of a slow field, each lying a little lower than the one before.
+    let field = periodic_fbm(wu, wv, (14, 12), 3, seed + 11) * 5.0;
+    let step = field - field.floor();
+    let face = 0.68 + 0.16 * (id - 0.5) + 0.10 * (piece - 0.5) + p.scales * 0.16 * (step - 0.5)
+        - 0.22 * crack * wall
+        + 0.34 * fibre
+        + 0.10 * grain;
+    let floor = 0.10 + 0.12 * (fibre + grain + 0.5);
+    let height = floor + (face - floor) * wall.powf(0.7);
+    let edge = p.scales * smoothstep(0.88, 1.0, step) * 0.35;
+    let tone = 0.5 + 0.5 * (id - 0.5) + 0.35 * (piece - 0.5) + 0.7 * fibre + 0.5 * grain - edge;
+    (height.clamp(0.0, 1.0), tone.clamp(0.0, 1.0), 0.95)
+}
+
 /// A tileable bark texture set (`res` x `res`): one repeat covers the trunk once around (U) and
 /// one repeat of the pattern along it (V). Height drives the normal map (and its alpha for
 /// parallax and micro self-shadowing) and the occlusion in the furrows.
@@ -322,8 +404,8 @@ pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
     let mut occlusion = vec![1.0f32; n];
     let mut height = vec![0.5f32; n];
     let (dark, light, moss) = match kind {
-        BarkKind::Oak => ([0.10, 0.07, 0.05], [0.42, 0.34, 0.26], [0.14, 0.22, 0.06]),
-        BarkKind::Pine => ([0.16, 0.08, 0.05], [0.52, 0.31, 0.19], [0.12, 0.18, 0.05]),
+        BarkKind::Oak => ([0.13, 0.10, 0.08], [0.50, 0.45, 0.38], [0.20, 0.27, 0.10]),
+        BarkKind::Pine => ([0.17, 0.10, 0.07], [0.56, 0.40, 0.29], [0.16, 0.22, 0.08]),
         BarkKind::Birch => ([0.10, 0.09, 0.08], [0.86, 0.84, 0.78], [0.30, 0.34, 0.18]),
     };
     for y in 0..res {
@@ -334,31 +416,8 @@ pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
             let warp_v = (periodic_fbm(u, v, (3, 4), 2, seed + 2) - 0.5) * 0.18;
             let (wu, wv) = ((u + warp_u).rem_euclid(1.0), (v + warp_v).rem_euclid(1.0));
             let (h, tone, rg) = match kind {
-                BarkKind::Oak => {
-                    // Ridged noise stretched along the trunk: deep furrows between plates.
-                    let r = periodic_fbm(wu, wv, (11, 3), 4, seed + 3);
-                    let ridge = 1.0 - (2.0 * r - 1.0).abs();
-                    let plates = ridge.powf(1.6);
-                    let fine = periodic_fbm(u, v, (48, 24), 2, seed + 4);
-                    (
-                        (plates * 0.8 + fine * 0.2).clamp(0.0, 1.0),
-                        periodic_fbm(u, v, (5, 5), 3, seed + 5),
-                        0.95,
-                    )
-                }
-                BarkKind::Pine => {
-                    // Large plates: furrows along the trunk cut by shorter horizontal cracks.
-                    let along = 1.0 - (2.0 * periodic_fbm(wu, wv, (7, 2), 3, seed + 3) - 1.0).abs();
-                    let across =
-                        1.0 - (2.0 * periodic_fbm(wu, wv, (4, 9), 2, seed + 6) - 1.0).abs();
-                    let plates = (along.powf(1.3) * 0.65 + across.powf(2.2) * 0.35).clamp(0.0, 1.0);
-                    let fine = periodic_fbm(u, v, (40, 16), 2, seed + 4);
-                    (
-                        (plates * 0.85 + fine * 0.15).clamp(0.0, 1.0),
-                        periodic_fbm(u, v, (4, 6), 3, seed + 5),
-                        0.92,
-                    )
-                }
+                BarkKind::Oak => plated(&OAK, (u, v), seed),
+                BarkKind::Pine => plated(&PINE, (u, v), seed),
                 BarkKind::Birch => {
                     // Mostly smooth; thin dark horizontal marks and papery curls.
                     let marks = periodic_fbm(u, v, (3, 28), 2, seed + 3);
@@ -430,7 +489,7 @@ pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
         }
     }
     let (target, saturation) = match kind {
-        BarkKind::Oak => (0.13, 0.8),
+        BarkKind::Oak => (0.115, 0.85),
         BarkKind::Pine => (0.12, 0.8),
         BarkKind::Birch => (0.45, 1.0),
     };

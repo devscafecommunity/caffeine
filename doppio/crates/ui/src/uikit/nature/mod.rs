@@ -1385,7 +1385,14 @@ pub fn presets() -> Vec<NaturePreset> {
             "Plants",
             "A tuft of grass blades.",
             Quality::Balanced,
-            || single_plant("blades", &[], "blades", "Leaves · Willow (narrow)"),
+            || {
+                single_plant(
+                    "blades",
+                    &[("count", 44.0), ("width", 0.02)],
+                    "blades",
+                    "Leaves · Grass Blade",
+                )
+            },
         ),
         p(
             "Tall Grass",
@@ -1398,13 +1405,13 @@ pub fn presets() -> Vec<NaturePreset> {
                     &[
                         ("count", 48.0),
                         ("height", 0.9),
-                        ("width", 0.06),
+                        ("width", 0.025),
                         ("spread", 0.35),
                         ("bend", 0.8),
                         ("seed", 4.0),
                     ],
                     "blades",
-                    "Leaves · Willow (narrow)",
+                    "Leaves · Grass Blade",
                 )
             },
         ),
@@ -1413,7 +1420,7 @@ pub fn presets() -> Vec<NaturePreset> {
             "Plants",
             "A rosette of arching fronds.",
             Quality::Balanced,
-            || single_plant("fronds", &[], "fronds", "Leaves · Willow (narrow)"),
+            || single_plant("fronds", &[], "fronds", "Leaves · Fern Frond"),
         ),
         p(
             "Fern Patch",
@@ -1433,7 +1440,7 @@ pub fn presets() -> Vec<NaturePreset> {
                         ("seed", 3.0),
                     ],
                     "fronds",
-                    "Leaves · Willow (narrow)",
+                    "Leaves · Fern Frond",
                 )
             },
         ),
