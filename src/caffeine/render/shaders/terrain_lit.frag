@@ -356,7 +356,8 @@ void main() {
     vec3 ambient = lights.uIblParams.y > 0.5 ? lights.uIblColor.rgb * max(lights.uIblParams.x, 0.0)
                                              : lights.uAmbient.rgb;
     vec3 color = ambient * surfaceAlbedo;
-    const float kDiffuseScale = 0.65;
+    // The same as every other surface (scene_lit): ground and rock under one sun must match.
+    const float kDiffuseScale = 1.0;
 
     for (int i = 0; i < lights.uDirCount; ++i) {
         vec3 dir = normalize(-lights.uDirData[i].xyz);

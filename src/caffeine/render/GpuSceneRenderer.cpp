@@ -1992,6 +1992,11 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             CF_PROFILE_SCOPE("terrain::material");
             lights.roughness = 1.0f;
             lights.reflectance = 0.04f;
+            if (environmentOn) {
+                // Ground faces the sky: the mean of the whole sphere would count the light from below it too.
+                const Vec3 sky = m_environment.groundIrradiance() * m_environmentExposure;
+                setVec4(lights.iblColor, sky.x * weatherSky.x, sky.y * weatherSky.y, sky.z * weatherSky.z, lights.iblColor[3]);
+            }
             TerrainMaterialUBO mat{};
             if (draw.terrainSettings) {
                 mat.worldSize[0] = draw.terrainSettings->worldSizeX;

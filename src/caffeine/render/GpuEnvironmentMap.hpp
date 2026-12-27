@@ -22,6 +22,9 @@ struct EnvironmentMipLevel {
 std::vector<EnvironmentMipLevel> buildEnvironmentMipChain(const u8* rgba, u32 width, u32 height,
                                                           u32 maxWidth = 1024, u32 minWidth = 4);
 
+/// The light a white surface facing `normal` gets from the whole sky (cosine-weighted mean radiance, linear RGB).
+Vec3 environmentIrradiance(const EnvironmentMipLevel& level, const Vec3& normal);
+
 /// Mean RGB (0..1) of one mip level.
 Vec3 averageEnvironmentColor(const EnvironmentMipLevel& level);
 
@@ -38,12 +41,15 @@ public:
     RHI::Texture* texture() const { return m_texture; }
     u32 mipCount() const { return m_mipCount; }
     const Vec3& averageColor() const { return m_average; }
+    /// What flat ground gets from the sky, linear RGB.
+    const Vec3& groundIrradiance() const { return m_ground; }
     const std::string& path() const { return m_path; }
 
 private:
     RHI::Texture* m_texture = nullptr;
     u32 m_mipCount = 0;
     Vec3 m_average{};
+    Vec3 m_ground{};
     std::string m_path;
 };
 

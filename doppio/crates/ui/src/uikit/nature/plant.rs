@@ -49,8 +49,8 @@ fn strip(
         ));
         let face = normalize(cross(side, tangent));
         let normal = normalize(add(mul(face, 0.45), [0.0, 0.8, 0.0]));
-        let left = part.vertex(add(center, mul(side, -half)), normal, [0.0, t]);
-        let right = part.vertex(add(center, mul(side, half)), normal, [1.0, t]);
+        let left = part.vertex(add(center, mul(side, -half)), normal, [0.0, 1.0 - t]);
+        let right = part.vertex(add(center, mul(side, half)), normal, [1.0, 1.0 - t]);
         // Painted: darker (occluded) and rigid at the root, lighter and fluttering at the tip.
         let shade = 0.55 + 0.45 * t.powf(0.7);
         for v in [left, right] {
@@ -211,10 +211,10 @@ pub fn leaf_bush(count: u32, height: f32, width: f32, spread: f32, seed: u32) ->
         let normal = normalize(add(d, [0.0, 0.3, 0.0]));
         let (w, l) = (size * 0.5, size);
         let tip = add(at, mul(up, l));
-        let a = part.vertex(add(at, mul(side, -w * 0.2)), normal, [0.4, 0.02]);
-        let b = part.vertex(add(at, mul(side, w * 0.2)), normal, [0.6, 0.02]);
-        let c = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.98]);
-        let e = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.98]);
+        let a = part.vertex(add(at, mul(side, -w * 0.2)), normal, [0.4, 0.98]);
+        let b = part.vertex(add(at, mul(side, w * 0.2)), normal, [0.6, 0.98]);
+        let c = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.02]);
+        let e = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.02]);
         part.quad(a, b, c, e);
     }
     part
@@ -256,10 +256,10 @@ pub fn petals(count: u32, size: f32, cup: f32, height: f32, lean: f32, seed: u32
         let (w, l) = (petal_length * 0.34, petal_length);
         let base = add(top, mul(out, size * 0.12));
         let tip = add(base, mul(dir, l));
-        let a0 = part.vertex(add(base, mul(side, -w * 0.3)), normal, [0.4, 0.02]);
-        let a1 = part.vertex(add(base, mul(side, w * 0.3)), normal, [0.6, 0.02]);
-        let a2 = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.98]);
-        let a3 = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.98]);
+        let a0 = part.vertex(add(base, mul(side, -w * 0.3)), normal, [0.4, 0.98]);
+        let a1 = part.vertex(add(base, mul(side, w * 0.3)), normal, [0.6, 0.98]);
+        let a2 = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.02]);
+        let a3 = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.02]);
         part.quad(a0, a1, a2, a3);
     }
     part

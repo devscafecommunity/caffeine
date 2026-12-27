@@ -300,23 +300,19 @@ fn edited_reference(base: &str, name: &str) -> String {
         .replace('\\', "/")
 }
 
-/// Library leaf pictures are painted dark (they sit in a crown's shade); this lifts them so a leaf in the
-/// open reads as green instead of near black. An **Edit Library Material** node grades on top of it.
-const LEAF_LIFT: nature::mesh::MaterialEdit = nature::mesh::MaterialEdit {
-    hue: 0.0,
-    saturation: 1.12,
-    brightness: 1.45,
-    contrast: 1.0,
-    tint: [1.0; 3],
-    roughness: 1.0,
-    normal: 1.0,
-    depth: 0.0,
-    tiling: 1.0,
-    cutoff: 0.0,
-    translucency: 0.0,
-    sway: 0.0,
-    flutter: 0.0,
-};
+/// How much light a leaf picture reflects (mean linear luminance) and the saturation kept. Real blades reflect about a tenth
+/// of the light; needles about half of that; dry leaves more.
+fn leaf_reflectance(name: &str) -> (f32, f32) {
+    const KINDS: [(&str, f32, f32); 3] = [
+        ("Autumn", 0.16, 0.85),
+        ("Conifer", 0.055, 0.8),
+        ("Needle", 0.055, 0.8),
+    ];
+    KINDS
+        .iter()
+        .find(|(word, ..)| name.contains(word))
+        .map_or((0.10, 0.78), |(_, light, saturation)| (*light, *saturation))
+}
 
 /// Side of the baked library surfaces (bark, ground, rock): 1024 px keeps a trunk sharp up close.
 const SURFACE_RESOLUTION: usize = 1024;
@@ -1289,13 +1285,14 @@ impl App {
                 }
             }
             MaterialSpec::Cards(name) => {
-                // `_leaf` files: the picture is lifted (see LEAF_LIFT); older `_cards` files are rebuilt.
+                // `_blade` files reflect what a real leaf does; the brighter `_leaf` files of older builds are rebuilt.
                 write =
-                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_leaf.png")));
+                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_blade.png")));
                 if write {
                     let (mut pixels, width, height) = texture_cards_png(name, 1024)?;
-                    LEAF_LIFT.grade_pixels(&mut pixels);
-                    let file = format!("{slug}_leaf.png");
+                    let (light, saturation) = leaf_reflectance(name);
+                    nature::surface::set_luminance(&mut pixels, light, saturation);
+                    let file = format!("{slug}_blade.png");
                     image::save_buffer(
                         tex_folder.join(&file),
                         &pixels,
@@ -1308,7 +1305,7 @@ impl App {
                     // Veins and a rounded blade profile from the card itself.
                     let normal =
                         nature::surface::card_normal(&pixels, width as usize, height as usize);
-                    let normal_file = format!("{slug}_leaf_n.png");
+                    let normal_file = format!("{slug}_blade_n.png");
                     image::save_buffer(
                         tex_folder.join(&normal_file),
                         &normal,

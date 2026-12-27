@@ -1723,6 +1723,43 @@ pub fn categories() -> Vec<&'static str> {
     out
 }
 
+/// Albedo calibration of the natural materials: how much light their colours are scaled by (linear) and the saturation
+/// kept. The ramps were picked by eye and came out several times darker than the real thing, so ground went black in the
+/// shade next to leaves. The resulting mean luminance is held by `natural_materials_reflect_like_the_real_thing`.
+const ALBEDO: &[(&str, f32, f32)] = &[
+    ("Dirt", 5.2, 0.8),
+    ("Mud", 4.0, 0.85),
+    ("Moss", 1.6, 0.85),
+    ("Bark", 4.5, 0.8),
+    ("Basalt Columns", 3.0, 1.0),
+    ("Lawn Grass", 3.1, 0.75),
+    ("Meadow Grass", 2.7, 0.75),
+    ("Dry Grass", 4.6, 0.8),
+    ("Tall Wild Grass", 2.6, 0.75),
+    ("Pine Needles", 4.4, 0.75),
+    ("Forest Floor", 2.0, 0.7),
+    ("Rich Soil", 2.1, 0.85),
+    ("Forest Mud", 3.3, 0.85),
+    ("Oak Bark", 3.0, 0.85),
+    ("Pine Bark", 2.2, 0.75),
+];
+
+/// Scales every colour of a graph's patterns by `gain` in linear light.
+fn calibrate(graph: &mut MaterialGraph, layers: &[NodeId], gain: f32, saturation: f32) {
+    for node in graph.nodes.iter_mut().filter(|n| layers.contains(&n.id)) {
+        if let NodeKind::Proc { colors, .. } = &mut node.kind {
+            for color in colors.iter_mut() {
+                let rgb = crate::uikit::nature::surface::relight(
+                    [color[0], color[1], color[2]],
+                    gain,
+                    saturation,
+                );
+                color[..3].copy_from_slice(&rgb);
+            }
+        }
+    }
+}
+
 const DENSITY_KEYS: [&str; 5] = ["scale", "count", "columns", "rows", "cells"];
 
 fn add_layer(
@@ -1843,6 +1880,7 @@ impl Preset {
             Point::new(-20.0, 190.0),
         );
         let (colour, rough, height) = (colour_raw, rough_raw, height_raw);
+        let mut coloured = vec![base];
         let (colour, rough, height) = match &self.accent {
             Some(accent) => {
                 let layer = add_layer(
@@ -1852,6 +1890,7 @@ impl Preset {
                     Point::new(-520.0, 480.0),
                     false,
                 );
+                coloured.push(layer);
                 let mask = math(
                     &mut graph,
                     "math_remap",
@@ -1957,6 +1996,9 @@ impl Preset {
         graph.connect(colour, 0, output, 0);
         graph.connect(rough, 0, output, 1);
         graph.connect(height, 0, output, 3);
+        if let Some((_, gain, saturation)) = ALBEDO.iter().find(|(name, ..)| *name == self.name) {
+            calibrate(&mut graph, &coloured, *gain, *saturation);
+        }
         graph
     }
 }
@@ -2086,5 +2128,40 @@ mod varied_tests {
             .find(|l| l.to == cells.id && l.input == 1)
             .expect("the cell-id input must be wired to the brick pattern");
         assert_eq!(link.output, 2, "the pattern's Variation output");
+    }
+
+    /// Mean luminance (linear) of a baked preset.
+    fn luminance(name: &str) -> f32 {
+        let preset = presets().iter().find(|p| p.name == name).unwrap();
+        let mut graph = preset.build(&PresetParams::default());
+        graph.resolution = 128;
+        crate::uikit::nature::surface::mean_luminance(&graph.bake().unwrap().base)
+    }
+
+    #[test]
+    fn natural_materials_reflect_like_the_real_thing() {
+        for (name, low, high) in [
+            ("Dirt", 0.10, 0.20),
+            ("Mud", 0.04, 0.08),
+            ("Moss", 0.05, 0.10),
+            ("Bark", 0.07, 0.16),
+            ("Basalt Columns", 0.04, 0.10),
+            ("Lawn Grass", 0.05, 0.12),
+            ("Meadow Grass", 0.06, 0.13),
+            ("Dry Grass", 0.13, 0.26),
+            ("Tall Wild Grass", 0.06, 0.13),
+            ("Pine Needles", 0.05, 0.12),
+            ("Forest Floor", 0.07, 0.15),
+            ("Rich Soil", 0.06, 0.13),
+            ("Forest Mud", 0.04, 0.08),
+            ("Oak Bark", 0.08, 0.16),
+            ("Pine Bark", 0.08, 0.16),
+        ] {
+            let light = luminance(name);
+            assert!(
+                (low..=high).contains(&light),
+                "{name}: {light:.3} is not in {low}..{high}"
+            );
+        }
     }
 }

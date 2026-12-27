@@ -11,7 +11,7 @@ use crate::uikit::recipe::{self, Kind, Recipe};
 use doppio_engine::{Camera, FieldValue, VegRule, VegSpecies};
 
 /// Raise it when the scene itself changes: numbers of different versions do not compare.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const SIZE: f32 = 256.0;
 const GRID: usize = 257;
 const RELIEF: f32 = 26.0;
@@ -162,7 +162,7 @@ fn ground_picture(root: &Path, slug: &str, preset: &str) -> String {
     file.to_string_lossy().into_owned()
 }
 
-fn set(
+pub(super) fn set(
     engine: &mut doppio_engine::Engine,
     entity: u32,
     component: &str,
@@ -342,7 +342,7 @@ fn build(harness: &mut Harness, root: &Path, scene: &Path) -> u32 {
         "Ibl: Enabled",
         FieldValue::Bool(true),
     );
-    set(engine, look, features, "Ibl: Diffuse", FieldValue::F32(0.6));
+    set(engine, look, features, "Ibl: Diffuse", FieldValue::F32(1.0));
     terrain
 }
 

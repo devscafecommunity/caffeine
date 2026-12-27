@@ -2066,3 +2066,39 @@ fn a_node_of_the_wood_never_piles_up_the_same_shoot() {
         }
     }
 }
+
+/// Every picture of a leaf has its stalk at the bottom (the last row): the end of the mesh that is attached must read it.
+#[test]
+fn leaves_hang_from_their_stalk_and_not_from_their_tip() {
+    use super::foliage::{leaf, LeafParams, Outline};
+    let single = leaf(&LeafParams {
+        outline: Outline::Card,
+        length: 1.0,
+        width: 0.8,
+        fold: 0.2,
+        droop: 0.2,
+        stalk: 0.0,
+        rows: 3,
+    });
+    let parts = [
+        single,
+        super::plant::blade_clump(1, 1.0, 0.1, 0.0, 0.3, 4, 1),
+        super::plant::fronds(1, 1.0, 0.2, 0.0, 0.3, 6, 1),
+    ];
+    for part in parts {
+        let by_height =
+            |a: &usize, b: &usize| part.positions[*a][1].total_cmp(&part.positions[*b][1]);
+        let low = (0..part.positions.len()).min_by(by_height).unwrap();
+        let high = (0..part.positions.len()).max_by(by_height).unwrap();
+        assert!(
+            part.uvs[low][1] > 0.9,
+            "{}: the base reads the stalk",
+            part.name
+        );
+        assert!(
+            part.uvs[high][1] < 0.1,
+            "{}: the top reads the tip",
+            part.name
+        );
+    }
+}

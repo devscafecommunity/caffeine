@@ -990,7 +990,8 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
             let uv = |u: f32, v: f32| {
                 [
                     (cx as f32 + u) / cols as f32,
-                    (cy as f32 + 0.02 + v * 0.96) / atlas_rows as f32,
+                    // The picture's top row is the tip of the leaf.
+                    (cy as f32 + 0.98 - v * 0.96) / atlas_rows as f32,
                 ]
             };
             let curl = p.droop * rng.range(0.5, 1.2);

@@ -295,7 +295,8 @@ pub struct LeafParams {
     pub rows: u32,
 }
 
-/// One leaf: its stalk at the origin, the blade along +Y, its upper face towards +Z.
+/// One leaf: its stalk at the origin, the blade along +Y, its upper face towards +Z. Pictures are read from the top
+/// down and drawn with the stalk at the bottom, so `v` is 1 at the stalk and 0 at the tip.
 pub fn leaf(p: &LeafParams) -> Part {
     let mut part = Part::new(
         "leaves",
@@ -318,13 +319,13 @@ pub fn leaf(p: &LeafParams) -> Part {
         // Each half faces a little away from the fold.
         let n = |side: f32| normalize([side * p.fold * 0.6, p.droop * 0.7 * t, 1.0]);
         let ids = if share < 1e-3 {
-            let v = part.vertex([0.0, y, z], n(0.0), [0.5, t]);
+            let v = part.vertex([0.0, y, z], n(0.0), [0.5, 1.0 - t]);
             [v, v, v]
         } else {
             [
-                part.vertex([-w, y, edge], n(1.0), [0.5 - 0.5 * share, t]),
-                part.vertex([0.0, y, z], n(0.0), [0.5, t]),
-                part.vertex([w, y, edge], n(-1.0), [0.5 + 0.5 * share, t]),
+                part.vertex([-w, y, edge], n(1.0), [0.5 - 0.5 * share, 1.0 - t]),
+                part.vertex([0.0, y, z], n(0.0), [0.5, 1.0 - t]),
+                part.vertex([w, y, edge], n(-1.0), [0.5 + 0.5 * share, 1.0 - t]),
             ]
         };
         for v in ids {

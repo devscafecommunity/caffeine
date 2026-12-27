@@ -429,6 +429,12 @@ pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
             ]);
         }
     }
+    let (target, saturation) = match kind {
+        BarkKind::Oak => (0.13, 0.8),
+        BarkKind::Pine => (0.12, 0.8),
+        BarkKind::Birch => (0.45, 1.0),
+    };
+    set_luminance(&mut out.albedo, target, saturation);
     out
 }
 
@@ -484,4 +490,57 @@ pub fn card_normal(albedo: &[u8], width: usize, height: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+fn to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn luminance(rgb: [f32; 3]) -> f32 {
+    rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722
+}
+
+/// An sRGB colour `gain` times as bright (in linear light) with a share of its saturation kept.
+pub fn relight(rgb: [f32; 3], gain: f32, saturation: f32) -> [f32; 3] {
+    let linear = rgb.map(|c| to_linear(c) * gain);
+    let grey = luminance(linear);
+    linear.map(|c| to_srgb((grey + (c - grey) * saturation).clamp(0.0, 1.0)))
+}
+
+/// Mean linear luminance of the opaque pixels of an RGBA8 sRGB picture.
+pub fn mean_luminance(rgba: &[u8]) -> f32 {
+    let (mut sum, mut count) = (0.0f64, 0u32);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] > 127) {
+        sum += luminance([p[0], p[1], p[2]].map(|c| to_linear(c as f32 / 255.0))) as f64;
+        count += 1;
+    }
+    (sum / count.max(1) as f64) as f32
+}
+
+/// Scales a picture so its opaque part reflects `target` of the light (mean linear luminance), as measured on the real
+/// material. Colours picked by eye drift far from that, and then no light suits two materials at once.
+pub fn set_luminance(rgba: &mut [u8], target: f32, saturation: f32) {
+    let gain = target / mean_luminance(rgba).max(1e-4);
+    for p in rgba.chunks_exact_mut(4) {
+        let rgb = relight(
+            [p[0], p[1], p[2]].map(|c| c as f32 / 255.0),
+            gain,
+            saturation,
+        );
+        for (out, value) in p.iter_mut().zip(rgb) {
+            *out = (value * 255.0).round() as u8;
+        }
+    }
 }
