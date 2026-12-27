@@ -5,6 +5,7 @@
 #include "ecs/ISystem.hpp"
 #include "ecs/ComponentQuery.hpp"
 #include "ecs/Components3D.hpp"
+#include <charconv>
 #include <vector>
 #include <cstdio>
 #include <cstring>
@@ -51,6 +52,30 @@ public:
         return mesh;
     }
 
+    /// Reads up to `count` numbers of one line, stopping at `end`. Returns how many there were.
+    /// Not `sscanf`: it measures the rest of the file on every call, which makes a big OBJ take minutes.
+    static int readFloats(const char* at, const char* end, f32* const* out, int count) {
+        int read = 0;
+        for (; read < count; ++read) {
+            while (at < end && (*at == ' ' || *at == '\t')) ++at;
+            if (at < end && *at == '+') ++at;
+            const auto result = std::from_chars(at, end, *out[read]);
+            if (result.ec != std::errc()) break;
+            at = result.ptr;
+        }
+        return read;
+    }
+
+    /// Reads one corner of a face: `v`, `v/vt`, `v//vn` or `v/vt/vn`; what is missing stays 0.
+    static void readCorner(const char* at, const char* end, int (&corner)[3]) {
+        for (int& index : corner) {
+            const auto result = std::from_chars(at, end, index);
+            at = result.ptr;
+            if (at >= end || *at != '/') return;
+            ++at;
+        }
+    }
+
     static Mesh3D* parseOBJ(const char* src, usize srcLen) {
         if (srcLen == 0) return nullptr;
         
@@ -80,22 +105,27 @@ public:
                 continue;
             }
             
+            const char* lineEnd = static_cast<const char*>(std::memchr(line, '\n', static_cast<usize>(end - line)));
+            if (!lineEnd) lineEnd = end;
+
             if (line[0] == 'v' && line[1] == 'n' && (line[2] == ' ' || line[2] == '\t')) {
                 Vec3 n;
-                sscanf(line + 2, "%f %f %f", &n.x, &n.y, &n.z);
+                f32* const into[] = {&n.x, &n.y, &n.z};
+                readFloats(line + 2, lineEnd, into, 3);
                 normals.push_back(n);
             }
             else if (line[0] == 'v' && line[1] == 't' && (line[2] == ' ' || line[2] == '\t')) {
                 Vec2 t;
-                sscanf(line + 2, "%f %f", &t.x, &t.y);
+                f32* const into[] = {&t.x, &t.y};
+                readFloats(line + 2, lineEnd, into, 2);
                 texcoords.push_back(t);
             }
             else if (line[0] == 'v' && (line[1] == ' ' || line[1] == '\t')) {
                 Vec3 p;
                 Vec4 c(1.0f, 1.0f, 1.0f, 1.0f);
                 // `v x y z r g b [a]` is the common vertex-colour extension of OBJ.
-                const int read = sscanf(line + 1, "%f %f %f %f %f %f %f", &p.x, &p.y, &p.z, &c.x,
-                                        &c.y, &c.z, &c.w);
+                f32* const into[] = {&p.x, &p.y, &p.z, &c.x, &c.y, &c.z, &c.w};
+                const int read = readFloats(line + 1, lineEnd, into, 7);
                 if (read >= 6) hasColors = true;
                 positions.push_back(p);
                 positionColors.push_back(c);
@@ -118,21 +148,9 @@ public:
                     while (*fp == ' ' || *fp == '\t') ++fp;
                     if (*fp == '\n' || *fp == '\r' || fp >= end) break;
                     
-                    int vi = 0, vti = 0, vni = 0;
-                    
-                    if (sscanf(fp, "%d/%d/%d", &vi, &vti, &vni) == 3) {
-                    }
-                    else if (sscanf(fp, "%d//%d", &vi, &vni) == 2) {
-                        vti = 0;
-                    }
-                    else if (sscanf(fp, "%d/%d", &vi, &vti) == 2) {
-                        vni = 0;
-                    }
-                    else {
-                        sscanf(fp, "%d", &vi);
-                        vti = 0;
-                        vni = 0;
-                    }
+                    int corner[3] = {0, 0, 0};
+                    readCorner(fp, lineEnd, corner);
+                    auto [vi, vti, vni] = corner;
                     
                     if (vi < 0) vi = (int)positions.size() + vi + 1;
                     if (vti < 0) vti = (int)texcoords.size() + vti + 1;

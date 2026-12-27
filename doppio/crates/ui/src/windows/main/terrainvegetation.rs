@@ -702,7 +702,21 @@ impl App {
                 .unwrap_or(relative)
         };
         let meshes: Vec<String> = baked.meshes.iter().map(|m| project_path(m)).collect();
-        let materials = self.nature_part_materials(&baked.model, &baked.parts);
+        // Materials come back relative to the assets root; the engine looks species files up from the project.
+        let materials: Vec<String> = self
+            .nature_part_materials(&baked.model, &baked.parts)
+            .into_iter()
+            .map(|material| {
+                if material.is_empty() {
+                    return material;
+                }
+                self.engine
+                    .as_ref()
+                    .and_then(|engine| engine.asset_project_path(&material).ok())
+                    .filter(|path| !path.is_empty())
+                    .unwrap_or(material)
+            })
+            .collect();
         let mut species_list = self.terrain_vegetation.species.clone();
         let target = species_list.get_mut(index).ok_or("the species is gone")?;
         let unchanged = target.meshes == meshes
