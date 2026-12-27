@@ -40,6 +40,10 @@ pub struct ColonyParams {
     pub age: f32,
     pub seed: u32,
     pub max_nodes: u32,
+    /// The crown is made of this many rounded masses of leaves with air between them; 0 is one smooth volume.
+    pub masses: u32,
+    /// How far the outline strays from the crown shape: sides of unequal width, a top that is not in the middle, 0..1.
+    pub uneven: f32,
 }
 
 impl Default for ColonyParams {
@@ -62,6 +66,8 @@ impl Default for ColonyParams {
             age: 80.0,
             seed: 1,
             max_nodes: 3500,
+            masses: 0,
+            uneven: 0.0,
         }
     }
 }
@@ -70,6 +76,22 @@ impl Default for ColonyParams {
 pub fn maturity(age: f32) -> f32 {
     let f = |t: f32| (1.0 - (-0.04 * t.max(0.0)).exp()).powf(1.6);
     (f(age) / f(120.0)).clamp(0.02, 1.1)
+}
+
+/// The rounded masses a crown is made of: a big limb carries each. (centre, radius)
+fn leaf_masses(p: &ColonyParams, top: f32, crown_h: f32, radius: f32) -> Vec<(V3, f32)> {
+    let mut rng = Rng::new(p.seed.wrapping_add(3301));
+    let phase = rng.range(0.0, std::f32::consts::TAU);
+    (0..p.masses)
+        .map(|k| {
+            let r = ((k as f32 + rng.range(0.2, 0.8)) / p.masses as f32).clamp(0.08, 0.92);
+            let envelope = p.shape.envelope(TreeStyle::Broadleaf, r);
+            let a = phase + k as f32 * 2.399_963 + rng.range(-0.4, 0.4);
+            let away = radius * envelope * rng.range(0.55, 1.05) * (1.0 - 0.45 * r * r);
+            let size = radius * rng.range(0.24, 0.46);
+            ([away * a.cos(), top + r * crown_h, away * a.sin()], size)
+        })
+        .collect()
 }
 
 struct Node {
@@ -129,14 +151,31 @@ pub fn grow(p: &ColonyParams) -> Skeleton {
         rng.range(-40.0, 40.0),
         rng.range(-40.0, 40.0),
     ];
+    let masses = leaf_masses(p, top, crown_h, radius);
+    let stretch = |a: f32| {
+        let around = [a.cos() * 0.8 + 9.0, phase, a.sin() * 0.8 + 9.0];
+        1.0 + p.uneven * 1.8 * (noise3(around, p.seed.wrapping_add(17)) - 0.5)
+    };
     let mut guard = 0;
     while attractors.len() < count && guard < count * 30 {
         guard += 1;
-        let r = rng.next();
-        let envelope = p.shape.envelope(TreeStyle::Broadleaf, r);
-        let a = rng.range(0.0, std::f32::consts::TAU);
-        let rad = radius * envelope * rng.next().sqrt();
-        let q = [rad * a.cos(), top + r * crown_h, rad * a.sin()];
+        let q = if masses.is_empty() {
+            let r = rng.next();
+            let envelope = p.shape.envelope(TreeStyle::Broadleaf, r);
+            let a = rng.range(0.0, std::f32::consts::TAU);
+            let rad = radius * envelope * rng.next().sqrt() * stretch(a);
+            [rad * a.cos(), top + r * crown_h, rad * a.sin()]
+        } else {
+            // Points fill the masses themselves, so these make the outline; big ones get more.
+            let (at, size) = masses[(rng.next() * masses.len() as f32) as usize % masses.len()];
+            if rng.next() > (size / (radius * 0.46)).powi(2) {
+                continue;
+            }
+            let out = mul(rng.direction(), size * rng.next().cbrt());
+            let q = add(at, [out[0], out[1] * 0.75, out[2]]);
+            let wide = stretch(q[2].atan2(q[0]));
+            [q[0] * wide, q[1].max(top * 0.9), q[2] * wide]
+        };
         let n = fbm3(add(mul(q, 0.9 / radius.max(0.5)), offset), p.seed, 3);
         if n < p.gaps * 0.8 {
             continue;

@@ -580,6 +580,7 @@ fn leaf_atlas_gives_varied_folded_drooping_leaves() {
     };
     assert!(per(&detailed) > per(&model));
     let _ = tree::LeafCards {
+        hang: 0.0,
         density: 1.0,
         size: 1.0,
         inner_share: 0.5,
@@ -1637,6 +1638,7 @@ fn leaves_come_in_clusters_and_twig_cards_carry_whole_sprigs() {
     use super::tree::{leaf_cards, LeafCards};
     let s = skeleton_of("Oak", Quality::Balanced);
     let cards = |cluster: u32, twigs: bool| LeafCards {
+        hang: 0.0,
         density: 10.0,
         size: 0.3,
         inner_share: 0.5,
@@ -2149,4 +2151,27 @@ fn fallen_leaves_lie_on_the_ground_and_meadow_grass_is_thin_and_dense() {
     // Two rows of vertices to a segment, three segments: a blade has eight.
     let blades = meadow.parts[0].positions.len() / 8;
     assert!(blades >= 200, "{blades}");
+}
+
+#[test]
+fn leaf_masses_break_the_outline_of_a_crown() {
+    use super::colonize::{grow, ColonyParams};
+    // How much the reach of the crown differs from one side to the next, seen from above.
+    let ragged = |masses: u32, uneven: f32| {
+        let wood = grow(&ColonyParams {
+            masses,
+            uneven,
+            ..ColonyParams::default()
+        });
+        let mut reach = [0.0f32; 12];
+        for p in wood.branches.iter().flat_map(|b| &b.points) {
+            let side = (p[2].atan2(p[0]) / std::f32::consts::TAU + 0.5) * 12.0;
+            let side = (side as usize).min(11);
+            reach[side] = reach[side].max(p[0].hypot(p[2]));
+        }
+        let mean = reach.iter().sum::<f32>() / 12.0;
+        reach.iter().map(|r| (r - mean).abs()).sum::<f32>() / 12.0 / mean
+    };
+    let (smooth, broken) = (ragged(0, 0.0), ragged(8, 0.7));
+    assert!(broken > smooth * 1.5, "{smooth} {broken}");
 }

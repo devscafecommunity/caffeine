@@ -634,16 +634,37 @@ const FRACTURE_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("frequency", "Blocks per radius", 0.5, 10.0, 2.5, 0.05),
     float("width", "Crack width", 0.01, 0.5, 0.12, 0.005),
     int("seed", "Seed", 0, 9999, 1),
+    float("steps", "Steps between blocks", 0.0, 1.0, 0.5, 0.01),
+    float("closed", "Closed joints", 0.0, 0.95, 0.45, 0.01),
 ];
 
-/// Fractures: the stone splits into blocks (cellular cells) and the seams between them are cut in, with a small
-/// rounded lip so the blocks stay readable at a distance.
+/// Fractures: stone splits along joints, three families of nearly parallel planes at unequal distances. Many stay shut, and
+/// the slab between two of them stands a little higher or lower than its neighbour.
 fn eval_fracture(a: &Args) -> Vec<Value> {
     let Some(mesh) = a.mesh(0) else {
         return mesh_out(empty());
     };
     let (center, radius) = centroid_radius(mesh);
-    let width = a.f(2).max(0.005);
+    let (width, steps, closed, seed) = (a.f(2).max(0.005), a.f(4), a.f(5), a.u(3));
+    let mut rng = Rng::new(seed.wrapping_add(907));
+    // One family lies nearly flat, the others stand on it; none is square to another.
+    let lean = |rng: &mut Rng, axis: V3| normalize(add(axis, mul(rng.direction(), 0.35)));
+    let turn = rng.range(0.0, std::f32::consts::TAU);
+    let families = [
+        (lean(&mut rng, [0.0, 1.0, 0.0]), 0.75),
+        (lean(&mut rng, [turn.cos(), 0.1, turn.sin()]), 1.0),
+        (lean(&mut rng, [-turn.sin(), 0.1, turn.cos()]), 0.6),
+    ];
+    let chance = |family: usize, joint: i32, k: f32| {
+        noise3(
+            [
+                joint as f32 * 7.31 + 0.5,
+                family as f32 * 19.7 + 0.5,
+                k * 11.3 + 0.5,
+            ],
+            seed,
+        )
+    };
     let mut part = mesh.clone();
     for (i, p) in part.positions.iter_mut().enumerate() {
         let normal = if length(mesh.normals[i]) > 0.5 {
@@ -652,11 +673,30 @@ fn eval_fracture(a: &Args) -> Vec<Value> {
             normalize(sub(*p, center))
         };
         let q = mul(sub(*p, center), a.f(1) / radius);
-        let (f1, f2) = super::mesh::cellular3(q, a.u(3));
-        let seam = ((f2 - f1) / width).clamp(0.0, 1.0);
-        // 0 in the crack, 1 on the block; the lip rounds the transition.
-        let block = seam * seam * (3.0 - 2.0 * seam);
-        *p = add(*p, mul(normal, -(1.0 - block) * a.f(0) * radius * 0.12));
+        // Joints are planes, but not perfect ones.
+        let bent = (fbm3(mul(q, 0.9), seed + 5, 3) - 0.5) * 0.5;
+        let (mut cut, mut level) = (0.0f32, 0.0f32);
+        for (family, (axis, dense)) in families.iter().enumerate() {
+            let along = dot(q, *axis) * dense + bent;
+            // Unequal distances: every joint is off its place by up to a third.
+            let place = |joint: i32| joint as f32 + (chance(family, joint, 1.0) - 0.5) * 0.7;
+            let mut slab = along.floor() as i32;
+            if along < place(slab) {
+                slab -= 1;
+            } else if along >= place(slab + 1) {
+                slab += 1;
+            }
+            for joint in [slab, slab + 1] {
+                if chance(family, joint, 2.0) < 0.2 + 0.6 * closed {
+                    continue;
+                }
+                let away = ((along - place(joint)).abs() / width).min(1.0);
+                cut = cut.max(1.0 - away * away * (3.0 - 2.0 * away));
+            }
+            level += chance(family, slab, 3.0) - 0.5;
+        }
+        let depth = cut + steps * 0.8 * (0.5 - level);
+        *p = add(*p, mul(normal, -depth * a.f(0) * radius * 0.12));
     }
     mesh_out(part)
 }
@@ -871,6 +911,7 @@ const GROW_P: &[crate::uikit::procedural::ParamSpec] = &[
     choice("shape", "Crown shape", &CrownShape::LABELS, 0),
     float("flare", "Trunk flare", 0.0, 2.0, 0.5, 0.01),
     float("reach", "Tips reach up", 0.0, 1.0, 0.3, 0.01),
+    float("loose", "Loose whorls (conifer)", 0.0, 1.0, 0.0, 0.01),
 ];
 
 fn eval_grow(a: &Args) -> Vec<Value> {
@@ -903,6 +944,7 @@ fn eval_grow(a: &Args) -> Vec<Value> {
         shape: CrownShape::from_index(a.u(16) as usize),
         flare: a.f(17),
         reach: a.f(18),
+        loose: a.f(19),
         detail: match a.quality {
             super::Quality::Stylized => 0.5,
             super::Quality::Balanced => 1.0,
@@ -943,6 +985,8 @@ const COLONY_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("flare", "Trunk flare", 0.0, 2.0, 0.8, 0.01),
     int("max_nodes", "Node budget", 300, 8000, 3500),
     int("seed", "Seed", 0, 9999, 1),
+    int("masses", "Leaf masses (0 = one smooth crown)", 0, 16, 0),
+    float("uneven", "Uneven outline", 0.0, 1.0, 0.0, 0.01),
 ];
 
 /// A tree grown by space colonization: attraction points fill the crown, branches compete for them, the pipe model
@@ -976,6 +1020,8 @@ fn eval_colony(a: &Args) -> Vec<Value> {
         step: 0.0,
         max_nodes: budget,
         seed: a.u(15).wrapping_add(a.salt),
+        masses: a.u(16),
+        uneven: a.f(17),
     };
     vec![Value::Skeleton(super::colonize::grow(&params))]
 }
@@ -1082,6 +1128,7 @@ const LEAVES_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("fold", "Fold along the midrib", 0.0, 1.0, 0.35, 0.01),
     float("droop", "Droop", 0.0, 1.0, 0.3, 0.01),
     int("cluster", "Leaves per cluster", 1, 8, 3),
+    float("hang", "Sprays hang (conifer)", 0.0, 1.0, 0.0, 0.01),
 ];
 
 fn eval_leaves(a: &Args) -> Vec<Value> {
@@ -1127,6 +1174,7 @@ fn eval_leaves(a: &Args) -> Vec<Value> {
             rare_cell,
             cluster: if twigs { 1 } else { a.u(8) },
             twigs,
+            hang: a.f(9),
         },
         seed,
     ))

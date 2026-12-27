@@ -614,6 +614,9 @@ struct TreeSpec {
     leaf_droop: f32,
     /// Leaves per node of a twig.
     cluster: f32,
+    /// Conifers: branches off their whorl, and sprays that hang.
+    loose: f32,
+    hang: f32,
     bark: &'static str,
     foliage: &'static str,
     seed: f32,
@@ -648,6 +651,8 @@ impl Default for TreeSpec {
             fold: 0.5,
             leaf_droop: 0.35,
             cluster: 3.0,
+            loose: 0.0,
+            hang: 0.0,
             bark: "Bark · Oak",
             foliage: "Leaves · Broadleaf Sprigs (atlas)",
             seed: 1.0,
@@ -679,6 +684,7 @@ fn grow_node(g: &mut NatureGraph, row: f32, t: &TreeSpec) -> NodeId {
             ("shape", t.shape),
             ("flare", t.flare),
             ("reach", t.reach),
+            ("loose", t.loose),
         ],
     )
 }
@@ -697,6 +703,7 @@ fn leaves_node(g: &mut NatureGraph, position: Point, t: &TreeSpec) -> NodeId {
             ("fold", t.fold),
             ("droop", t.leaf_droop),
             ("cluster", t.cluster),
+            ("hang", t.hang),
             ("seed", t.seed),
         ],
     )
@@ -746,7 +753,11 @@ fn staged_tree(t: StagedTree) -> NatureGraph {
 
     let sites = g.add_with("leaf_sites", at(2.0, 3.0), t.sites);
     let leaf = g.add_with("leaf", at(2.0, 4.5), t.leaf);
-    let place = g.add_with("place_leaves", at(3.0, 3.5), &[("budget", 42000.0)]);
+    let place = g.add_with(
+        "place_leaves",
+        at(3.0, 3.5),
+        &[("budget", 42000.0), ("shade", 0.45), ("round", 0.5)],
+    );
     let leaf_part = part(&mut g, 4.0, 3.5, "leaves", t.foliage);
     assert!(g.connect(twigs, 0, sites, 0));
     assert!(g.connect(leaf, 0, place, 0));
@@ -1211,7 +1222,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("seed", 5.0)],
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 8.0), ("uneven", 0.7), ("seed", 5.0)],
                     twigs: &[("density", 6.0), ("budget", 1500.0), ("seed", 5.0)],
                     sites: &[("density", 9.0), ("budget", 6000.0), ("seed", 5.0)],
                     leaf: &[("outline", 0.0), ("length", 0.62), ("width", 0.8), ("fold", 0.15), ("stalk", 0.0)],
@@ -1227,7 +1238,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("seed", 9.0)],
+                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("masses", 7.0), ("uneven", 0.7), ("seed", 9.0)],
                     twigs: &[("density", 7.0), ("length", 0.38), ("budget", 1500.0), ("seed", 9.0)],
                     sites: &[("density", 20.0), ("budget", 15000.0), ("seed", 9.0)],
                     leaf: &[("outline", 0.0), ("length", 0.18), ("width", 0.8)],
@@ -1243,7 +1254,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("seed", 5.0)],
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 6.0), ("uneven", 0.6), ("seed", 5.0)],
                     twigs: &[("length", 0.3), ("seed", 5.0)],
                     sites: &[("density", 18.0), ("budget", 15000.0), ("seed", 5.0)],
                     leaf: &[("length", 0.14)],
@@ -1418,7 +1429,7 @@ pub fn presets() -> Vec<NaturePreset> {
                     height: 12.0,
                     trunk: 0.28,
                     levels: 3.0,
-                    branches: 6.0,
+                    branches: 7.0,
                     angle: 70.0,
                     length_ratio: 0.28,
                     radius_ratio: 0.45,
@@ -1429,14 +1440,16 @@ pub fn presets() -> Vec<NaturePreset> {
                     flare: 0.5,
                     reach: 0.55,
                     segments: 3000.0,
-                    leaf_density: 16.0,
-                    leaf_size: 0.6,
-                    leaf_budget: 34000.0,
+                    leaf_density: 24.0,
+                    leaf_size: 0.46,
+                    leaf_budget: 46000.0,
                     fold: 0.3,
                     leaf_droop: 0.35,
                     bark: "Bark · Pine",
                     foliage: "Leaves · Conifer Sprays (atlas)",
                     seed: 9.0,
+                    loose: 0.9,
+                    hang: 0.7,
                     ..TreeSpec::default()
                 })
             },

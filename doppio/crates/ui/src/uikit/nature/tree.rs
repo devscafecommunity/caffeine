@@ -128,6 +128,8 @@ pub struct GrowParams {
     pub flare: f32,
     /// How much branch tips turn up towards the light (0 = none).
     pub reach: f32,
+    /// How far a conifer's branches stray from their whorl, in height, angle and length, 0..1.
+    pub loose: f32,
     /// Points per branch relative to the balanced quality (0.5 low poly, 1.4 detailed).
     pub detail: f32,
 }
@@ -154,6 +156,7 @@ impl Default for GrowParams {
             shape: CrownShape::Auto,
             flare: 0.5,
             reach: 0.3,
+            loose: 0.0,
             detail: 1.0,
         }
     }
@@ -468,10 +471,24 @@ impl Grower<'_> {
                 let twist = self.rng.range(0.0, TAU);
                 for j in 0..n {
                     let azimuth = twist + j as f32 / n as f32 * TAU + self.rng.range(-0.25, 0.25);
-                    let angle = (88.0 - p.droop * 18.0 - 30.0 * r + self.rng.range(-6.0, 6.0))
-                        .clamp(20.0, 110.0)
-                        .to_radians();
-                    let len = max_length * p.shape.envelope(p.style, r) * self.rng.range(0.85, 1.1);
+                    // Branches of one whorl rarely leave the trunk at one height: that reads as shelves.
+                    let (mut origin, mut parent_dir, mut parent_r) = (origin, parent_dir, parent_r);
+                    let (mut tip, mut longer) = (0.0, 1.0);
+                    if p.loose > 0.0 {
+                        let gap = (0.97 - p.start) / whorls as f32;
+                        let own = t + p.loose * gap * self.rng.range(-0.8, 0.8);
+                        (origin, parent_dir, parent_r) = at(own.clamp(p.start, 0.985));
+                        tip = p.loose * self.rng.range(-16.0, 12.0);
+                        longer = 1.0 - p.loose * 0.45 * self.rng.next().powi(2);
+                    }
+                    let angle =
+                        (88.0 - p.droop * 18.0 - 30.0 * r + self.rng.range(-6.0, 6.0) + tip)
+                            .clamp(20.0, 115.0)
+                            .to_radians();
+                    let len = max_length
+                        * p.shape.envelope(p.style, r)
+                        * self.rng.range(0.85, 1.1)
+                        * longer;
                     let dir = spread(parent_dir, azimuth, angle);
                     kids.extend(self.child(origin, dir, parent_r, len, max_length, level, index));
                 }
@@ -774,6 +791,8 @@ pub struct LeafCards {
     pub cluster: u32,
     /// The picture holds whole twigs (a sprig of leaves, a spray of needles): wide, flatter cards.
     pub twigs: bool,
+    /// How much a conifer's sprays hang from the branch and turn their edge up, instead of lying flat, 0..1.
+    pub hang: f32,
 }
 
 impl LeafCards {
@@ -788,6 +807,11 @@ impl LeafCards {
             (None, None, None)
         }
     }
+}
+
+/// How far one spray hangs, 0..1.2: neighbours differ, without drawing from the crown's own random numbers.
+fn rng_hang(k: usize, seed: u32) -> f32 {
+    1.2 * noise3([k as f32 * 3.7 + 0.5, 0.5, 0.5], seed.wrapping_add(41))
 }
 
 /// Leaf cards on the twigs. Each card is a **folded, drooping blade** (three vertices across,
@@ -823,10 +847,11 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
         } else if branch.terminal && (branch.level > 0 || deepest == 0) {
             1.0
         } else if skeleton.conifer {
-            if branch.level > 0 {
-                1.0
-            } else {
-                0.0
+            match branch.level {
+                // The leader is green too, not a bare pole.
+                0 if p.hang > 0.0 => 0.12,
+                0 => 0.0,
+                _ => 1.0,
             }
         } else if branch.level > 0 && branch.level + 1 >= deepest {
             p.inner_share
@@ -867,7 +892,11 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
             rng.range(0.95, 1.04),
             rng.range(0.8, 1.0),
         ];
-        let first = if branch.terminal { 0.25 } else { 0.45 };
+        let first = match (branch.level, branch.terminal) {
+            (0, _) if skeleton.conifer => 0.84,
+            (_, true) => 0.25,
+            _ => 0.45,
+        };
         let phase = rng.range(0.0, TAU);
         let cluster = if skeleton.conifer {
             1
@@ -920,9 +949,13 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
                 let a = rng.range(0.55, 0.85);
                 let blade = normalize(add(
                     add(mul(tangent, a.cos()), mul(side, a.sin() * sign)),
-                    [0.0, -0.12, 0.0],
+                    [0.0, -0.12 - p.hang * rng_hang(k, seed), 0.0],
                 ));
-                (blade, [0.0, 1.0, 0.0])
+                if branch.level == 0 {
+                    (spread(tangent, k as f32 * GOLDEN, 0.75), [0.0, 1.0, 0.0])
+                } else {
+                    (blade, [0.0, 1.0, 0.0])
+                }
             } else {
                 let azimuth = phase
                     + site as f32 * GOLDEN
@@ -944,7 +977,12 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
                 face = frame_around(blade).0;
             }
             let face = normalize(face);
-            let roll = rng.range(-0.6, 0.6);
+            let roll = rng.range(-0.6, 0.6)
+                * if skeleton.conifer {
+                    1.0 + 1.2 * p.hang
+                } else {
+                    1.0
+                };
             let side0 = normalize(cross(blade, face));
             let face = normalize(add(mul(face, roll.cos()), mul(side0, roll.sin())));
             let side = normalize(cross(blade, face));
