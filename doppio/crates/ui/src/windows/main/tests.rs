@@ -18262,6 +18262,8 @@ mod panel_palette {
     }
 }
 
+mod forest_benchmark;
+
 mod terrain_vegetation {
     use super::*;
     use crate::uikit::panels::terrain_paint::{BrushAmount, RuleCorner};
@@ -18862,6 +18864,11 @@ mod terrain_vegetation {
             !species.slot_materials.is_empty(),
             "a material for every part"
         );
+        let engine = harness.app().engine.as_ref().unwrap();
+        for material in species.slot_materials.iter().filter(|m| !m.is_empty()) {
+            let file = engine.resolve_path(material).unwrap();
+            assert!(Path::new(&file).is_file(), "the engine finds {material}");
+        }
         let first_hash = species.recipe_hash;
         assert_ne!(first_hash, 0);
         assert!(root.join("Models").is_dir());

@@ -493,9 +493,15 @@ Pipeline* RenderDevice::createGraphicsPipeline(Shader* vertexShader, Shader* fra
         (!desc.vertexBuffers || !desc.attributes || desc.numAttributes == 0)) {
         return nullptr;
     }
+    // SDL_GPU's own limits. A layout past them fails: dropping the last attribute would draw with garbage in it.
+    constexpr u32 kMaxVertexBuffers = 16;
+    constexpr u32 kMaxVertexAttributes = 16;
+    if (desc.numVertexBuffers > kMaxVertexBuffers || desc.numAttributes > kMaxVertexAttributes) {
+        return nullptr;
+    }
 
-    SDL_GPUVertexBufferDescription sdlVertexBuffers[8]{};
-    const u32 vbCount = desc.numVertexBuffers > 8 ? 8 : desc.numVertexBuffers;
+    SDL_GPUVertexBufferDescription sdlVertexBuffers[kMaxVertexBuffers]{};
+    const u32 vbCount = desc.numVertexBuffers;
     for (u32 i = 0; i < vbCount; ++i) {
         sdlVertexBuffers[i].slot = desc.vertexBuffers[i].slot;
         sdlVertexBuffers[i].pitch = desc.vertexBuffers[i].stride;
@@ -505,8 +511,8 @@ Pipeline* RenderDevice::createGraphicsPipeline(Shader* vertexShader, Shader* fra
         sdlVertexBuffers[i].instance_step_rate = 0;
     }
 
-    SDL_GPUVertexAttribute sdlAttributes[8]{};
-    const u32 attrCount = desc.numAttributes > 8 ? 8 : desc.numAttributes;
+    SDL_GPUVertexAttribute sdlAttributes[kMaxVertexAttributes]{};
+    const u32 attrCount = desc.numAttributes;
     for (u32 i = 0; i < attrCount; ++i) {
         sdlAttributes[i].location = desc.attributes[i].location;
         sdlAttributes[i].buffer_slot = desc.attributes[i].bufferSlot;
