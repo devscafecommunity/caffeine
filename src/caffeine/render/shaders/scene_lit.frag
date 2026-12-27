@@ -425,8 +425,8 @@ vec3 iridescentWeight(Surface s, vec3 weight) {
 // lets green and yellow by, warmer than what the leaf reflects.
 vec3 transmittedColour(Surface s) {
     float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
-    vec3 saturated = max(mix(vec3(luma), s.albedo, 1.35), vec3(0.0));
-    return saturated * vec3(1.25, 1.15, 0.6);
+    vec3 saturated = max(mix(vec3(luma), s.albedo, 1.1), vec3(0.0));
+    return saturated * vec3(1.25, 1.05, 0.7);
 }
 
 // Direct light, returning diffuse and specular separately so blended surfaces can keep their

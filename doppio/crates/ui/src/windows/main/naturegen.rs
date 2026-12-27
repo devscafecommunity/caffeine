@@ -303,17 +303,18 @@ fn edited_reference(base: &str, name: &str) -> String {
 /// How much light a leaf picture reflects (mean linear luminance) and the saturation kept. Real blades reflect about a tenth
 /// of the light; needles about half of that; dry leaves more.
 fn leaf_reflectance(name: &str) -> (f32, f32) {
-    const KINDS: [(&str, f32, f32); 5] = [
+    const KINDS: [(&str, f32, f32); 6] = [
         ("Petal White", 0.6, 1.0),
         ("Petal Yellow", 0.45, 1.0),
         ("Petal", 0.25, 1.0),
         ("Autumn", 0.16, 0.85),
         ("Fallen", 0.17, 0.8),
+        ("Grass", 0.10, 0.78),
     ];
     KINDS
         .iter()
         .find(|(word, ..)| name.contains(word))
-        .map_or((0.10, 0.78), |(_, light, saturation)| (*light, *saturation))
+        .map_or((0.10, 0.58), |(_, light, saturation)| (*light, *saturation))
 }
 
 /// Side of the baked library surfaces (bark, ground, rock): 1024 px keeps a trunk sharp up close.

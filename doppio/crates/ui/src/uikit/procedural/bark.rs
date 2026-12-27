@@ -86,7 +86,7 @@ fn periodic_fbm(u: f32, v: f32, cells: (i32, i32), octaves: u32, seed: u32) -> f
 }
 
 /// Smooth noise around 0 that tiles, `cells.0` x `cells.1` waves over the picture.
-fn waves(u: f32, v: f32, cells: (i32, i32), octaves: i32, seed: i32) -> f32 {
+pub(super) fn waves(u: f32, v: f32, cells: (i32, i32), octaves: i32, seed: i32) -> f32 {
     let (mut total, mut share) = (0.0, 1.0);
     for o in 0..octaves {
         let (x, y) = (cells.0 << o, cells.1 << o);
@@ -98,7 +98,7 @@ fn waves(u: f32, v: f32, cells: (i32, i32), octaves: i32, seed: i32) -> f32 {
 
 /// How far a point is from the nearest line where `field` crosses zero, in units of `unit` (picture widths). The lines of a
 /// noise stretched along the trunk run on, fork, join and end like the furrows of bark; the borders of cells never do.
-fn to_line(field: impl Fn(f32, f32) -> f32, u: f32, v: f32, unit: f32) -> f32 {
+pub(super) fn to_line(field: impl Fn(f32, f32) -> f32, u: f32, v: f32, unit: f32) -> f32 {
     let step = unit * 0.12;
     let here = field(u, v);
     let (du, dv) = (field(u + step, v) - here, field(u, v + step) - here);

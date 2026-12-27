@@ -4,6 +4,7 @@
 //! seamlessly (integer periods only), is deterministic for a seed, and exposes the same
 //! `[Color, Value, ...]` ports as the other pattern ops so it can be mixed freely.
 
+use super::bark::{to_line, waves};
 use super::blade::Blade;
 use super::*;
 
@@ -259,6 +260,100 @@ fn eval_fracture(a: &Args) -> Vec<Pixels> {
         .map(|(h, id)| tint(mix4(ca, cb, clamp01(*h)), 0.82 + 0.36 * id))
         .collect();
     triple(color, &height, &ids)
+}
+
+const WEATHERED_P: &[ParamSpec] = &[
+    int("masses", "Masses", 1, 16, 3),
+    float("bulge", "Bulge", 0.0, 1.0, 0.6, 0.01),
+    float("fractures", "Fractures", 0.0, 1.0, 0.45, 0.01),
+    float("chips", "Broken faces", 0.0, 1.0, 0.45, 0.01),
+    int("grain", "Mineral grain", 16, 256, 110),
+    float("speckle", "Speckle", 0.0, 1.0, 0.5, 0.01),
+    float("stains", "Stains", 0.0, 1.0, 0.45, 0.01),
+    float("lichen", "Lichen", 0.0, 1.0, 0.3, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+const WEATHERED_COLORS: &[ColorSpec] = &[
+    color("dark", "Dark minerals", [0.33, 0.32, 0.31, 1.0]),
+    color("light", "Light minerals", [0.60, 0.58, 0.55, 1.0]),
+    color("stain", "Stains", [0.44, 0.38, 0.31, 1.0]),
+    color("lichen", "Lichen", [0.62, 0.64, 0.52, 1.0]),
+];
+
+/// The skin of an old rock: rounded masses, faces where pieces broke off, a few long fractures, crystals, and what water
+/// and lichen left on it.
+fn eval_weathered(a: &Args) -> Vec<Pixels> {
+    let (masses, bulge, fractures, chips) = (a.i(0), a.f(1), a.f(2), a.f(3));
+    let (grain, speckle, stains, lichen, seed) = (a.i(4), a.f(5), a.f(6), a.f(7), a.i(8));
+    let unit = 1.0 / masses as f32;
+    let planes = par_fill(a.res, |_, _, u, v| {
+        let wu = u + waves(u, v, (masses * 2, masses * 2), 4, seed + 1) * unit * 0.22;
+        let wv = v + waves(u, v, (masses * 2, masses * 2), 4, seed + 11) * unit * 0.22;
+        let mass = waves(wu, wv, (masses, masses), 5, seed + 21);
+        // Broken faces are flat steps with a sharp rim, here and there.
+        let level = waves(wu, wv, (masses * 2, masses * 2), 2, seed + 31) * 5.0;
+        let step = (level.floor() + smoothstep(0.0, 0.14, fract(level))) / 5.0;
+        let where_broken = smoothstep(
+            -0.05,
+            0.2,
+            waves(u, v, (masses + 1, masses + 1), 2, seed + 41),
+        );
+        let field = |x: f32, y: f32| waves(x, y, (masses, masses), 1, seed + 51);
+        let line = to_line(field, wu, wv, unit);
+        let runs = smoothstep(
+            -0.2,
+            0.05,
+            waves(u, v, (masses * 2, masses * 2), 1, seed + 61),
+        );
+        let fracture = (1.0 - smoothstep(0.004, 0.05, line)) * runs * (fractures * 1.8).min(1.0);
+        let pits = smoothstep(
+            0.24,
+            0.42,
+            waves(u, v, (masses * 14, masses * 14), 3, seed + 71),
+        );
+        let crystal = worley(u, v, grain, seed + 81, 1.0, false);
+        let grit = waves(u, v, (grain, grain), 2, seed + 91);
+        let height = 0.55 + bulge * 0.55 * mass + chips * 0.45 * step * where_broken
+            - 0.45 * fracture
+            - 0.12 * pits
+            + 0.05 * grit
+            + 0.03 * (crystal.id - 0.5);
+
+        let mineral = 0.5 + speckle * 0.9 * (crystal.id - 0.5) + 0.5 * mass + 0.5 * grit
+            - 0.3 * pits
+            - 0.55 * fracture;
+        // Water runs down from the hollows.
+        let streak = waves(wu, v, (masses * 5, masses), 4, seed + 101);
+        let stain = smoothstep(0.0, 0.4, streak + 0.5 * fracture - 0.3 * mass) * stains;
+        // Colonies: round at heart, ragged at the rim, only on part of the rock.
+        let spot = worley(u, v, masses * 6, seed + 111, 1.0, false);
+        let reach = 0.5 * lichen * fract(spot.id * 5.7).powf(1.5);
+        let ragged = spot.f1 + 0.5 * waves(u, v, (masses * 20, masses * 20), 3, seed + 121);
+        let settled = smoothstep(
+            -0.05,
+            0.15,
+            waves(u, v, (masses + 1, masses + 1), 3, seed + 131),
+        );
+        let crust = (1.0 - smoothstep(reach * 0.75, reach.max(1e-3), ragged)) * settled;
+        [
+            clamp01(height + 0.02 * crust),
+            clamp01(mineral),
+            stain,
+            crust,
+        ]
+    });
+    let (dark, light, stain, pale) = (a.color(0), a.color(1), a.color(2), a.color(3));
+    let color: Pixels = planes
+        .iter()
+        .map(|p| {
+            let stone = mix4(dark, light, p[1]);
+            let stained = mix4(stone, tint(stain, 0.6 + 0.8 * p[1]), p[2] * 0.7);
+            mix4(stained, tint(pale, 0.8 + 0.35 * p[1]), p[3] * 0.8)
+        })
+        .collect();
+    let height: Vec<f32> = planes.iter().map(|p| p[0]).collect();
+    let tone: Vec<f32> = planes.iter().map(|p| p[1]).collect();
+    triple(color, &height, &tone)
 }
 
 fn eval_pebbles(a: &Args) -> Vec<Pixels> {
@@ -1033,6 +1128,17 @@ pub static OPS: &[OpDef] = &[
         FRACTURE_P,
         ROCK_COLORS,
         eval_fracture
+    ),
+    op!(
+        "weathered_rock",
+        "Weathered Rock",
+        "Realistic",
+        true,
+        NO_PORTS,
+        OUT_PBR,
+        WEATHERED_P,
+        WEATHERED_COLORS,
+        eval_weathered
     ),
     op!(
         "river_pebbles",
