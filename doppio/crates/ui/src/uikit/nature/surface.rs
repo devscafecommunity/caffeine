@@ -235,266 +235,38 @@ pub fn rock(maps: &MeshMaps, spec: &SurfaceSpec) -> SurfaceMaps {
     out
 }
 
-// ------------------------------------------------------------------------ bark
+// ------------------------------------------------------------------- materials
 
-/// Which tree the bark belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarkKind {
-    /// Deep, irregular furrows with a little moss in the cracks.
-    Oak,
-    /// Big flat plates split by horizontal cracks.
-    Pine,
-    /// Smooth pale bark with dark horizontal lenticels and papery strips.
-    Birch,
-}
-
-impl BarkKind {
-    /// Maps a library bark name (`Oak Bark`, `Pine Bark`, `Birch Bark`) to a kind.
-    pub fn from_name(name: &str) -> Option<Self> {
-        let lower = name.to_lowercase();
-        if !lower.contains("bark") {
-            return None;
-        }
-        Some(if lower.contains("pine") {
-            BarkKind::Pine
-        } else if lower.contains("birch") {
-            BarkKind::Birch
-        } else {
-            BarkKind::Oak
-        })
+/// The picture, normal (height in its alpha) and occlusion / roughness / metallic maps of a baked material graph.
+pub fn material_maps(baked: &crate::uikit::generators::BakedMaterial) -> SurfaceMaps {
+    let res = baked.resolution as usize;
+    let wrap = |v: i32| v.rem_euclid(res as i32) as usize;
+    // The picture tiles, so the slopes do not break at the seam.
+    let height = |x: i32, y: i32| baked.height[wrap(y) * res + wrap(x)] as f32 / 255.0;
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    // The same slope at every resolution: the height changes less per texel in a bigger picture.
+    let strength = res as f32 / 256.0 * 0.45;
+    let mut normal = Vec::with_capacity(res * res * 4);
+    let mut orm = Vec::with_capacity(res * res * 4);
+    for o in 0..res * res {
+        let (x, y) = ((o % res) as i32, (o / res) as i32);
+        let n = normalize([
+            (height(x - 1, y) - height(x + 1, y)) * strength,
+            (height(x, y - 1) - height(x, y + 1)) * strength,
+            1.0,
+        ]);
+        normal.extend(n.map(|v| byte(v * 0.5 + 0.5)));
+        normal.push(baked.height[o]);
+        let hollow = 0.5 + 0.5 * smoothstep(0.0, 0.5, height(x, y));
+        let occlusion = (baked.ao[o] as f32 / 255.0).min(hollow);
+        orm.extend([byte(occlusion), baked.roughness[o], baked.metallic[o], 255]);
     }
-}
-
-fn pn_hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = seed.wrapping_mul(0x9E37_79B1)
-        ^ (x as u32).wrapping_mul(0x85EB_CA6B)
-        ^ (y as u32).wrapping_mul(0xC2B2_AE35);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h = h.wrapping_mul(0x297A_2D39);
-    h ^= h >> 15;
-    (h >> 8) as f32 / 16_777_215.0
-}
-
-/// Value noise that tiles with an integer period on both axes (0..1). `x`/`y` are in lattice
-/// cells, so the image repeats seamlessly every `px` x `py` cells.
-fn periodic_noise(x: f32, y: f32, px: i32, py: i32, seed: u32) -> f32 {
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (sx, sy) = (smooth(fx), smooth(fy));
-    let wrap = |v: i32, p: i32| v.rem_euclid(p.max(1));
-    let (ix, iy) = (x0 as i32, y0 as i32);
-    let c = |dx: i32, dy: i32| pn_hash(wrap(ix + dx, px), wrap(iy + dy, py), seed);
-    let top = c(0, 0) + (c(1, 0) - c(0, 0)) * sx;
-    let bottom = c(0, 1) + (c(1, 1) - c(0, 1)) * sx;
-    top + (bottom - top) * sy
-}
-
-fn periodic_fbm(u: f32, v: f32, cells: (i32, i32), octaves: u32, seed: u32) -> f32 {
-    let (mut total, mut amp, mut norm) = (0.0, 1.0, 0.0);
-    let (mut cx, mut cy) = cells;
-    for o in 0..octaves.max(1) {
-        total += periodic_noise(
-            u * cx as f32,
-            v * cy as f32,
-            cx,
-            cy,
-            seed.wrapping_add(o * 53),
-        ) * amp;
-        norm += amp;
-        amp *= 0.5;
-        cx *= 2;
-        cy *= 2;
-    }
-    total / norm
-}
-
-/// Tileable cells: how far a point is from the border between two plates (0 on it, 1 a cell's width away, in whichever
-/// direction the border runs) and a random number for its plate.
-fn periodic_plates(u: f32, v: f32, cells: (i32, i32), seed: u32) -> (f32, f32) {
-    let (x, y) = (u * cells.0 as f32, v * cells.1 as f32);
-    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
-    // Distance, offset and plate number of the two nearest centres.
-    let far = (f32::MAX, [0.0f32; 2], 0.0f32);
-    let (mut near, mut next) = (far, far);
-    for (ox, oy) in (-1..=1).flat_map(|oy| (-1..=1).map(move |ox| (ox, oy))) {
-        let (cx, cy) = (ix + ox, iy + oy);
-        let (wx, wy) = (cx.rem_euclid(cells.0), cy.rem_euclid(cells.1));
-        let dx = cx as f32 + 0.1 + 0.8 * pn_hash(wx, wy, seed) - x;
-        let dy = cy as f32 + 0.1 + 0.8 * pn_hash(wx, wy, seed + 17) - y;
-        let found = (dx.hypot(dy), [dx, dy], pn_hash(wx, wy, seed + 31));
-        if found.0 < near.0 {
-            (next, near) = (near, found);
-        } else if found.0 < next.0 {
-            next = found;
-        }
-    }
-    // Cells are stretched along the trunk: measure across the border in units of their width.
-    let (ex, ey) = (next.1[0] - near.1[0], next.1[1] - near.1[1]);
-    let length = ex.hypot(ey).max(1e-4);
-    let stretch = (ex / length).hypot(ey / length * cells.1 as f32 / cells.0 as f32);
-    ((next.0 - near.0) / stretch.max(0.05), near.2)
-}
-
-/// The dead outer layer of an old trunk: long plates with cracked, fibrous faces between furrows.
-struct Plates {
-    /// Plates around the trunk and along one repeat.
-    cells: (i32, i32),
-    /// Smaller plates each one breaks into.
-    cracks: (i32, i32),
-    /// Share of a plate's width its furrow takes.
-    furrow: f32,
-    /// Depth of the cracks, 0..1.
-    cracked: f32,
-    /// Thin scales lifting off the face, as pines have.
-    scales: f32,
-}
-
-const OAK: Plates = Plates {
-    cells: (17, 3),
-    cracks: (30, 11),
-    furrow: 0.42,
-    cracked: 0.55,
-    scales: 0.25,
-};
-const PINE: Plates = Plates {
-    cells: (8, 5),
-    cracks: (17, 15),
-    furrow: 0.22,
-    cracked: 1.0,
-    scales: 1.0,
-};
-
-/// Height, tone and roughness of plated bark.
-fn plated(p: &Plates, (u, v): (f32, f32), seed: u32) -> (f32, f32, f32) {
-    // Two sizes of warp: furrows meander, and their walls are ragged.
-    let warp = |cells, amount: f32, k: u32| (periodic_fbm(u, v, cells, 3, seed + k) - 0.5) * amount;
-    let wu = u + warp((5, 4), 0.10, 1) + warp((40, 22), 0.03, 41);
-    let wv = v + warp((4, 5), 0.16, 2) + warp((30, 30), 0.03, 42);
-    let (border, id) = periodic_plates(wu, wv, p.cells, seed + 3);
-    let wall = smoothstep(0.0, p.furrow, border);
-    let (crack, piece) = periodic_plates(wu, wv, p.cracks, seed + 5);
-    let crack = (1.0 - smoothstep(0.0, 0.16, crack)) * p.cracked;
-    let fibre = periodic_fbm(wu, v, (120, 9), 3, seed + 7) - 0.5;
-    let grain = periodic_fbm(u, v, (150, 110), 2, seed + 9) - 0.5;
-    // Scales: contour steps of a slow field, each lying a little lower than the one before.
-    let field = periodic_fbm(wu, wv, (14, 12), 3, seed + 11) * 5.0;
-    let step = field - field.floor();
-    let face = 0.68 + 0.16 * (id - 0.5) + 0.10 * (piece - 0.5) + p.scales * 0.16 * (step - 0.5)
-        - 0.22 * crack * wall
-        + 0.34 * fibre
-        + 0.10 * grain;
-    let floor = 0.10 + 0.12 * (fibre + grain + 0.5);
-    let height = floor + (face - floor) * wall.powf(0.7);
-    let edge = p.scales * smoothstep(0.88, 1.0, step) * 0.35;
-    let tone = 0.5 + 0.5 * (id - 0.5) + 0.35 * (piece - 0.5) + 0.7 * fibre + 0.5 * grain - edge;
-    (height.clamp(0.0, 1.0), tone.clamp(0.0, 1.0), 0.95)
-}
-
-/// A tileable bark texture set (`res` x `res`): one repeat covers the trunk once around (U) and
-/// one repeat of the pattern along it (V). Height drives the normal map (and its alpha for
-/// parallax and micro self-shadowing) and the occlusion in the furrows.
-pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
-    let n = res * res;
-    let seed = seed.wrapping_mul(3571).wrapping_add(11);
-    let mut albedo = vec![[0.0f32; 3]; n];
-    let mut rough = vec![0.9f32; n];
-    let mut occlusion = vec![1.0f32; n];
-    let mut height = vec![0.5f32; n];
-    let (dark, light, moss) = match kind {
-        BarkKind::Oak => ([0.13, 0.10, 0.08], [0.50, 0.45, 0.38], [0.20, 0.27, 0.10]),
-        BarkKind::Pine => ([0.17, 0.10, 0.07], [0.56, 0.40, 0.29], [0.16, 0.22, 0.08]),
-        BarkKind::Birch => ([0.10, 0.09, 0.08], [0.86, 0.84, 0.78], [0.30, 0.34, 0.18]),
-    };
-    for y in 0..res {
-        for x in 0..res {
-            let (u, v) = (x as f32 / res as f32, y as f32 / res as f32);
-            // Domain warp so furrows meander instead of running ruler-straight.
-            let warp_u = (periodic_fbm(u, v, (4, 3), 2, seed + 1) - 0.5) * 0.12;
-            let warp_v = (periodic_fbm(u, v, (3, 4), 2, seed + 2) - 0.5) * 0.18;
-            let (wu, wv) = ((u + warp_u).rem_euclid(1.0), (v + warp_v).rem_euclid(1.0));
-            let (h, tone, rg) = match kind {
-                BarkKind::Oak => plated(&OAK, (u, v), seed),
-                BarkKind::Pine => plated(&PINE, (u, v), seed),
-                BarkKind::Birch => {
-                    // Mostly smooth; thin dark horizontal marks and papery curls.
-                    let marks = periodic_fbm(u, v, (3, 28), 2, seed + 3);
-                    let lenticel = smoothstep(0.62, 0.78, marks);
-                    let paper = periodic_fbm(wu, wv, (6, 5), 3, seed + 6);
-                    (
-                        (0.62 + paper * 0.25 - lenticel * 0.35).clamp(0.0, 1.0),
-                        1.0 - lenticel,
-                        0.7,
-                    )
-                }
-            };
-            let o = y * res + x;
-            height[o] = h;
-            // Crevices are dark and a little mossy on the shaded low parts; ridges catch the light.
-            let lit = smoothstep(0.1, 0.9, h);
-            let mut c = blend(dark, light, lit * (0.55 + 0.45 * tone));
-            let mossy = smoothstep(0.35, 0.0, h)
-                * smoothstep(0.55, 0.8, periodic_fbm(u, v, (6, 6), 3, seed + 7));
-            let moss_amount = match kind {
-                BarkKind::Oak => 0.55,
-                BarkKind::Pine => 0.2,
-                BarkKind::Birch => 0.12,
-            };
-            c = blend(c, moss, mossy * moss_amount);
-            albedo[o] = c;
-            rough[o] = (rg - lit * 0.12).clamp(0.4, 1.0);
-            occlusion[o] = (0.3 + 0.7 * smoothstep(0.0, 0.7, h)).clamp(0.0, 1.0);
-        }
-    }
-    let mut out = SurfaceMaps {
+    SurfaceMaps {
         res,
-        albedo: vec![255; n * 4],
-        normal: vec![255; n * 4],
-        orm: vec![255; n * 4],
-    };
-    let strength = res as f32 / 256.0 * 0.9;
-    // Tileable height lookup: the texture wraps, so the normals do not break at the seam.
-    let sample = |x: i32, y: i32| {
-        height[y.rem_euclid(res as i32) as usize * res + x.rem_euclid(res as i32) as usize]
-    };
-    for y in 0..res {
-        for x in 0..res {
-            let o = y * res + x;
-            let (xi, yi) = (x as i32, y as i32);
-            let dx = (sample(xi + 1, yi) - sample(xi - 1, yi)) * 0.5 * strength;
-            let dy = (sample(xi, yi + 1) - sample(xi, yi - 1)) * 0.5 * strength;
-            let nv = normalize([-dx, -dy, 1.0]);
-            let enc = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-            out.normal[o * 4..o * 4 + 4].copy_from_slice(&[
-                enc(nv[0]),
-                enc(nv[1]),
-                enc(nv[2]),
-                (height[o] * 255.0).round() as u8,
-            ]);
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            out.albedo[o * 4..o * 4 + 4].copy_from_slice(&[
-                byte(albedo[o][0]),
-                byte(albedo[o][1]),
-                byte(albedo[o][2]),
-                255,
-            ]);
-            out.orm[o * 4..o * 4 + 4].copy_from_slice(&[
-                byte(occlusion[o]),
-                byte(rough[o]),
-                0,
-                255,
-            ]);
-        }
+        albedo: baked.base.clone(),
+        normal,
+        orm,
     }
-    let (target, saturation) = match kind {
-        BarkKind::Oak => (0.115, 0.85),
-        BarkKind::Pine => (0.12, 0.8),
-        BarkKind::Birch => (0.45, 1.0),
-    };
-    set_luminance(&mut out.albedo, target, saturation);
-    out
 }
 
 // ----------------------------------------------------------------------- leaves

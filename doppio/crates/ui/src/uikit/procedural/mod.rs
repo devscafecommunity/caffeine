@@ -31,6 +31,7 @@ macro_rules! op {
     };
 }
 
+pub mod bark;
 mod blade;
 pub mod geometry;
 pub mod height;
@@ -214,6 +215,7 @@ pub fn all() -> &'static [&'static OpDef] {
             geometry::OPS,
             height::OPS,
             realistic::OPS,
+            bark::OPS,
             variation::OPS,
             vfx::OPS,
         ] {

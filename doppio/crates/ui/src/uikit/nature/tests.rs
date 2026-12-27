@@ -643,13 +643,19 @@ fn leaf_atlas_gives_varied_folded_drooping_leaves() {
 
 #[test]
 fn bark_sets_tile_are_distinct_and_carry_relief() {
-    use super::surface::{bark, BarkKind};
+    use crate::uikit::material_library::{presets, PresetParams};
     let res = 128;
-    let oak = bark(BarkKind::Oak, res, 1);
-    let birch = bark(BarkKind::Birch, res, 1);
+    let bark = |name: &str| {
+        let preset = presets().iter().find(|p| p.name == name).unwrap();
+        let mut graph = preset.build(&PresetParams::default());
+        graph.resolution = res as u32;
+        super::surface::material_maps(&graph.bake().unwrap())
+    };
+    let oak = bark("Oak Bark");
+    let birch = bark("Birch Bark");
     assert_eq!(oak.albedo.len(), res * res * 4);
     // Deterministic.
-    assert_eq!(oak.normal, bark(BarkKind::Oak, res, 1).normal);
+    assert_eq!(oak.normal, bark("Oak Bark").normal);
     // Different bark, different image; oak is darker than birch on average.
     let mean = |m: &super::surface::SurfaceMaps| {
         m.albedo.chunks(4).map(|p| p[0] as f32).sum::<f32>() / (res * res) as f32
@@ -676,10 +682,6 @@ fn bark_sets_tile_are_distinct_and_carry_relief() {
         .map(|y| (h(res / 2, y) - h(res / 2 - 1, y)).abs())
         .sum();
     assert!(seam < inside * 2.0 + 1.0, "seam {seam} vs {inside}");
-    // Library names map to a kind.
-    assert_eq!(BarkKind::from_name("Pine Bark"), Some(BarkKind::Pine));
-    assert_eq!(BarkKind::from_name("Birch Bark"), Some(BarkKind::Birch));
-    assert_eq!(BarkKind::from_name("Cliff Granite"), None);
 }
 
 #[test]

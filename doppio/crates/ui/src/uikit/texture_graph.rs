@@ -387,6 +387,53 @@ pub fn atlas(name: &str) -> Option<(u32, u32, Vec<MaterialGraph>)> {
     Some((4, 2, cells))
 }
 
+/// The graph with its colours scaled until the picture reflects `light` (mean linear luminance), keeping `saturation` of
+/// its colour. The graph itself holds the result, so its owner sees and edits the very colours that are used.
+pub fn calibrated(mut graph: MaterialGraph, light: f32, saturation: f32) -> MaterialGraph {
+    use crate::uikit::nature::surface::{mean_luminance, relight};
+    let resolution = std::mem::replace(&mut graph.resolution, 128);
+    // Patterns mix colours, and mixing is not linear in light: a second and third look settle it.
+    for keep in [saturation, 1.0, 1.0] {
+        let Ok(baked) = graph.bake_texture_with(&Default::default(), None, None) else {
+            break;
+        };
+        let gain = light / mean_luminance(&baked.rgba8).max(1e-4);
+        for node in &mut graph.nodes {
+            if let NodeKind::Proc { colors, .. } = &mut node.kind {
+                for color in colors {
+                    let rgb = relight([color[0], color[1], color[2]], gain, keep);
+                    color[..3].copy_from_slice(&rgb);
+                }
+            }
+        }
+    }
+    graph.resolution = resolution;
+    graph
+}
+
+/// Where the normal and the occlusion / roughness / thickness maps of a picture lie: beside it.
+pub fn surface_paths(picture: &Path) -> [std::path::PathBuf; 2] {
+    let stem = picture.file_stem().unwrap_or_default().to_string_lossy();
+    ["n", "orm"].map(|map| picture.with_file_name(format!("{stem}_{map}.png")))
+}
+
+/// Writes the maps of a leaf graph beside its picture. Returns whether the graph has any.
+pub fn export_surface(graph: &MaterialGraph, picture: &Path) -> Result<bool, String> {
+    let Some(surface) = surface_of(graph.clone()) else {
+        return Ok(false);
+    };
+    let baked = surface.bake_texture_with(&Default::default(), None, None)?;
+    let res = baked.resolution;
+    let leaf = res as f32 * 0.9;
+    let (normal, orm) =
+        crate::uikit::nature::surface::blade_maps(&baked.rgba8, res as usize, res as usize, leaf);
+    for (path, pixels) in surface_paths(picture).iter().zip([normal, orm]) {
+        image::save_buffer(path, &pixels, res, res, image::ColorType::Rgba8)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(true)
+}
+
 /// The graph that bakes the surface of a leaf (red relief, green roughness, blue light let through, alpha the mask)
 /// pixel for pixel over its colour picture. `None` when the op that draws it has no Surface output.
 pub fn surface_of(mut graph: MaterialGraph) -> Option<MaterialGraph> {

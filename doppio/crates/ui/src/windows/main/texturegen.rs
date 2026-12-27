@@ -203,6 +203,17 @@ impl App {
             .unwrap_or_else(|| PathBuf::from("Textures"))
     }
 
+    /// Where this texture is written: beside the recipe it was opened from, unless it was renamed.
+    fn texgen_home(&self, stem: &str) -> PathBuf {
+        let wanted = crate::uikit::recipe::file_name(stem, crate::uikit::recipe::Kind::Texture);
+        self.texgen
+            .path
+            .as_ref()
+            .filter(|path| path.file_name().is_some_and(|name| *name == *wanted))
+            .and_then(|path| path.parent())
+            .map_or_else(|| self.texgen_dir(), PathBuf::from)
+    }
+
     pub(super) fn show_texgen_pane(&mut self) {
         self.panes.restore();
         let mut target = None;
@@ -284,7 +295,7 @@ impl App {
     fn save_texgen(&mut self) {
         let stem = file_stem(&self.texgen.name);
         self.ensure_workspace();
-        let directory = self.texgen_dir();
+        let directory = self.texgen_home(&stem);
         let name = self.texgen.name.clone();
         let graph = texture_graph::to_text(&self.texgen.graph);
         // The recipe lives beside the PNG it exports, so the graph is never lost.
@@ -320,7 +331,7 @@ impl App {
         }
         let stem = file_stem(&self.texgen.name);
         self.ensure_workspace();
-        let directory = self.texgen_dir();
+        let directory = self.texgen_home(&stem);
         let depth = if self.texgen.bits == 16 {
             BitDepth::Sixteen
         } else {
@@ -341,8 +352,13 @@ impl App {
             } else {
                 graph.bake_texture_with(&HashMap::new(), None, None)
             };
-            let _ =
-                tx.send(baked.and_then(|baked| texture_graph::export_png(&baked, &target, depth)));
+            let written = baked
+                .and_then(|baked| texture_graph::export_png(&baked, &target, depth))
+                .and_then(|()| match flipbook {
+                    true => Ok(false),
+                    false => texture_graph::export_surface(&graph, &target),
+                });
+            let _ = tx.send(written.map(|_| ()));
         });
         self.texgen.status = Some(format!("Exporting {}…", path.display()));
         self.texgen.export = Some(rx);

@@ -379,7 +379,8 @@ fn bake_texture_product(recipe: &Recipe, target: &Path) -> Result<(), String> {
     let graph = texture_graph::from_text(&recipe.graph)
         .ok_or_else(|| format!("the texture graph of {} is unreadable", recipe.name))?;
     let baked = graph.bake_texture_with(&TextureMap::new(), None, None)?;
-    texture_graph::export_png(&baked, target, BitDepth::Eight)
+    texture_graph::export_png(&baked, target, BitDepth::Eight)?;
+    texture_graph::export_surface(&graph, target).map(|_| ())
 }
 
 #[cfg(test)]

@@ -220,3 +220,93 @@ fn a_build_shows_its_progress_and_can_be_stopped() {
     assert!(example_projects::find_built(&root, &EXAMPLES[0]).is_none());
     std::fs::remove_dir_all(root).ok();
 }
+
+/// What a developer does without writing code: change a library bark, and make a leaf and put it on a plant.
+#[test]
+fn library_materials_and_own_leaves_are_edited_with_the_generators() {
+    use crate::uikit::panels::{material_generator, nature_generator, texture_generator};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("own-foliage");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Grove".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    let assets = harness.app.asset_root_dir().unwrap();
+    let preset = |harness: &Harness, name: &str| {
+        let presets = &harness.app.nature.presets;
+        presets.iter().position(|p| p.name == name).unwrap()
+    };
+    let load = |harness: &Harness, path: &Path| {
+        let engine = harness.app.engine.as_ref().unwrap();
+        engine.load_material(&path.to_string_lossy()).unwrap()
+    };
+
+    // The oak's bark opens as a graph of nodes; what it bakes reaches the copy with wind the trunk wears.
+    let oak = preset(&harness, "Natural Oak");
+    harness.dispatch(Message::NatureGen(nature_generator::Edit::ApplyPreset(oak)));
+    harness.dispatch(Message::NatureGen(nature_generator::Edit::Place));
+    let bark = assets.join("Materials/Nature/oak_bark.mat");
+    let worn = assets.join("Materials/Nature/oak_bark_w12f0t0.mat");
+    let before = load(&harness, &worn);
+    harness
+        .app
+        .open_material_path("Materials/Nature/oak_bark.mat");
+    let document = harness.app.material.as_ref().unwrap();
+    let plates = document.generator.nodes.iter().find(
+        |n| matches!(&n.kind, generators::NodeKind::Proc { op, .. } if op.0.id == "bark_plates"),
+    );
+    assert!(
+        plates.is_some(),
+        "the bark is nodes, not a finished picture"
+    );
+    harness.dispatch(Message::Generator(material_generator::Edit::SetResolution(
+        64,
+    )));
+    harness.dispatch(Message::Generator(material_generator::Edit::Bake));
+    while harness.app.generator_bake.is_some() {
+        harness.app.pump_generator_bake();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    harness.dispatch(Message::Material(material::Edit::Save));
+    let after = load(&harness, &worn);
+    assert_ne!(
+        after.albedo_map, before.albedo_map,
+        "the trunk wears the new bark"
+    );
+    assert_eq!(after.albedo_map, load(&harness, &bark).albedo_map);
+    assert_eq!(after.wind_strength, before.wind_strength);
+
+    // A leaf of one's own brings its relief, roughness and thickness to the plant.
+    let leaf = crate::uikit::texture_graph::presets();
+    let leaf = leaf.iter().position(|p| p.name == "Green Leaf").unwrap();
+    harness.dispatch(Message::TextureGen(texture_generator::Edit::ApplyPreset(
+        leaf,
+    )));
+    harness.dispatch(Message::TextureGen(texture_generator::Edit::SetName(
+        "My Leaf".to_owned(),
+    )));
+    harness.dispatch(Message::TextureGen(texture_generator::Edit::Export));
+    harness.app.pump_texgen_export(true);
+    let picture = harness.app.texgen_dir().join("my_leaf.png");
+    assert!(picture.is_file(), "{:?}", harness.app.texgen.status);
+    let picture = picture
+        .strip_prefix(&assets)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let spec = crate::uikit::nature::mesh::MaterialSpec::ProjectTexture(picture, (1, 1));
+    let foliage = naturegen::Foliage::for_part("leaves");
+    let made = harness.app.ensure_nature_material(&spec, foliage).unwrap();
+    let made = load(&harness, &assets.join(made));
+    let engine = harness.app.engine.as_ref().unwrap();
+    for map in [&made.albedo_map, &made.normal_map, &made.orm_map] {
+        let file = engine.resolve_path(map).unwrap();
+        assert!(Path::new(&file).is_file(), "{map}");
+    }
+    std::fs::remove_dir_all(root).ok();
+}

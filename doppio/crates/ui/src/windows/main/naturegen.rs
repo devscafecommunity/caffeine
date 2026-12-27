@@ -304,7 +304,10 @@ fn edited_reference(base: &str, name: &str) -> String {
 /// How much light a leaf picture reflects (mean linear luminance) and the saturation kept. Real blades reflect about a tenth
 /// of the light; needles about half of that; dry leaves more.
 fn leaf_reflectance(name: &str) -> (f32, f32) {
-    const KINDS: [(&str, f32, f32); 3] = [
+    const KINDS: [(&str, f32, f32); 6] = [
+        ("Petal White", 0.6, 1.0),
+        ("Petal Yellow", 0.45, 1.0),
+        ("Petal", 0.25, 1.0),
         ("Autumn", 0.16, 0.85),
         ("Conifer", 0.055, 0.8),
         ("Needle", 0.055, 0.8),
@@ -385,11 +388,17 @@ fn texture_cards_png(name: &str, size: u32, ink: Ink) -> Result<Option<Card>, St
         }
         return Ok(Some((pixels, width, height)));
     }
-    let preset = texture_graph::presets()
-        .iter()
-        .find(|p| p.name == name)
-        .ok_or_else(|| format!("unknown texture preset `{name}`"))?;
-    Ok(bake(preset.build(), size)?.map(|pixels| (pixels, size, size)))
+    let graph = card_graph(name).ok_or_else(|| format!("unknown texture preset `{name}`"))?;
+    Ok(bake(graph, size)?.map(|pixels| (pixels, size, size)))
+}
+
+/// The graph of a library picture that is a single texture, with the reflectance of the real thing. `None` for atlases.
+fn card_graph(name: &str) -> Option<crate::uikit::generators::MaterialGraph> {
+    let preset = texture_graph::presets().iter().find(|p| p.name == name)?;
+    let (light, saturation) = leaf_reflectance(name);
+    let mut graph = texture_graph::calibrated(preset.build(), light, saturation);
+    graph.resolution = 1024;
+    Some(graph)
 }
 
 /// The length of a leaf in a card picture `height` pixels tall.
@@ -1114,6 +1123,45 @@ impl App {
         }
     }
 
+    /// Plants wear copies of a material with their own wind (see [`Self::with_foliage`]): after `source` is saved, its copies
+    /// take over everything but that.
+    pub(super) fn refresh_foliage_copies(&mut self, source: &Path) {
+        let (Some(root), Some(engine)) = (self.asset_root_dir(), self.engine.as_ref()) else {
+            return;
+        };
+        let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+        let is_copy = |name: &str| {
+            name.strip_prefix(&*stem)
+                .and_then(|rest| rest.strip_prefix("_w"))
+                .and_then(|rest| rest.strip_suffix(".mat"))
+                .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || "ft".contains(c)))
+        };
+        let folder = asset_folders::resolve(&root, asset_folders::AssetFolder::NatureMaterials);
+        let copies = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| is_copy(&entry.file_name().to_string_lossy()));
+        for copy in copies {
+            let path = copy.path().to_string_lossy().into_owned();
+            let updated = engine.load_material(&path).and_then(|worn| {
+                let mut material = engine.load_material(&source.to_string_lossy())?;
+                material.name = worn.name;
+                material.wind_strength = worn.wind_strength;
+                material.wind_speed = worn.wind_speed;
+                material.wind_flutter = worn.wind_flutter;
+                material.translucency = worn.translucency;
+                engine.save_material(&path, &material)
+            });
+            if let Err(error) = updated {
+                self.log.push(super::LogEntry::new(
+                    LogLevel::Error,
+                    format!("{path}: {error:?}"),
+                ));
+            }
+        }
+    }
+
     /// A vegetation part (leaves, grass, petals, trunks) that uses a project `.mat` which carries no
     /// wind or translucency of its own gets a **derived copy** with the part's profile, named like
     /// `oak_leaves_w12f60t55.mat` beside the nature materials: the source is never modified. A `.mat`
@@ -1258,37 +1306,10 @@ impl App {
         let mut write = true;
         match spec {
             MaterialSpec::Preset(name) => {
-                // A material written by an older, lower-resolution build is rebuilt once.
-                write = !mat_file.exists()
-                    || is_low_res(&tex_folder.join(format!("{slug}_plates.png")))
-                        && is_low_res(&tex_folder.join(format!("{slug}_base.png")));
-                if write && nature::surface::BarkKind::from_name(name).is_some() {
-                    // Generated bark: albedo, normal + height and occlusion/roughness, with
-                    // furrows deep enough for parallax and self-shadowing.
-                    let kind = nature::surface::BarkKind::from_name(name).expect("checked");
-                    let res = SURFACE_RESOLUTION;
-                    let set = nature::surface::bark(kind, res, 1);
-                    let save = |file: &str, pixels: &[u8]| {
-                        image::save_buffer(
-                            tex_folder.join(file),
-                            pixels,
-                            res as u32,
-                            res as u32,
-                            image::ColorType::Rgba8,
-                        )
-                        .map_err(|e| e.to_string())
-                    };
-                    save(&format!("{slug}_plates.png"), &set.albedo)?;
-                    save(&format!("{slug}_plates_n.png"), &set.normal)?;
-                    save(&format!("{slug}_plates_orm.png"), &set.orm)?;
-                    material.albedo_map = map_ref(&format!("{slug}_plates.png"));
-                    material.normal_map = map_ref(&format!("{slug}_plates_n.png"));
-                    material.orm_map = map_ref(&format!("{slug}_plates_orm.png"));
-                    material.roughness = 1.0;
-                    material.metallic = 1.0;
-                    material.uv_object_scale = false;
-                    material.height_scale = 0.05;
-                } else if write {
+                // The `_pbr` files hold the whole material; older builds wrote its colour only.
+                write =
+                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_pbr.png")));
+                if write {
                     let preset = material_library::presets()
                         .iter()
                         .find(|p| p.name == *name)
@@ -1296,17 +1317,32 @@ impl App {
                     let mut graph = preset.build(&material_library::PresetParams::default());
                     graph.resolution = SURFACE_RESOLUTION as u32;
                     let baked = graph.bake().map_err(|e| format!("{name}: {e}"))?;
-                    let file = format!("{slug}_base.png");
-                    image::save_buffer(
-                        tex_folder.join(&file),
-                        &baked.base,
-                        SURFACE_RESOLUTION as u32,
-                        SURFACE_RESOLUTION as u32,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.albedo_map = map_ref(&file);
-                    material.roughness = 0.85;
+                    let set = nature::surface::material_maps(&baked);
+                    let res = SURFACE_RESOLUTION as u32;
+                    let save = |suffix: &str, pixels: &[u8]| {
+                        let file = format!("{slug}_pbr{suffix}.png");
+                        let format = image::ColorType::Rgba8;
+                        image::save_buffer(tex_folder.join(&file), pixels, res, res, format)
+                            .map_err(|e| e.to_string())
+                            .map(|()| map_ref(&file))
+                    };
+                    material.albedo_map = save("", &set.albedo)?;
+                    material.normal_map = save("_n", &set.normal)?;
+                    material.orm_map = save("_orm", &set.orm)?;
+                    material.roughness = 1.0;
+                    material.metallic = 1.0;
+                    material.uv_object_scale = false;
+                    material.height_scale = 0.04;
+                    // The graph goes with it: open the material in the Material Generator, change it and bake.
+                    recipe::write(
+                        &mat_folder.join(recipe::file_name(&mat_slug, recipe::Kind::Material)),
+                        &recipe::Recipe::new(
+                            recipe::Kind::Material,
+                            &mat_slug,
+                            &format!("{mat_slug}.mat"),
+                            graph.to_text(),
+                        ),
+                    )?;
                 }
             }
             MaterialSpec::Cards(name) => {
@@ -1318,8 +1354,25 @@ impl App {
                     let (mut pixels, width, height) =
                         texture_cards_png(name, 1024, Ink::Colour)?
                             .ok_or_else(|| format!("{name} has no picture"))?;
-                    let (light, saturation) = leaf_reflectance(name);
-                    nature::surface::set_luminance(&mut pixels, light, saturation);
+                    match card_graph(name) {
+                        // Its graph goes with it, for the Texture Generator.
+                        Some(graph) => {
+                            let stem = format!("{slug}_foliage");
+                            recipe::write(
+                                &tex_folder.join(recipe::file_name(&stem, recipe::Kind::Texture)),
+                                &recipe::Recipe::new(
+                                    recipe::Kind::Texture,
+                                    &stem,
+                                    &format!("{stem}.png"),
+                                    texture_graph::to_text(&graph),
+                                ),
+                            )?;
+                        }
+                        None => {
+                            let (light, saturation) = leaf_reflectance(name);
+                            nature::surface::set_luminance(&mut pixels, light, saturation);
+                        }
+                    }
                     let save = |suffix: &str, pixels: &[u8]| {
                         let file = format!("{slug}_foliage{suffix}.png");
                         image::save_buffer(
@@ -1365,6 +1418,18 @@ impl App {
                 material.alpha_cutoff = 0.45;
                 material.roughness = 0.7;
                 material.uv_object_scale = false;
+                // A leaf made in the Texture Generator brings its relief, roughness and thickness along.
+                let [normal, orm] = texture_graph::surface_paths(Path::new(path));
+                if root.join(&normal).is_file() && root.join(&orm).is_file() {
+                    let project = |map: &Path| {
+                        let map = map.to_string_lossy().replace('\\', "/");
+                        engine.asset_project_path(&map).unwrap_or(map)
+                    };
+                    material.normal_map = project(&normal);
+                    material.orm_map = project(&orm);
+                    material.normal_strength = 0.9;
+                    material.height_scale = 0.02;
+                }
             }
             MaterialSpec::Solid { rgb, roughness } => {
                 write = !mat_file.exists();
@@ -2160,9 +2225,6 @@ impl App {
                 }
             }
             if let nature::mesh::MaterialSpec::Preset(preset) = &part.material {
-                if nature::surface::BarkKind::from_name(preset).is_some() {
-                    continue;
-                }
                 let (Some(directory), Some(stem)) = (
                     absolute.parent(),
                     absolute.file_stem().and_then(|stem| stem.to_str()),
