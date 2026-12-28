@@ -922,6 +922,8 @@ void main() {
         vec4 orm = texture(uOrm, uv);
         thinness = orm.a;
         s.ao = mix(1.0, clamp(orm.r, 0.0, 1.0), clamp(lights.uMaterialParams.y, 0.0, 1.0));
+        // The occlusion map and the height describe the same hollow: the darker one counts, not both, or cracks go black.
+        microAo = min(microAo / max(s.ao, 0.05), 1.0);
         s.roughness = clamp(orm.g, 0.0, 1.0);
         s.metallic = clamp(orm.b, 0.0, 1.0);
     }

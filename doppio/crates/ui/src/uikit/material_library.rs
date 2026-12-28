@@ -1835,7 +1835,8 @@ struct Finish {
     wear: f32,
     /// Roughness of the ridges, polished by wind and touch, and of the hollows, full of dust.
     roughness: (f32, f32),
-    /// Depth of the shade in the hollows.
+    /// Depth of the shade in the hollows. Above 1 the deepest ones go fully black, which no crack in daylight is: light
+    /// bounces between its walls.
     occlusion: f32,
     /// How deep the relief is, as a share of the picture's width.
     depth: f32,
@@ -1843,15 +1844,15 @@ struct Finish {
 
 #[rustfmt::skip]
 const FINISHES: &[(&str, Finish)] = &[
-    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 1.0, depth: 0.022 }),
-    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 1.0, depth: 0.014 }),
-    ("Birch Bark", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.45, 0.85), occlusion: 1.2, depth: 0.005 }),
-    ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
-    ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 1.5, depth: 0.035 }),
-    ("Lichen Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.20, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
-    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.66, 0.98), occlusion: 1.5, depth: 0.020 }),
-    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.70, 0.98), occlusion: 1.5, depth: 0.012 }),
-    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.74, 0.98), occlusion: 1.3, depth: 0.012 }),
+    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 0.8, depth: 0.022 }),
+    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 0.8, depth: 0.014 }),
+    ("Birch Bark", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.45, 0.85), occlusion: 0.8, depth: 0.005 }),
+    ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 0.8, depth: 0.035 }),
+    ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 0.8, depth: 0.035 }),
+    ("Lichen Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.20, roughness: (0.48, 0.92), occlusion: 0.8, depth: 0.035 }),
+    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.66, 0.98), occlusion: 0.8, depth: 0.020 }),
+    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.70, 0.98), occlusion: 0.8, depth: 0.012 }),
+    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.74, 0.98), occlusion: 0.8, depth: 0.012 }),
 ];
 
 /// Wires a finish between the raw colour and height and the output. Returns the nodes that carry colour, roughness, height
@@ -2353,6 +2354,17 @@ mod varied_tests {
         let mut graph = preset.build(&PresetParams::default());
         graph.resolution = 128;
         crate::uikit::nature::surface::mean_luminance(&graph.bake().unwrap().base)
+    }
+
+    #[test]
+    fn hollows_of_finished_materials_are_shaded_but_never_black() {
+        for (name, _) in FINISHES {
+            let preset = presets().iter().find(|p| p.name == *name).expect(name);
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = 256;
+            let darkest = graph.bake().expect("bakes").ao.into_iter().min().unwrap();
+            assert!((40..180).contains(&darkest), "{name}: {darkest}");
+        }
     }
 
     #[test]
