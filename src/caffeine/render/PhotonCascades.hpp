@@ -67,7 +67,7 @@ struct PhotonTriangle {
     f32 p0[4];      ///< xyz, unused
     f32 p1[4];
     f32 p2[4];
-    f32 albedo[4];  ///< linear rgb, unused
+    f32 albedo[4];  ///< linear rgb; w: 0, or the strength of a surface that glows, whose rgb is then its light's colour
 };
 static_assert(sizeof(PhotonTriangle) == 64, "PhotonTriangle must be four vec4");
 
@@ -221,6 +221,8 @@ private:
     void releaseTargets(RHI::RenderDevice* device);
     bool ensureFarTargets(RHI::RenderDevice* device);
     void releaseFarTargets(RHI::RenderDevice* device);
+    /// Writes the glowing triangles again, over whatever shares their voxels.
+    void dispatchEmitters(RHI::CommandBuffer* cmd);
     /// Screened G-buffer voxel fill (level 0, spec §8.2 fallback).
     bool dispatchVoxelize(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::Texture* albedo,
                           const Mat4& view, const Mat4& proj, u32 width, u32 height);
@@ -261,6 +263,7 @@ private:
     RHI::Buffer*          m_triBuffer       = nullptr;
     u32                   m_triCapacity     = 0;
     u32                   m_triCount        = 0;
+    u32                   m_emitterCount    = 0;  ///< glowing triangles, stored once more after the m_triCount
     bool                  m_geometryValid   = false;
     u32                   m_geometryRevision = 1;
     std::vector<PhotonBox> m_pendingBoxes;

@@ -18,7 +18,7 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(set = 0, binding = 0) uniform sampler2D uVoxel;     // rgba8: rgb albedo, a coverage
+layout(set = 0, binding = 0) uniform sampler2D uVoxel;     // rgba8: rgb albedo, a coverage (see emitted())
 layout(set = 0, binding = 1) uniform sampler2D uProbeSH;   // 128×512 RGBA16F, 2×2 per probe
 
 layout(set = 1, binding = 0, rgba16f) uniform image2D uRadX;
@@ -217,6 +217,12 @@ vec3 directLight(vec3 Q, vec3 N, int level) {
     return sum;
 }
 
+// The light a voxel gives off by itself: photon_voxelize_tri.comp keeps its strength in the coverage.
+vec3 emitted(vec4 material) {
+    if (material.a > 0.99) return vec3(0.0);
+    return material.rgb * exp2((material.a - 0.51) / 0.47 * 12.0 - 4.0);
+}
+
 void main() {
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
     int stride = int(ij.uParams.y);
@@ -248,6 +254,8 @@ void main() {
 
     float cellSize = ij.uClip[level].w;
     vec3 center = ij.uClip[level].xyz + (vec3(voxel) + 0.5) * cellSize;
+    vec3 light = emitted(material);
+    bool glows = light != vec3(0.0);
     vec3 albedo = max(material.rgb, vec3(0.0));
 
     for (int axis = 0; axis < 3; ++axis) {
@@ -256,8 +264,8 @@ void main() {
             normal[axis] = side == 0 ? 1 : -1;
             ivec3 neighbour = voxel + normal;
 
-            vec3 radiance = vec3(0.0);
-            if (coverageAt(neighbour, level) < 0.5) {
+            vec3 radiance = glows ? light : vec3(0.0);
+            if (!glows && coverageAt(neighbour, level) < 0.5) {
                 vec3 N = vec3(normal);
                 vec3 Q = center + N * (0.5 * cellSize + 0.01);
                 vec3 eInd = probeIrradiance(Q, N, level);

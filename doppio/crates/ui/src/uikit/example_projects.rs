@@ -21,7 +21,8 @@ pub struct ExampleInfo {
     pub version: u32,
 }
 
-pub const EXAMPLES: &[ExampleInfo] = &[ExampleInfo {
+pub const EXAMPLES: &[ExampleInfo] = &[
+    ExampleInfo {
     key: "forest",
     name: "Forest",
     description: "The forest benchmark, built in front of you: hills, a footpath, a clearing, eleven species and four \
@@ -29,7 +30,16 @@ pub const EXAMPLES: &[ExampleInfo] = &[ExampleInfo {
     systems: "Terrain Generator · Material Generator · Terrain Paint · Terrain Path · Nature Generator · Terrain Vegetation · Sky · Lights · \
               Cameras",
     version: 22,
-}];
+    },
+    ExampleInfo {
+        key: "light_room",
+        name: "Light Room",
+        description: "Two closed rooms with a glowing panel in the ceiling, one white and one with a red and a green wall: \
+                      the place to judge light that bounces.",
+        systems: "Material · Inspector · Photon · Performance · Cameras",
+        version: 1,
+    },
+];
 
 #[derive(Serialize, Deserialize)]
 struct Marker {

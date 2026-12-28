@@ -3187,6 +3187,7 @@ struct GiPiece {
     const std::vector<Assets::Vertex3D>* posed = nullptr;  ///< the skinned pose, when the mesh has one
     Mat4 world = Mat4::identity();
     Vec3 albedo{1.0f, 1.0f, 1.0f};
+    Vec3 emission{0.0f, 0.0f, 0.0f};  ///< linear radiance the surface gives off
     u32 firstIndex = 0;
     u32 indexCount = 0;
 };
@@ -3208,6 +3209,11 @@ void emitGiTriangles(const GiPiece& piece, std::vector<PhotonTriangle>& out) {
     const Assets::Mesh3D& mesh = *piece.mesh;
     const std::vector<Assets::Vertex3D>& vertices = piece.posed ? *piece.posed : mesh.vertices;
     const u32 end = std::min<u32>(piece.firstIndex + piece.indexCount, static_cast<u32>(mesh.indices.size()));
+    // A faint glow stays a plain surface: as a light it would lose its albedo, and the bounce with it.
+    constexpr f32 kFaintGlow = 0.25f;
+    const f32 glow = std::max({piece.emission.x, piece.emission.y, piece.emission.z});
+    const bool lit = glow > kFaintGlow;
+    const Vec3 colour = lit ? piece.emission * (1.0f / glow) : piece.albedo;
     for (u32 i = piece.firstIndex; i + 2 < end; i += 3) {
         const u32 ia = mesh.indices[i];
         const u32 ib = mesh.indices[i + 1];
@@ -3220,7 +3226,8 @@ void emitGiTriangles(const GiPiece& piece, std::vector<PhotonTriangle>& out) {
         t.p0[0] = a.x; t.p0[1] = a.y; t.p0[2] = a.z;
         t.p1[0] = b.x; t.p1[1] = b.y; t.p1[2] = b.z;
         t.p2[0] = c.x; t.p2[1] = c.y; t.p2[2] = c.z;
-        t.albedo[0] = piece.albedo.x; t.albedo[1] = piece.albedo.y; t.albedo[2] = piece.albedo.z;
+        t.albedo[0] = colour.x; t.albedo[1] = colour.y; t.albedo[2] = colour.z;
+        t.albedo[3] = lit ? glow : 0.0f;
         out.push_back(t);
     }
 }
@@ -3392,8 +3399,9 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
             // The albedo a voxel gets: the material's colour times the mean colour of its picture (mid grey
             // when the picture cannot be read). Blended surfaces are not solid; cut-out ones only when the
             // Photon component says so.
-            auto albedoOf = [&](const std::string& materialPath, Vec3& albedo) {
+            auto albedoOf = [&](const std::string& materialPath, Vec3& albedo, Vec3& emission) {
                 albedo = Vec3(1.0f, 1.0f, 1.0f);
+                emission = Vec3(0.0f, 0.0f, 0.0f);
                 std::string picture = filter.customTexturePath;
                 if (!materialPath.empty()) {
                     const Assets::MaterialSurface surface =
@@ -3405,6 +3413,13 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
                         }
                         albedo = srgbToLinear(Vec3(surface.albedo.x, surface.albedo.y, surface.albedo.z));
                         if (picture.empty()) picture = surface.albedoMap;
+                        emission = srgbToLinear(surface.emission) * std::max(surface.emissionStrength, 0.0f);
+                        if (!surface.emissionMap.empty()) {
+                            mix(surface.emissionMap.data(), surface.emissionMap.size());
+                            Vec3 average(0.5f, 0.5f, 0.5f);
+                            GpuTextureCache::instance().averageColor(surface.emissionMap, projectRoot, average);
+                            emission = Vec3(emission.x * average.x, emission.y * average.y, emission.z * average.z);
+                        }
                     }
                 }
                 if (!picture.empty()) {
@@ -3436,31 +3451,33 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
 
             mix(&mesh, sizeof(mesh));
             mix(&mesh->geometryRevision, sizeof(mesh->geometryRevision));
-            auto addPiece = [&](u32 firstIndex, u32 indexCount, const Vec3& albedo) {
+            auto addPiece = [&](u32 firstIndex, u32 indexCount, const Vec3& albedo, const Vec3& emission) {
                 GiPiece piece;
                 piece.mesh = mesh;
                 piece.posed = posed;
                 piece.world = worldMatrix;
                 piece.albedo = albedo;
+                piece.emission = emission;
                 piece.firstIndex = firstIndex;
                 piece.indexCount = indexCount;
                 mix(&firstIndex, sizeof(firstIndex));
                 mix(&indexCount, sizeof(indexCount));
                 mix(&albedo, sizeof(albedo));
+                mix(&emission, sizeof(emission));
                 pieces.push_back(piece);
                 triangles += indexCount / 3;
             };
             if (slots.empty() || mesh->subMeshes.size() < 2) {
-                Vec3 albedo;
-                if (albedoOf(baseMaterial, albedo)) {
-                    addPiece(0, static_cast<u32>(mesh->indices.size()), albedo);
+                Vec3 albedo, emission;
+                if (albedoOf(baseMaterial, albedo, emission)) {
+                    addPiece(0, static_cast<u32>(mesh->indices.size()), albedo, emission);
                 }
             } else {
                 for (u32 s = 0; s < mesh->subMeshes.size(); ++s) {
                     const bool own = s < slots.size() && !slots[s].empty();
-                    Vec3 albedo;
-                    if (albedoOf(own ? slots[s] : baseMaterial, albedo)) {
-                        addPiece(mesh->subMeshes[s].indexOffset, mesh->subMeshes[s].indexCount, albedo);
+                    Vec3 albedo, emission;
+                    if (albedoOf(own ? slots[s] : baseMaterial, albedo, emission)) {
+                        addPiece(mesh->subMeshes[s].indexOffset, mesh->subMeshes[s].indexCount, albedo, emission);
                     }
                 }
             }

@@ -4,6 +4,8 @@
 //! either: fix the tool instead of reaching for the engine here. One step runs per viewport tick, so the scene grows in
 //! front of the user, and the first step that fails stops the build and says why.
 
+mod light_room;
+
 use super::{App, LogLevel, Message};
 use crate::uikit::example_projects::{self, ExampleInfo};
 use crate::uikit::panels::{
@@ -162,6 +164,7 @@ impl App {
         }
         let steps = match example.key {
             "forest" => forest(),
+            "light_room" => light_room::steps(),
             other => unreachable!("no steps for the example {other}"),
         };
         self.example_run = Some(Run {
@@ -258,6 +261,15 @@ impl App {
             Err(error) => self.log(LogLevel::Error, format!("Example: {error}")),
         }
     }
+}
+
+fn save_the_scene() -> Step {
+    step("save the scene", vec![send(Message::SaveScene)]).expect(|app| {
+        let dirty = app.engine.as_ref().is_some_and(|e| e.is_dirty());
+        (!dirty)
+            .then_some(())
+            .ok_or_else(|| "the scene still has unsaved changes".to_owned())
+    })
 }
 
 // ------------------------------------------------------------------ Forest
@@ -1031,14 +1043,7 @@ fn forest() -> Vec<Step> {
         0.25,
         0.0,
     ));
-    steps.push(
-        step("save the scene", vec![send(Message::SaveScene)]).expect(|app| {
-            let dirty = app.engine.as_ref().is_some_and(|e| e.is_dirty());
-            (!dirty)
-                .then_some(())
-                .ok_or_else(|| "the scene still has unsaved changes".to_owned())
-        }),
-    );
+    steps.push(save_the_scene());
     steps
 }
 

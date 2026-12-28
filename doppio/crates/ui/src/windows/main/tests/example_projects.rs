@@ -90,7 +90,10 @@ fn examples_build_with_the_editor_tools() {
     let out = std::path::PathBuf::from(out);
     let mut harness = engine_harness().expect("building needs libcaffeine-capi and a GPU");
     open_tab(&mut harness, &out);
-    for (index, example) in EXAMPLES.iter().enumerate() {
+    // One example by its key, or all of them.
+    let only = std::env::var("DOPPIO_EXAMPLES_ONLY").unwrap_or_default();
+    let wanted = |key: &str| only.is_empty() || only == key;
+    for (index, example) in EXAMPLES.iter().enumerate().filter(|(_, e)| wanted(e.key)) {
         harness.dispatch(Message::Project(project_manager::Edit::Open));
         harness.dispatch(Message::Project(project_manager::Edit::Tab(
             project_manager::Tab::Examples,
@@ -124,7 +127,8 @@ fn examples_build_with_the_editor_tools() {
         assert_eq!(harness.app.entities.len(), before);
         harness.dispatch(Message::ShowTerrainVegetation);
         let species = harness.app.terrain_vegetation.species.clone();
-        assert!(!species.is_empty(), "the plants came back");
+        let ground = harness.app.terrain_vegetation.entity;
+        assert_eq!(species.is_empty(), ground.is_none(), "the plants came back");
         let cameras: Vec<(usize, String)> = harness
             .app
             .entities
@@ -138,13 +142,14 @@ fn examples_build_with_the_editor_tools() {
             harness.dispatch(Message::SelectEntity(index));
             harness.dispatch(Message::ViewFromSelection);
             let at = harness.app.entities[index].position;
-            let terrain = harness.app.terrain_vegetation.entity.unwrap();
-            let engine = harness.app.engine.as_ref().unwrap();
-            let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
-            let ground = engine
-                .terrain_height(terrain, at[0] + half[0], at[2] + half[1])
-                .unwrap();
-            assert!(at[1] > ground + 0.5, "{name} is under the ground");
+            if let Some(terrain) = ground {
+                let engine = harness.app.engine.as_ref().unwrap();
+                let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+                let height = engine
+                    .terrain_height(terrain, at[0] + half[0], at[2] + half[1])
+                    .unwrap();
+                assert!(at[1] > height + 0.5, "{name} is under the ground");
+            }
             let engine = harness.app.engine.as_mut().unwrap();
             for species in &species {
                 for path in species.meshes.iter().chain(&species.slot_materials) {
@@ -155,6 +160,8 @@ fn examples_build_with_the_editor_tools() {
             let mut settings = engine.viewport_settings().unwrap();
             settings.show_grid = false;
             settings.render_scale = 1.0;
+            // Off by default in the viewport, and a scene judged without them is not the scene.
+            settings.shadows = true;
             engine.set_viewport_settings(settings).unwrap();
             let mut pixels = Vec::new();
             for _ in 0..12 {
@@ -174,6 +181,69 @@ fn examples_build_with_the_editor_tools() {
             image::save_buffer(file, &pixels, 1920, 1080, image::ColorType::Rgba8).unwrap();
         }
     }
+}
+
+/// The Light Room has no sun, no sky and no light entity: what is seen in it is the ceiling panel's glow, carried by Photon.
+#[test]
+fn a_glowing_material_lights_the_light_room() {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("light-room");
+    open_tab(&mut harness, &root);
+    let index = position_of_example("light_room");
+    harness.click(id::project_example_build(index));
+    while let Some(run) = &harness.app.example_run {
+        assert_eq!(run.error, None);
+        harness.app.pump_example();
+    }
+    let camera = harness
+        .app
+        .entities
+        .iter()
+        .position(|e| e.name == "Camera · Colour")
+        .unwrap();
+    harness.dispatch(Message::SelectEntity(camera));
+    harness.dispatch(Message::ViewFromSelection);
+    let mut look = |on: bool| {
+        use crate::uikit::panels::photon::{Edit, Flag};
+        harness.dispatch(Message::Photon(Edit::Flag(Flag::Enabled, on)));
+        let engine = harness.app.engine.as_mut().unwrap();
+        (0..40).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 640, 360)
+        })
+    };
+    let (dark, lit) = (look(false), look(true));
+    // The mean colour of a patch, by its corner in the 640 x 360 picture.
+    let patch = |image: &[u8], x: usize, y: usize| {
+        let mut sum = [0.0f32; 3];
+        for row in y..y + 12 {
+            for column in x..x + 12 {
+                for (k, total) in sum.iter_mut().enumerate() {
+                    *total += f32::from(image[(row * 640 + column) * 4 + k]) / 144.0;
+                }
+            }
+        }
+        sum
+    };
+    let floor = |image: &[u8]| patch(image, 270, 325)[1];
+    assert!(
+        floor(&lit) > floor(&dark) + 40.0,
+        "{} {}",
+        floor(&dark),
+        floor(&lit)
+    );
+    // The white ceiling takes the colour of the wall beside it.
+    let (red, green) = (patch(&lit, 235, 30), patch(&lit, 395, 30));
+    assert!(
+        red[0] / red[1] > green[0] / green[1] * 1.1,
+        "{red:?} {green:?}"
+    );
+    std::fs::remove_dir_all(root).ok();
+}
+
+fn position_of_example(key: &str) -> usize {
+    EXAMPLES.iter().position(|e| e.key == key).unwrap()
 }
 
 #[test]

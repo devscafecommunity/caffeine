@@ -43,7 +43,7 @@ static_assert(sizeof(PhotonCascadeUBO) == 416,
 struct TriangleVoxelizeUBO {
     Vec4 clip[4];  // per level: xyz clipmap origin, w cell size
     u32  params[4];  // triangle count, level mask, mode (0 voxelise, 1 clear, 2 clear box, 3 voxelise box), cells
-    u32  atlas[4];   // tiles per row, level stride, 0, 0
+    u32  atlas[4];   // tiles per row, level stride, first triangle, 0
     Vec4 regionLo;   // world box of a region update
     Vec4 regionHi;
 };
@@ -624,14 +624,19 @@ bool PhotonCascades::setGeometry(const PhotonGeometry& geometry, const std::vect
     const u32 count = geometry.overBudget
                           ? 0u
                           : static_cast<u32>(std::min<usize>(geometry.triangles.size(), kMaxVoxelTriangles));
+    std::vector<PhotonTriangle> emitters;
+    for (u32 i = 0; i < count; ++i) {
+        if (geometry.triangles[i].albedo[3] > 0.0f) emitters.push_back(geometry.triangles[i]);
+    }
+    const u32 stored = count + static_cast<u32>(emitters.size());
     if (count > 0) {
-        if (!m_triBuffer || count > m_triCapacity) {
+        if (!m_triBuffer || stored > m_triCapacity) {
             if (m_triBuffer) {
                 m_device->destroyBuffer(m_triBuffer);
                 m_triBuffer = nullptr;
             }
             u32 capacity = 1024;
-            while (capacity < count) capacity *= 2;
+            while (capacity < stored) capacity *= 2;
             RHI::BufferDesc desc;
             desc.size = static_cast<u64>(capacity) * sizeof(PhotonTriangle);
             m_triBuffer = m_device->createBuffer(desc, RHI::BufferUsage::StorageRead);
@@ -639,12 +644,20 @@ bool PhotonCascades::setGeometry(const PhotonGeometry& geometry, const std::vect
             if (!m_triBuffer) return false;
             full = true;  // a new buffer holds nothing the volume was built from
         }
-        if (!m_device->uploadBuffer(m_triBuffer, geometry.triangles.data(),
-                                    static_cast<u64>(count) * sizeof(PhotonTriangle))) {
+        const PhotonTriangle* source = geometry.triangles.data();
+        std::vector<PhotonTriangle> joined;
+        if (!emitters.empty()) {
+            joined.reserve(stored);
+            joined.assign(source, source + count);
+            joined.insert(joined.end(), emitters.begin(), emitters.end());
+            source = joined.data();
+        }
+        if (!m_device->uploadBuffer(m_triBuffer, source, static_cast<u64>(stored) * sizeof(PhotonTriangle))) {
             return false;
         }
     }
     m_triCount = count;
+    m_emitterCount = stored - count;
     m_stats.objects = static_cast<u32>(geometry.objects.size());
     m_stats.triangles = count;
     m_stats.overBudget = geometry.overBudget ? 1u : 0u;
@@ -747,8 +760,34 @@ bool PhotonCascades::updateGeometryVoxels(RHI::CommandBuffer* cmd, const Vec3& c
         ++m_stats.lastRegions;
     }
 
+    dispatchEmitters(cmd);
+
     m_stats.lastUpdateMs = std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - started).count();
     return true;
+}
+
+void PhotonCascades::dispatchEmitters(RHI::CommandBuffer* cmd) {
+    if (!cmd || !m_triPipeline || !m_triBuffer || m_emitterCount == 0) return;
+    // A lamp shares voxels with what it is fixed to, and the last triangle written wins: a pass of their own, after
+    // everything else, keeps the lamps lit.
+    TriangleVoxelizeUBO ubo{};
+    for (u32 level = 0; level < 4; ++level) {
+        ubo.clip[level] = Vec4(m_farClipOrigin[level].x, m_farClipOrigin[level].y, m_farClipOrigin[level].z,
+                               m_farCellSize[level]);
+    }
+    ubo.params[0] = m_emitterCount;
+    ubo.params[1] = 0xFu;
+    ubo.params[3] = 64;
+    ubo.atlas[0] = 8;
+    ubo.atlas[1] = 512;
+    ubo.atlas[2] = m_triCount;
+    RHI::Buffer* readOnly[1] = {m_triBuffer};
+    cmd->beginComputePass(m_voxelAlbedo, 0, 0, false);
+    cmd->bindComputePipeline(m_triPipeline);
+    cmd->bindComputeStorageBuffers(readOnly, 0, 1);
+    cmd->pushComputeUniformData(0, &ubo, sizeof(ubo));
+    cmd->dispatch(ceilDiv(m_emitterCount, 64u), 1u, 1u);
+    cmd->endComputePass();
 }
 
 void PhotonCascades::clearFarTargets(RHI::CommandBuffer* cmd) {
@@ -1060,6 +1099,7 @@ bool PhotonCascades::execute(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::
             {
                 CF_GPU_SCOPE(cmd, "Photon::voxelizeScreen");
                 voxelized = dispatchVoxelize(cmd, depth, albedo, view, proj, width, height);
+                dispatchEmitters(cmd);
             }
             bool injected = false;
             if (voxelized) {

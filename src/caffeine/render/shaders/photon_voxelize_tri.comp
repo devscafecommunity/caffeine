@@ -21,14 +21,14 @@
 
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
-// Four vec4 per triangle: the three world-space corners, then (albedo rgb, 0).
+// Four vec4 per triangle: the three world-space corners, then the albedo and 0, or a light's colour and its strength.
 layout(std430, set = 0, binding = 0) readonly buffer Triangles { vec4 tris[]; };
 layout(set = 1, binding = 0, rgba8) uniform image2D uVoxel;
 
 layout(set = 2, binding = 0) uniform TriUBO {
     vec4 uClip[4];   // per level: xyz origin, w cell size
     uvec4 uParams;   // x triangle count, y level mask, z mode, w cells per axis (64)
-    uvec4 uAtlas;    // x tiles per row (8), y level stride (512)
+    uvec4 uAtlas;    // x tiles per row (8), y level stride (512), z first triangle to read
     vec4 uRegionLo;  // world box of a region update (modes 2 and 3)
     vec4 uRegionHi;
 } u;
@@ -112,10 +112,15 @@ void main() {
     }
 
     if (index >= u.uParams.x) return;
+    index += u.uAtlas.z;
     vec3 a = tris[index * 4u + 0u].xyz;
     vec3 b = tris[index * 4u + 1u].xyz;
     vec3 c = tris[index * 4u + 2u].xyz;
-    vec3 albedo = clamp(tris[index * 4u + 3u].xyz, vec3(0.0), vec3(1.0));
+    vec4 surface = tris[index * 4u + 3u];
+    vec3 albedo = clamp(surface.xyz, vec3(0.0), vec3(1.0));
+    // Coverage 1 is a surface with an albedo. One that glows keeps its strength there, 12 stops of it (1/16 to 256)
+    // between 0.51 and 0.98: solid to every reader, and photon_inject.comp reads the light back.
+    float coverage = surface.w > 0.0 ? 0.51 + 0.47 * clamp((log2(surface.w) + 4.0) / 12.0, 0.0, 1.0) : 1.0;
     vec3 lo = min(a, min(b, c));
     vec3 hi = max(a, max(b, c));
     // A region update skips every triangle that cannot touch the box, before any per-voxel work.
@@ -143,7 +148,7 @@ void main() {
                 for (int x = g0.x; x <= g1.x; ++x) {
                     vec3 centre = origin + (vec3(x, y, z) + 0.5) * cell;
                     if (triangleTouchesBox(centre, half_, a, b, c)) {
-                        imageStore(uVoxel, atlasTexel(level, ivec3(x, y, z)), vec4(albedo, 1.0));
+                        imageStore(uVoxel, atlasTexel(level, ivec3(x, y, z)), vec4(albedo, coverage));
                     }
                 }
             }
