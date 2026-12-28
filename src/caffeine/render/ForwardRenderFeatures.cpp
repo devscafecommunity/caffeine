@@ -2,6 +2,8 @@
 
 #include "ecs/ComponentQuery.hpp"
 
+#include <algorithm>
+
 namespace Caffeine::Render {
 
 RenderFeatureSettings budgetSafeForwardDefaults() {
@@ -41,6 +43,8 @@ void applyForwardRenderComponent(const ECS::ForwardRenderFeaturesComponent& sour
         target.reflections = ReflectionMode::Off;
         target.screenSpaceTrace = false;
     }
+
+    target.vegetationDetail = std::clamp(source.vegetation.detail, 0.25f, 4.0f);
 
     if (source.volumetrics.enabled) {
         target.volumetrics = source.volumetrics.quality;

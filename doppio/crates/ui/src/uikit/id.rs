@@ -319,6 +319,7 @@ pub const PERF_PROBERESOLUTION: UiId = UiId::fixed("performance.features.probe_r
 pub const PERF_MAXPROBES: UiId = UiId::fixed("performance.features.max_probes");
 pub const PERF_SSRSTEPS: UiId = UiId::fixed("performance.features.ssr_steps");
 pub const PERF_FOGDENSITY: UiId = UiId::fixed("performance.features.fog_density");
+pub const PERF_VEGETATIONDETAIL: UiId = UiId::fixed("performance.features.vegetation_detail");
 pub const PERF_ADD: UiId = UiId::fixed("performance.setup.add");
 pub const PERF_RENDER_SCALE: UiId = UiId::fixed("performance.viewport.render_scale");
 pub const PERF_ANTI_ALIASING: UiId = UiId::fixed("performance.viewport.anti_aliasing");
@@ -1859,6 +1860,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: PERF_FOGDENSITY,
         description: "Performance: Volumetric density. Number of the Forward Render Features component.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: PERF_VEGETATIONDETAIL,
+        description: "Performance: how far away terrain plants keep their full model. Lower is faster.",
         kind: "slider",
     },
     UiMeta {

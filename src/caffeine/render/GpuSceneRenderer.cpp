@@ -4562,7 +4562,7 @@ u32 GpuSceneRenderer::renderSceneHdr(RHI::CommandBuffer* cmd, ECS::World& world,
     // Terrain vegetation has instance buffers of its own: appended after the batching, which would reset their counts.
     if (!opts.wireframeMeshes && !m_inReflectionPass) {
         // A level of detail is used where its error stays under a pixel and a half.
-        m_vegetationLodThreshold = 1.5f * 2.0f / (std::max(std::abs(camera.proj(1, 1)), 1e-4f) * static_cast<f32>(std::max(height, 1u)));
+        m_vegetationLodThreshold = 1.5f * 2.0f / (std::max(std::abs(camera.proj(1, 1)), 1e-4f) * static_cast<f32>(std::max(height, 1u))) / opts.features.vegetationDetail;
         appendVegetationDraws(cmd, world, camera.position, frustum, planesFromViewProj(pass.viewProj), projectRoot, draws);
     }
 

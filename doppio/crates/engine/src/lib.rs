@@ -6612,6 +6612,50 @@ mod tests {
             per_far < per_near * 0.7,
             "{per_far} triangles a plant far against {per_near} near"
         );
+
+        // The scene says how far the full model is kept.
+        let features = engine.create_entity("Render Features").expect("entity");
+        let kind = engine
+            .component_types()
+            .into_iter()
+            .find(|kind| kind.name == "Forward Render Features")
+            .expect("render features");
+        engine
+            .add_component(features, kind.id)
+            .expect("the component");
+        let index = engine
+            .entity_components(features)
+            .iter()
+            .position(|component| component.name == kind.name)
+            .unwrap();
+        let field = kind
+            .fields
+            .iter()
+            .position(|field| field.name == "Vegetation: Detail")
+            .expect("the detail field");
+        let mut triangles_at = |detail: f32| {
+            engine
+                .set_component_field(
+                    features,
+                    index as u32,
+                    field as u32,
+                    &FieldValue::F32(detail),
+                )
+                .unwrap();
+            let seen = settle(
+                &mut engine,
+                Camera {
+                    yaw: 0.0,
+                    pitch: 0.8,
+                    distance: 60.0,
+                    focus: [0.0, 24.0, 0.0],
+                },
+            );
+            eprintln!("detail {detail}: {seen:?}");
+            seen.triangles_drawn as f64 / seen.instances_drawn as f64
+        };
+        let [low, normal, high] = [0.25, 1.0, 4.0].map(&mut triangles_at);
+        assert!(low < normal && normal < high, "{low} {normal} {high}");
         std::fs::remove_dir_all(&root).ok();
     }
 

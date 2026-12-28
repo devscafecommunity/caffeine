@@ -412,7 +412,8 @@
             ref<T>("Volumetrics: Density", [](T& c) -> auto& { return c.volumetrics.density; }),
             ref<T>("Volumetrics: Height", [](T& c) -> auto& { return c.volumetrics.height; }),
             ref<T>("Volumetrics: Anisotropy", [](T& c) -> auto& { return c.volumetrics.anisotropy; }),
-            ref<T>("Volumetrics: Sample Shadows", [](T& c) -> auto& { return c.volumetrics.sampleShadows; })
+            ref<T>("Volumetrics: Sample Shadows", [](T& c) -> auto& { return c.volumetrics.sampleShadows; }),
+            ref<T>("Vegetation: Detail", [](T& c) -> auto& { return c.vegetation.detail; })
             });
         }(),
         [] {

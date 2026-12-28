@@ -368,7 +368,7 @@ pub fn run() -> iced::Result {
         )
         .action(
             "performance_set",
-            "Sets one render option by its key (see the `performance` query): switches (enabled, instancing, occlusion, reflections, reflections_ssr, reflections_settled, volumetrics, ibl) take a bool; numbers (instancing_batch, occluders, occluder_radius, reflection_strength, reflection_scale, probe_resolution, max_probes, ssr_steps, fog_density) take a number. The viewport's own options: render_scale (0.5, 0.75, 1, 1.25, 1.5 or 2), anti_aliasing (off, fxaa or taa), shadows and grid. args: { \"field\": string, \"value\": bool | number | string }",
+            "Sets one render option by its key (see the `performance` query): switches (enabled, instancing, occlusion, reflections, reflections_ssr, reflections_settled, volumetrics, ibl) take a bool; numbers (instancing_batch, occluders, occluder_radius, reflection_strength, reflection_scale, probe_resolution, max_probes, ssr_steps, fog_density, vegetation_detail) take a number. The viewport's own options: render_scale (0.5, 0.75, 1, 1.25, 1.5 or 2), anti_aliasing (off, fxaa or taa), shadows and grid. args: { \"field\": string, \"value\": bool | number | string }",
             |args| {
                 let field = required_str(args, "field")?;
                 let value = args.get("value").ok_or_else(|| "missing \"value\"".to_owned())?;
