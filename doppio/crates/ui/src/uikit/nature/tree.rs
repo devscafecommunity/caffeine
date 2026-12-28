@@ -685,6 +685,7 @@ pub fn tubes(
     bark_scale: f32,
     min_level: u32,
     max_level: u32,
+    (young, young_radius): (f32, f32),
 ) -> Part {
     let max_sides = radial.clamp(3, 16) as usize;
     let mut part = Part::new(
@@ -695,6 +696,12 @@ pub fn tubes(
         },
         [0.38, 0.27, 0.18],
     );
+    // Young wood has not grown the bark of the trunk yet: a birch is white, its twigs are dark brown.
+    let twig_tone = |radius: f32| {
+        let k = young * (1.0 - smoothstep(young_radius * 0.6, young_radius * 1.6, radius));
+        let [r, g, b] = lerp([1.0; 3], [0.13, 0.09, 0.075], k);
+        [r, g, b, 1.0]
+    };
     let thickest = skeleton
         .branches
         .iter()
@@ -734,11 +741,14 @@ pub fn tubes(
             for k in 0..=sides {
                 let a = k as f32 / sides as f32 * TAU;
                 let normal = add(mul(frame_u, a.cos()), mul(frame_v, a.sin()));
-                part.vertex(
+                let at = part.vertex(
                     add(*point, mul(normal, branch.radii[i])),
                     normal,
                     [k as f32 / sides as f32 * u_repeats, v],
                 );
+                if young > 0.0 {
+                    part.set_color(at, twig_tone(branch.radii[i]));
+                }
             }
         }
         let ring = (sides + 1) as u32;
@@ -756,6 +766,9 @@ pub fn tubes(
             tangent,
             [0.5 * u_repeats, v + 0.1],
         );
+        if young > 0.0 {
+            part.set_color(tip, twig_tone(branch.radii[last]));
+        }
         let last_ring = base + last as u32 * ring;
         for k in 0..sides as u32 {
             part.triangle(last_ring + k, last_ring + k + 1, tip);
@@ -895,6 +908,8 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
         let first = match (branch.level, branch.terminal) {
             (0, _) if skeleton.conifer => 0.84,
             (_, true) => 0.25,
+            // Hanging sprays cover a limb nearly from the trunk on.
+            _ if skeleton.conifer => 0.45 - 0.33 * p.hang,
             _ => 0.45,
         };
         let phase = rng.range(0.0, TAU);

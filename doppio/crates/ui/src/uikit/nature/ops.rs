@@ -1088,6 +1088,15 @@ const TUBES_P: &[crate::uikit::procedural::ParamSpec] = &[
     ),
     int("min_level", "From level", 0, 4, 0),
     int("max_level", "To level", 0, 4, 4),
+    float("young", "Dark young twigs", 0.0, 1.0, 0.0, 0.01),
+    float(
+        "young_radius",
+        "Twigs are thinner than (m)",
+        0.002,
+        0.2,
+        0.03,
+        0.002,
+    ),
 ];
 
 fn eval_tubes(a: &Args) -> Vec<Value> {
@@ -1107,7 +1116,7 @@ fn eval_tubes(a: &Args) -> Vec<Value> {
     } else {
         a.u(3)
     };
-    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), max_level);
+    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), max_level, (a.f(4), a.f(5)));
     if a.stylized() {
         part.flat_shade();
     }

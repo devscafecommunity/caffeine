@@ -617,6 +617,8 @@ struct TreeSpec {
     /// Conifers: branches off their whorl, and sprays that hang.
     loose: f32,
     hang: f32,
+    /// How dark the thin twigs are next to the bark of the trunk.
+    young: f32,
     bark: &'static str,
     foliage: &'static str,
     seed: f32,
@@ -653,6 +655,7 @@ impl Default for TreeSpec {
             cluster: 3.0,
             loose: 0.0,
             hang: 0.0,
+            young: 0.0,
             bark: "Bark · Oak",
             foliage: "Leaves · Broadleaf Sprigs (atlas)",
             seed: 1.0,
@@ -712,7 +715,11 @@ fn leaves_node(g: &mut NatureGraph, position: Point, t: &TreeSpec) -> NodeId {
 fn tree(t: TreeSpec) -> NatureGraph {
     let mut g = NatureGraph::new();
     let grow = grow_node(&mut g, 1.0, &t);
-    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", t.sides)]);
+    let tubes = g.add_with(
+        "tubes",
+        at(1.0, 0.0),
+        &[("sides", t.sides), ("young", t.young)],
+    );
     let trunk_part = part(&mut g, 2.0, 0.0, "trunk", t.bark);
     chain(&mut g, &[grow, tubes, trunk_part]);
     let mut parts = vec![trunk_part];
@@ -1432,7 +1439,7 @@ pub fn presets() -> Vec<NaturePreset> {
                     branches: 7.0,
                     angle: 70.0,
                     length_ratio: 0.28,
-                    radius_ratio: 0.45,
+                    radius_ratio: 0.28,
                     taper: 0.95,
                     gnarl: 0.08,
                     droop: 0.7,
@@ -1442,7 +1449,7 @@ pub fn presets() -> Vec<NaturePreset> {
                     segments: 3000.0,
                     leaf_density: 24.0,
                     leaf_size: 0.46,
-                    leaf_budget: 46000.0,
+                    leaf_budget: 52000.0,
                     fold: 0.3,
                     leaf_droop: 0.35,
                     bark: "Bark · Pine",
@@ -1480,6 +1487,7 @@ pub fn presets() -> Vec<NaturePreset> {
                     leaf_size: 0.4,
                     leaf_budget: 32000.0,
                     bark: "Bark · Birch",
+                    young: 1.0,
                     seed: 5.0,
                     ..TreeSpec::default()
                 })

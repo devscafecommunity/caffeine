@@ -2175,3 +2175,21 @@ fn leaf_masses_break_the_outline_of_a_crown() {
     let (smooth, broken) = (ragged(0, 0.0), ragged(8, 0.7));
     assert!(broken > smooth * 1.5, "{smooth} {broken}");
 }
+
+#[test]
+fn a_birch_has_a_pale_trunk_and_dark_twigs() {
+    let birch = preset("Birch").graph().build(Quality::Balanced).unwrap();
+    let wood = birch.parts.iter().find(|p| p.name == "trunk").unwrap();
+    let colours = wood.painted_colors().expect("the wood is painted");
+    // The foot of the trunk keeps its bark; most of the thin wood does not.
+    let foot = wood
+        .positions
+        .iter()
+        .zip(colours)
+        .filter(|(p, _)| p[1] < 1.0);
+    assert!(foot.clone().count() > 0);
+    for (_, c) in foot {
+        assert!(c[0] > 0.95, "{c:?}");
+    }
+    assert!(colours.iter().any(|c| c[0] < 0.2));
+}
