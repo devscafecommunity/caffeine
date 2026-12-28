@@ -883,18 +883,19 @@ fn eval_leaves(a: &Args) -> Vec<Pixels> {
                 continue;
             }
             best = h;
-            let age = clamp01(random(27).powf(1.5) + blotch * 0.7);
+            let age = clamp01(0.75 * random(27).powf(1.5) + blotch * 0.5);
             let base = mix4(brown, gold, age);
             // Old leaves lose their colour before they lose their shape, and the wet ones below go dark.
             let grey = (base[0] + base[1] + base[2]) / 3.0;
             let fade = 0.7 * random(30);
             let rot = mix4(
-                [0.42, 0.38, 0.35, 1.0],
+                [0.64, 0.59, 0.55, 1.0],
                 [1.0; 4],
                 smoothstep(0.1, 0.75, level),
             );
-            let light = (0.62 + 0.6 * random(33))
-                * (0.95 + 0.2 * (tissue.height - 0.6) + 0.15 * cup + blotch * 0.7);
+            // Leaves of one autumn are close in tone: relief and shadow tell them apart, not white next to black.
+            let light = (0.8 + 0.28 * random(33))
+                * (0.95 + 0.2 * (tissue.height - 0.6) + 0.15 * cup + blotch * 0.4);
             let mut rgb = [0.0; 3];
             for ((channel, value), rot) in rgb.iter_mut().zip(base).zip(rot) {
                 let tone = value + (grey - value) * fade;
@@ -916,11 +917,11 @@ fn eval_leaves(a: &Args) -> Vec<Pixels> {
             ];
         }
         let covered = if shadow_from > best {
-            shadow * shadow * 0.35
+            shadow * shadow * 0.25
         } else {
             0.0
         };
-        let open = (0.7 + 0.3 * out[3]) * (1.0 - covered);
+        let open = (0.82 + 0.18 * out[3]) * (1.0 - covered);
         [out[0] * open, out[1] * open, out[2] * open, out[3]]
     });
     let color: Pixels = planes.iter().map(|p| [p[0], p[1], p[2], 1.0]).collect();

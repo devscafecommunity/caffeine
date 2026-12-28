@@ -308,7 +308,7 @@ fn leaf_reflectance(name: &str) -> (f32, f32) {
         ("Petal Yellow", 0.45, 1.0),
         ("Petal", 0.25, 1.0),
         ("Autumn", 0.16, 0.85),
-        ("Fallen", 0.17, 0.8),
+        ("Fallen", 0.125, 0.8),
         ("Grass", 0.10, 0.78),
         ("Fern", 0.06, 0.8),
     ];
