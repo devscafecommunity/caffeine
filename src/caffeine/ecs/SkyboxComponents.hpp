@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Types.hpp"
+#include "math/Vec3.hpp"
 
 namespace Caffeine::ECS {
 
@@ -49,6 +50,11 @@ struct SkyboxComponent {
     int  presetIndex = 0;
     f32  exposure = 1.0f;
     char customTexturePath[256] = {};
+    /// How much of the light from below comes from the ground instead of the sky picture, 0..1. A sky photograph is blue
+    /// under the horizon too; over soil or grass the shade is lit in their colour.
+    f32  groundBounce = 0.0f;
+    /// The mean colour of the ground, sRGB.
+    Vec3 groundColor{0.36f, 0.31f, 0.24f};
 };
 
 }  // namespace Caffeine::ECS

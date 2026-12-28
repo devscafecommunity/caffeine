@@ -123,6 +123,8 @@ struct GpuSceneRenderOptions {
     /// when `resolveEnvironmentFromScene` is set. The sky does not light the scene unless IBL is on.
     std::string environmentPath;
     f32  environmentExposure = 1.0f;
+    /// Linear colour of the ground and its share (w, 0..1) of the light from below; the scene's sky wins, as above.
+    Vec4 groundBounce{0.0f, 0.0f, 0.0f, 0.0f};
     bool resolveEnvironmentFromScene = true;
     /// Skips this entity (a probe never captures the object it belongs to).
     ECS::Entity excludeEntity = ECS::Entity::INVALID;
@@ -641,6 +643,8 @@ private:
     bool m_inReflectionPass = false;
     GpuEnvironmentMap m_environment;
     f32 m_environmentExposure = 1.0f;
+    /// Light the ground sends back up: linear colour of the ground, and its share of the light from below.
+    Vec4 m_groundBounce{0.0f, 0.0f, 0.0f, 0.0f};
     RHI::Sampler* m_sampler = nullptr;
     RHI::Sampler* m_repeatSampler = nullptr;
     RHI::Sampler* m_pointSampler = nullptr;

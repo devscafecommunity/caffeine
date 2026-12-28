@@ -151,6 +151,7 @@ struct LightingUBO {
     float cloudShadowA[4];  // x strength (0 = off), y coverage, z density
     float cloudShadowB[4];  // xyz wind offset of the cloud noise, w base altitude
     float cloudShadowC[4];  // xyz direction toward the sun, w top altitude
+    float groundBounce[4];  // rgb light the ground sends up, w its share of the light from below
 };
 
 static_assert(offsetof(LightingUBO, iblColor) == 608, "LightingUBO.iblColor must match GLSL std140");
@@ -1845,6 +1846,17 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         environmentOn ? m_environment.averageColor() * m_environmentExposure : kFallbackAmbient;
     irradiance = Vec3(irradiance.x * weatherSky.x, irradiance.y * weatherSky.y, irradiance.z * weatherSky.z);
     setVec4(base.iblColor, irradiance.x, irradiance.y, irradiance.z, features.iblSpecular);
+    if (m_groundBounce.w > 0.0f) {
+        // What reaches the ground: the sky over it, and the part of the sun that is not in some shadow.
+        constexpr f32 kSunlitShare = 0.35f;
+        const Vec3 sky = environmentOn ? m_environment.groundIrradiance() * m_environmentExposure : kFallbackAmbient;
+        Vec3 light(sky.x * weatherSky.x, sky.y * weatherSky.y, sky.z * weatherSky.z);
+        for (int i = 0; i < base.dirCount; ++i) {
+            const f32 down = std::max(-base.dirData[i * 4 + 1], 0.0f) * base.dirData[i * 4 + 3] * kSunlitShare;
+            light = light + Vec3(base.dirColor[i * 4], base.dirColor[i * 4 + 1], base.dirColor[i * 4 + 2]) * down;
+        }
+        setVec4(base.groundBounce, light.x * m_groundBounce.x, light.y * m_groundBounce.y, light.z * m_groundBounce.z, m_groundBounce.w);
+    }
     base.iblParams[0] = features.iblDiffuse;
     base.iblParams[1] = (features.iblEnabled && !wireframe) ? 1.0f : 0.0f;
     base.iblParams[3] = features.volumetricAnisotropy;
@@ -3913,15 +3925,19 @@ void GpuSceneRenderer::resolveEnvironment(ECS::World& world, const std::string& 
                                           const GpuSceneRenderOptions& options) {
     std::string path = options.environmentPath;
     f32 exposure = options.environmentExposure;
+    Vec4 bounce = options.groundBounce;
     if (options.resolveEnvironmentFromScene) {
         const Scene::ActiveSkybox sky = Scene::findActiveSkybox(world);
         if (sky.component) {
             path = Scene::resolveSkyboxTexturePath(*sky.component, projectRoot).string();
             exposure = sky.component->exposure;
+            const Vec3 ground = srgbToLinear(sky.component->groundColor);
+            bounce = Vec4(ground.x, ground.y, ground.z, sky.component->groundBounce);
         }
     }
     m_environment.load(m_device, path);
     m_environmentExposure = std::clamp(exposure, 0.0f, 8.0f);
+    m_groundBounce = Vec4(bounce.x, bounce.y, bounce.z, std::clamp(bounce.w, 0.0f, 1.0f));
 }
 
 void GpuSceneRenderer::releaseProbe(ReflectionProbe& probe) {

@@ -67,6 +67,7 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uCloudShadowA;   // x strength (0 = off), y coverage, z density
     vec4 uCloudShadowB;   // xyz wind offset of the noise, w base altitude
     vec4 uCloudShadowC;   // xyz direction toward the sun, w top altitude
+    vec4 uGroundBounce;   // rgb light the ground sends up, w its share of the light from below
 } lights;
 
 layout(set = 3, binding = 1) uniform ShadowUBO {
@@ -496,6 +497,13 @@ vec3 sampleEnvironment(vec3 dir, float blur) {
     return textureLod(uEnvironment, uv, lod).rgb * lights.uExtra.z;
 }
 
+// Diffuse light from all round on a surface facing `n`. What faces down sees the ground, not the lower half of a sky picture.
+vec3 lightFromAround(vec3 n) {
+    vec3 sky = sampleEnvironment(n, 1.0);
+    float below = (0.5 - 0.5 * n.y) * clamp(lights.uGroundBounce.w, 0.0, 1.0);
+    return mix(sky, lights.uGroundBounce.rgb, below);
+}
+
 float interleavedGradientNoise(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -646,7 +654,7 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
 
     vec3 diffuse = vec3(0.0);
     if (diffuseIbl) {
-        vec3 irradiance = sampleEnvironment(s.n, 1.0);
+        vec3 irradiance = lightFromAround(s.n);
         diffuse = kd * irradiance * s.albedo * max(lights.uIblParams.x, 0.0) * s.ao;
         if (maxComponent(s.sheen) > 0.0) {
             diffuse += s.sheen * irradiance * s.ao * mix(0.08, 0.5, pow(1.0 - NoV, 3.0));
@@ -1089,7 +1097,7 @@ void main() {
     if (s.translucency > 0.0) {
         // The sky lights a leaf from both sides: what falls on the far one comes through. It is the scene's own sky, so
         // leaves keep the level of the ground and the bark next to them, and go dark at night.
-        vec3 sky = lights.uIblParams.y > 0.5 ? sampleEnvironment(-s.n, 1.0) * max(lights.uIblParams.x, 0.0)
+        vec3 sky = lights.uIblParams.y > 0.5 ? lightFromAround(-s.n) * max(lights.uIblParams.x, 0.0)
                                              : lights.uAmbient.rgb * 8.0;
         diffuse += transmittedColour(s) * s.translucency * sky * s.ao * microAo;
     }

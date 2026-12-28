@@ -904,6 +904,7 @@ fn forest() -> Vec<Step> {
                 FieldValue::String(format!("Assets/Raw/{SKY_FILE}")),
             ),
             field("Skybox", "Exposure", FieldValue::F32(2.0)),
+            field("Skybox", "Ground Bounce", FieldValue::F32(1.0)),
         ],
     ));
     steps.push(camera("Camera · Canopy", -70.0, -100.0, 34.0, 0.55, 0.28));

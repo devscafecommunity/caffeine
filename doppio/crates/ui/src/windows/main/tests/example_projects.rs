@@ -528,3 +528,63 @@ fn a_twig_becomes_a_card_that_a_tree_wears() {
     assert!(widest <= 0.26, "{widest}");
     std::fs::remove_dir_all(root).ok();
 }
+
+/// The light a brown or green ground sends up is a control of the Sky, and it reaches the picture.
+#[test]
+fn the_ground_lights_what_faces_down() {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let cube = create_prefab_labelled(&mut harness, "Cube");
+    create_prefab_labelled(&mut harness, "Sky");
+    let set = |harness: &mut Harness, name: &str, value: doppio_engine::FieldValue| {
+        let app = &harness.app;
+        let component = app.components.iter().position(|c| c.info.name == "Skybox");
+        let component = component.expect("the Sky is selected");
+        let id = app.components[component].info.type_id;
+        let kind = app.component_types.iter().find(|t| t.id == id).unwrap();
+        let field = kind.fields.iter().position(|f| f.name == name);
+        let field = field.expect("the Sky has the control");
+        harness.dispatch(Message::SetComponentField {
+            component,
+            field,
+            value,
+        });
+    };
+    set(
+        &mut harness,
+        "Ground Color",
+        doppio_engine::FieldValue::Vec3([0.9, 0.1, 0.1]),
+    );
+    let at = harness.app.entities.iter().find(|e| e.id == cube);
+    let at = at.unwrap().position;
+    // From below: the face that looks at the ground fills the middle of the picture.
+    harness.dispatch(Message::SetCamera(doppio_engine::Camera {
+        focus: at,
+        distance: 2.5,
+        pitch: -1.2,
+        ..doppio_engine::Camera::default()
+    }));
+    let red_over_blue = |harness: &mut Harness| {
+        let engine = harness.app.engine.as_mut().unwrap();
+        let pixels = (0..8).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 160, 160)
+        });
+        let middle = (60..100).flat_map(|y| (60..100).map(move |x| (y * 160 + x) * 4));
+        let sum = |c: usize| {
+            middle
+                .clone()
+                .map(|o| f32::from(pixels[o + c]))
+                .sum::<f32>()
+        };
+        sum(0) / sum(2).max(1.0)
+    };
+    let without = red_over_blue(&mut harness);
+    set(
+        &mut harness,
+        "Ground Bounce",
+        doppio_engine::FieldValue::F32(1.0),
+    );
+    let with = red_over_blue(&mut harness);
+    assert!(with > without * 1.5, "{without} {with}");
+}
