@@ -1,11 +1,12 @@
 //! The Light Room: two closed rooms lit by a panel in the ceiling, one white and one with a red and a green wall.
+//! The panel is a glowing material with an area light of the same brightness under it.
 //!
 //! There is no sun and no sky: whatever reaches a corner came from the panel or bounced off a wall, so a change in the
 //! lighting shows here before anywhere else.
 
-use super::{prefab, rename, rotate, send, step, Act, Message, Step};
+use super::{field, prefab, rename, rotate, send, step, Act, Message, Step};
 use crate::uikit::panels::{inspector, material, performance, photon};
-use doppio_engine::Camera;
+use doppio_engine::{Camera, FieldValue};
 
 /// Inner size of a room, metres.
 const SIDE: f32 = 5.5;
@@ -167,6 +168,22 @@ pub(super) fn steps() -> Vec<Step> {
             step(format!("build what is made of {}", paint.name), acts)
         })
         .collect();
+    for room in ROOMS {
+        let mut acts = vec![
+            prefab("Area Light"),
+            rename(&format!("{} · Panel Light", room.0)),
+        ];
+        acts.extend(transform(0, [room.1, SIDE - 0.07, 0.0]));
+        acts.extend(rotate([-90.0, 0.0, 0.0]));
+        for side in ["Width", "Height"] {
+            acts.push(field("Area Light", side, FieldValue::F32(LAMP.size[0])));
+        }
+        acts.push(field("Light", "Intensity", FieldValue::F32(PANEL.glow)));
+        steps.push(step(
+            format!("light the {} room with an area light", room.0),
+            acts,
+        ));
+    }
     steps.push(step(
         "turn on Photon, without a sky",
         vec![

@@ -118,9 +118,11 @@ struct PhotonLights {
     static constexpr u32 kMaxDirectional = 2;
     static constexpr u32 kMaxPoint = 8;
     static constexpr u32 kMaxSpot = 4;
+    static constexpr u32 kMaxArea = 4;
     u32 directionalCount = 0;
     u32 pointCount = 0;
     u32 spotCount = 0;
+    u32 areaCount = 0;
     Vec4 directionalDir[kMaxDirectional];    ///< xyz: the way the light travels
     Vec4 directionalColor[kMaxDirectional];  ///< rgb radiance
     Vec4 pointPosition[kMaxPoint];           ///< xyz position, w radius
@@ -128,6 +130,10 @@ struct PhotonLights {
     Vec4 spotPosition[kMaxSpot];             ///< xyz position, w radius
     Vec4 spotDirection[kMaxSpot];            ///< xyz the way it points, w cos(half angle)
     Vec4 spotColor[kMaxSpot];                ///< rgb radiance
+    Vec4 areaCentre[kMaxArea];
+    Vec4 areaRight[kMaxArea];                ///< half axes: it shines along up x right
+    Vec4 areaUp[kMaxArea];
+    Vec4 areaColor[kMaxArea];                ///< rgb radiance of the rectangle
     /// The clouds' shadow on the first directional light (the sun), traced analytically per voxel like the forward
     /// shaders do: x strength (0 = none), y coverage, z density / xyz wind offset of the noise, w base altitude /
     /// xyz direction toward the sun, w top altitude. All zero = the sun is not shaded.

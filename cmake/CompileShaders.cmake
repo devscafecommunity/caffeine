@@ -18,13 +18,16 @@ function(caffeine_compile_shader)
         message(FATAL_ERROR "caffeine_compile_shader requires NAME, STAGE, SOURCE, OUTPUT_DIR")
     endif()
 
+    get_filename_component(_shader_dir "${SHADER_SOURCE}" DIRECTORY)
+    file(GLOB _shader_includes CONFIGURE_DEPENDS "${_shader_dir}/*.glsl")
+
     if("SPIRV" IN_LIST SHADER_FORMATS)
         set(_spirv_out "${SHADER_OUTPUT_DIR}/${SHADER_NAME}.spv")
         add_custom_command(
             OUTPUT "${_spirv_out}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${SHADER_OUTPUT_DIR}"
             COMMAND ${GLSLC_EXECUTABLE} -fshader-stage=${SHADER_STAGE} "${SHADER_SOURCE}" -o "${_spirv_out}"
-            DEPENDS "${SHADER_SOURCE}"
+            DEPENDS "${SHADER_SOURCE}" ${_shader_includes}
             COMMENT "Compiling ${SHADER_NAME} (SPIR-V)"
         )
         list(APPEND CAFFEINE_SHADER_SPIRV_OUTPUTS "${_spirv_out}")
@@ -54,7 +57,7 @@ function(caffeine_compile_shader)
             COMMAND ${GLSLC_EXECUTABLE} -fshader-stage=${SHADER_STAGE} "${SHADER_SOURCE}" -o "${SHADER_OUTPUT_DIR}/${SHADER_NAME}_tmp.spv"
             COMMAND ${SPIRV_CROSS_EXECUTABLE} --hlsl "${SHADER_OUTPUT_DIR}/${SHADER_NAME}_tmp.spv" -o "${_hlsl_out}"
             COMMAND ${DXC_EXECUTABLE} -T vs_5_0 -E main "${_hlsl_out}" -Fo "${_dxbc_out}"
-            DEPENDS "${SHADER_SOURCE}"
+            DEPENDS "${SHADER_SOURCE}" ${_shader_includes}
             COMMENT "Compiling ${SHADER_NAME} (DXBC)"
         )
         list(APPEND CAFFEINE_SHADER_DXBC_OUTPUTS "${_dxbc_out}")
@@ -82,7 +85,7 @@ function(caffeine_compile_shader)
             COMMAND ${CMAKE_COMMAND} -E make_directory "${SHADER_OUTPUT_DIR}"
             COMMAND ${GLSLC_EXECUTABLE} -fshader-stage=${SHADER_STAGE} "${SHADER_SOURCE}" -o "${SHADER_OUTPUT_DIR}/${SHADER_NAME}_tmp.spv"
             COMMAND ${SPIRV_CROSS_EXECUTABLE} --msl "${SHADER_OUTPUT_DIR}/${SHADER_NAME}_tmp.spv" -o "${_msl_out}"
-            DEPENDS "${SHADER_SOURCE}"
+            DEPENDS "${SHADER_SOURCE}" ${_shader_includes}
             COMMENT "Compiling ${SHADER_NAME} (MSL source)"
         )
         list(APPEND CAFFEINE_SHADER_MSL_OUTPUTS "${_msl_out}")

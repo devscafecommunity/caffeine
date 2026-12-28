@@ -145,6 +145,7 @@ pub fn run() -> iced::Result {
                             Kind::Directional { .. } => "directional",
                             Kind::Point { .. } => "point",
                             Kind::Spot { .. } => "spot",
+                            Kind::Area { .. } => "area",
                             Kind::Camera { .. } => "camera",
                             Kind::Collider { .. } => "collider",
                             Kind::Empty { .. } => "empty",

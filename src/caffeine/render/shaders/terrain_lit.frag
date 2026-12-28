@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 v_worldPos;
 layout(location = 1) in vec3 v_normal;
@@ -58,7 +59,14 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uGroundBounce;
     vec4 uCanopyMap;      // xz origin, cells per metre, cells a side
     vec4 uCanopyShade;    // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
+    vec4 uAreaCount;      // x area lights
+    vec4 uAreaCentre[4];  // xyz, w shadow map (-1 = none)
+    vec4 uAreaRight[4];   // half axes
+    vec4 uAreaUp[4];
+    vec4 uAreaColor[4];   // rgb radiance
 } lights;
+
+#include "area_light.glsl"
 
 layout(set = 3, binding = 1) uniform ShadowUBO {
     mat4 uDirShadowVP[8];
@@ -556,6 +564,17 @@ vec3 skyThroughCrowns(vec3 world) {
 }
 
 // How a point of the ground mirrors light: stone and soil are dielectrics (F0 0.04), the terms are those of scene_lit.
+// The part of area light `i` that reaches this point.
+float areaVisibility(int i, vec3 normal) {
+    int map = int(lights.uAreaCentre[i].w);
+    if (lights.uFlags.x < 0.5 || map < 0 || shadows.uSpotShadowValid[map] < 0.5) return 1.0;
+    vec3 centre = lights.uAreaCentre[i].xyz;
+    vec3 right = lights.uAreaRight[i].xyz;
+    vec3 up = lights.uAreaUp[i].xyz;
+    return map == 0 ? areaShadow(uSpotShadow0, shadows.uSpotShadowVP[0], v_worldPos, normal, centre, right, up, gl_FragCoord.xy)
+                    : areaShadow(uSpotShadow1, shadows.uSpotShadowVP[1], v_worldPos, normal, centre, right, up, gl_FragCoord.xy);
+}
+
 float groundSpecular(vec3 n, vec3 v, vec3 l, float roughness) {
     vec3 h = normalize(v + l);
     float NoL = max(dot(n, l), 0.0);
@@ -696,14 +715,32 @@ void main() {
                        rangeAtten * rangeAtten * kDiffuseScale;
         float shadow = 1.0;
         if (lights.uFlags.x > 0.5) {
-            if (i == 0 && shadows.uSpotShadowValid.x > 0.5) {
+            int map = int(lights.uSpotAngle[i].y);
+            if (map == 0 && shadows.uSpotShadowValid.x > 0.5) {
                 shadow = sampleSpotShadow(uSpotShadow0, shadows.uSpotShadowVP[0], v_worldPos, shadowNormal);
-            } else if (i == 1 && shadows.uSpotShadowValid.y > 0.5) {
+            } else if (map == 1 && shadows.uSpotShadowValid.y > 0.5) {
                 shadow = sampleSpotShadow(uSpotShadow1, shadows.uSpotShadowVP[1], v_worldPos, shadowNormal);
             }
         }
         color += diffuse * surfaceAlbedo * shadow;
         if (shines) mirrored += diffuse * groundSpecular(n, view, ldir, roughness) * shadow * hollow;
+    }
+
+    for (int i = 0; i < int(lights.uAreaCount.x); ++i) {
+        vec3 centre = lights.uAreaCentre[i].xyz;
+        vec3 right = lights.uAreaRight[i].xyz;
+        vec3 up = lights.uAreaUp[i].xyz;
+        vec3 seen = areaVector(v_worldPos, centre, right, up);
+        float form = areaForm(seen, n);
+        if (form <= 1e-5) continue;
+        vec3 radiance = lights.uAreaColor[i].rgb * areaVisibility(i, shadowNormal);
+        color += radiance * form * surfaceAlbedo;
+        if (!shines) continue;
+        vec3 to = areaMirrorPoint(v_worldPos, reflect(-view, n), centre, right, up) - v_worldPos;
+        vec3 l = normalize(to);
+        float facing = max(-dot(l, areaDirection(right, up)), 0.0);
+        float solidAngle = 4.0 * length(right) * length(up) * facing / max(dot(to, to), 1e-6);
+        mirrored += radiance * min(groundSpecular(n, view, l, roughness) * max(dot(n, l), 0.0) * solidAngle, 1.0) * hollow;
     }
 
     color += vec3(0.0) * (lights.uReflectVP[0][0] + lights.uExtra.x + lights.uEmission.x);

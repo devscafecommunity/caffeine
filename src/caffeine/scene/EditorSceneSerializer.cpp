@@ -1325,6 +1325,7 @@ bool SceneSerializer::serializeToMemory(std::vector<u8>& out, const std::string&
     emitPodComponents<ECS::NaturalFluidComponent>(kTypeNaturalFluid, entityMap);
     emitPodComponents<ECS::PhotonGIComponent>(kTypePhotonGI, entityMap);
     emitPodComponents<ECS::WeatherComponent>(kTypeWeather, entityMap);
+    emitPodComponents<ECS::AreaLightComponent>(kTypeAreaLight, entityMap);
     emitPodComponents<Audio::AcousticObstacle>(kTypeAcousticObstacle, entityMap);
     emitPodComponents<Audio::VolumetricAudioComponent>(kTypeVolumetricAudio, entityMap);
     {
@@ -1964,6 +1965,9 @@ bool SceneSerializer::deserializeFromMemory(const std::vector<u8>& buffer, const
             case kTypePhotonGI:
                 applyPODComponent<ECS::PhotonGIComponent>(
                     e, entry.data.data(), static_cast<u32>(entry.data.size()), m_world);
+                break;
+            case kTypeAreaLight:
+                applyPODComponent<ECS::AreaLightComponent>(e, entry.data.data(), static_cast<u32>(entry.data.size()), m_world);
                 break;
             case kTypeWeather:
                 applyPODComponent<ECS::WeatherComponent>(

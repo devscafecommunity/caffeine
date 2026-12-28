@@ -54,6 +54,7 @@ set(CAFFEINE_TEST_SOURCES
     test_photon_bake.cpp
     test_photon_farfield.cpp
     test_photon_voxelizer.cpp
+    test_area_light.cpp
     test_weather.cpp
     test_weather_gpu.cpp
     test_weather_audio.cpp

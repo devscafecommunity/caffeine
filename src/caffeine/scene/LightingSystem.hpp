@@ -39,10 +39,25 @@ struct SpotLightData {
     bool castShadows;
 };
 
+struct AreaLightData {
+    Vec3 position;
+    Vec3 right;  ///< half the rectangle's width, as a vector
+    Vec3 up;     ///< half its height; it shines along up x right
+    Vec4 color;
+    f32 intensity;
+    f32 shadowDistance;
+    bool castShadows;
+
+    Vec3 direction() const { return up.cross(right).normalized(); }
+    /// Is something with these bounds the lamp this light sits in? Its glow is then the light's own.
+    bool litBody(const Vec3& lo, const Vec3& hi) const;
+};
+
 struct LightingData {
     std::vector<DirectionalLightData> directionals;
     std::vector<PointLightData> points;
     std::vector<SpotLightData> spots;
+    std::vector<AreaLightData> areas;
 
     void clear();
 };

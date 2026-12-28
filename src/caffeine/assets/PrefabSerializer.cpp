@@ -258,6 +258,7 @@ PrefabAsset::EntityData PrefabSerializer::serializeEntity(
     collectPOD<ECS::DirectionalLightComponent>(entity, kTypeDirLight, data.components);
     collectPOD<ECS::PointLightComponent>(entity, kTypePointLight, data.components);
     collectPOD<ECS::SpotLightComponent>(entity, kTypeSpotLight, data.components);
+    collectPOD<ECS::AreaLightComponent>(entity, kTypeAreaLight, data.components);
     collectPOD<ECS::Position3D>(entity, kTypePosition3D, data.components);
     collectPOD<ECS::Rotation3D>(entity, kTypeRotation3D, data.components);
     collectPOD<ECS::Scale3D>(entity, kTypeScale3D, data.components);
@@ -369,6 +370,13 @@ void PrefabSerializer::applyComponentData(ECS::Entity entity, u32 typeId, const 
         case kTypeSpotLight: {
             if (size == sizeof(ECS::SpotLightComponent)) {
                 auto& comp = m_world.add<ECS::SpotLightComponent>(entity);
+                memcpy(&comp, data, size);
+            }
+            break;
+        }
+        case kTypeAreaLight: {
+            if (size == sizeof(ECS::AreaLightComponent)) {
+                auto& comp = m_world.add<ECS::AreaLightComponent>(entity);
                 memcpy(&comp, data, size);
             }
             break;

@@ -183,61 +183,95 @@ fn examples_build_with_the_editor_tools() {
     }
 }
 
-/// The Light Room has no sun, no sky and no light entity: what is seen in it is the ceiling panel's glow, carried by Photon.
+/// The mean colour of a 12 x 12 patch of a 640 x 360 picture, by its corner.
+fn patch(image: &[u8], x: usize, y: usize) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    for row in y..y + 12 {
+        for column in x..x + 12 {
+            for (k, total) in sum.iter_mut().enumerate() {
+                *total += f32::from(image[(row * 640 + column) * 4 + k]) / 144.0;
+            }
+        }
+    }
+    sum
+}
+
+/// The coloured room through its camera, once Photon has settled.
+fn look_at_the_coloured_room(harness: &mut Harness, photon: bool) -> Vec<u8> {
+    use crate::uikit::panels::photon::{Edit, Flag};
+    select_named(harness, "Camera · Colour");
+    harness.dispatch(Message::ViewFromSelection);
+    harness.dispatch(Message::Photon(Edit::Flag(Flag::Enabled, photon)));
+    let engine = harness.app.engine.as_mut().unwrap();
+    (0..40).fold(Vec::new(), |_, _| {
+        render_entity_view_sized(engine, 640, 360)
+    })
+}
+
+fn select_named(harness: &mut Harness, name: &str) {
+    let index = harness
+        .app
+        .entities
+        .iter()
+        .position(|e| e.name == name)
+        .unwrap_or_else(|| panic!("no {name}"));
+    harness.dispatch(Message::SelectEntity(index));
+}
+
+/// The Light Room has no sun and no sky: the area lights light what they see, Photon the rest.
 #[test]
-fn a_glowing_material_lights_the_light_room() {
+fn an_area_light_and_a_glowing_material_light_the_light_room() {
     let Some(mut harness) = engine_harness() else {
         return;
     };
     let root = test_temp_root("light-room");
     open_tab(&mut harness, &root);
-    let index = position_of_example("light_room");
-    harness.click(id::project_example_build(index));
+    harness.click(id::project_example_build(position_of_example("light_room")));
     while let Some(run) = &harness.app.example_run {
         assert_eq!(run.error, None);
         harness.app.pump_example();
     }
-    let camera = harness
-        .app
-        .entities
-        .iter()
-        .position(|e| e.name == "Camera · Colour")
-        .unwrap();
-    harness.dispatch(Message::SelectEntity(camera));
-    harness.dispatch(Message::ViewFromSelection);
-    let mut look = |on: bool| {
-        use crate::uikit::panels::photon::{Edit, Flag};
-        harness.dispatch(Message::Photon(Edit::Flag(Flag::Enabled, on)));
-        let engine = harness.app.engine.as_mut().unwrap();
-        (0..40).fold(Vec::new(), |_, _| {
-            render_entity_view_sized(engine, 640, 360)
-        })
-    };
-    let (dark, lit) = (look(false), look(true));
-    // The mean colour of a patch, by its corner in the 640 x 360 picture.
-    let patch = |image: &[u8], x: usize, y: usize| {
-        let mut sum = [0.0f32; 3];
-        for row in y..y + 12 {
-            for column in x..x + 12 {
-                for (k, total) in sum.iter_mut().enumerate() {
-                    *total += f32::from(image[(row * 640 + column) * 4 + k]) / 144.0;
-                }
-            }
-        }
-        sum
-    };
-    let floor = |image: &[u8]| patch(image, 270, 325)[1];
-    assert!(
-        floor(&lit) > floor(&dark) + 40.0,
-        "{} {}",
-        floor(&dark),
-        floor(&lit)
-    );
-    // The white ceiling takes the colour of the wall beside it.
-    let (red, green) = (patch(&lit, 235, 30), patch(&lit, 395, 30));
+    // As a user finds it another day: read back from the scene file.
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+
+    let direct = look_at_the_coloured_room(&mut harness, false);
+    let full = look_at_the_coloured_room(&mut harness, true);
+    let floor = |image: &[u8]| patch(image, 250, 330)[1];
+    assert!(floor(&direct) > 40.0, "{}", floor(&direct));
+    // The tall box keeps the light off the foot of the wall behind it.
+    let (open, shaded) = (patch(&direct, 216, 150)[0], patch(&direct, 216, 228)[0]);
+    assert!(open > shaded * 1.5 + 5.0, "{open} {shaded}");
+    // The ceiling cannot see the light in it: only what bounces reaches it, in the colour of the nearest wall.
+    let ceiling = |image: &[u8]| patch(image, 235, 30);
+    assert!(ceiling(&full)[0] > ceiling(&direct)[0] + 8.0);
+    let (red, green) = (patch(&full, 235, 30), patch(&full, 395, 30));
     assert!(
         red[0] / red[1] > green[0] / green[1] * 1.1,
         "{red:?} {green:?}"
+    );
+    // The back wall is a smooth ramp, without blotches or grain.
+    for y in (140..165).step_by(5) {
+        for x in 322..372 {
+            let at = |x: usize| i32::from(full[(y * 640 + x) * 4 + 1]);
+            assert!((at(x) - at(x + 1)).abs() <= 3, "a step at {x} {y}");
+        }
+    }
+
+    // Without the light its lamp is a glowing material again, and Photon carries that light.
+    select_named(&mut harness, "Colour · Panel Light");
+    harness.dispatch(Message::Inspector(
+        crate::uikit::panels::inspector::Edit::Delete,
+    ));
+    let dark = look_at_the_coloured_room(&mut harness, false);
+    let glow = look_at_the_coloured_room(&mut harness, true);
+    assert!(
+        floor(&glow) > floor(&dark) + 25.0,
+        "{} {}",
+        floor(&dark),
+        floor(&glow)
     );
     std::fs::remove_dir_all(root).ok();
 }

@@ -155,6 +155,11 @@ struct LightingUBO {
     float groundBounce[4];  // rgb light the ground sends up, w its share of the light from below
     float canopyMap[4];     // xz origin, cells per metre, cells a side
     float canopyShade[4];   // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
+    float areaCount[4];     // x area lights
+    float areaCentre[16];   // xyz, w shadow map (-1 = none)
+    float areaRight[16];    // half axes
+    float areaUp[16];
+    float areaColor[16];    // rgb radiance
 };
 
 static_assert(offsetof(LightingUBO, iblColor) == 608, "LightingUBO.iblColor must match GLSL std140");
@@ -392,6 +397,36 @@ Mat4 buildSpotLightVP(const Vec3& position, const Vec3& direction, f32 radius, f
     const Mat4 proj = shadowDepthRange(
         Mat4::perspective(angleDegrees * 3.14159265f / 180.0f, 1.0f, 0.1f, radius));
     return proj * view;
+}
+
+/// How wide an area light's shadow map looks; kAreaShadowTan in area_light.glsl is the tangent of half of it.
+constexpr f32 kAreaShadowAngle = 150.0f;
+constexpr usize kMaxAreaLights = 4;
+
+Mat4 buildAreaLightVP(const Scene::AreaLightData& area) {
+    const Mat4 view = Mat4::lookAt(area.position, area.position + area.direction(), area.up.normalized());
+    const Mat4 proj = shadowDepthRange(Mat4::perspective(kAreaShadowAngle * 3.14159265f / 180.0f, 1.0f, 0.1f,
+                                                         std::max(area.shadowDistance, 1.0f)));
+    return proj * view;
+}
+
+/// Which of the spot shadow maps each light gets (-1 = none): the spots first, then the area lights.
+struct SpotShadowSlots {
+    std::vector<i32> spots;
+    std::vector<i32> areas;
+
+    explicit SpotShadowSlots(const Scene::LightingData& lights) {
+        i32 next = 0;
+        auto take = [&next](bool wanted) {
+            return wanted && next < static_cast<i32>(GpuSpotShadowMap::kMaxSpotShadowLights) ? next++ : -1;
+        };
+        for (const auto& spot : lights.spots) spots.push_back(take(spot.castShadows));
+        for (const auto& area : lights.areas) areas.push_back(take(area.castShadows));
+    }
+};
+
+bool isLampBody(const std::vector<Scene::AreaLightData>& areas, const Vec3& lo, const Vec3& hi) {
+    return std::any_of(areas.begin(), areas.end(), [&](const auto& area) { return area.litBody(lo, hi); });
 }
 
 struct ResolvedMeshAlbedo {
@@ -1469,17 +1504,16 @@ void GpuSceneRenderer::renderSpotShadows(RHI::CommandBuffer* cmd, ECS::World& wo
     (void)world;
     if (!m_shadowPipeline || draws.empty()) return;
 
-    u32 shadowSlot = 0;
-    for (const auto& spot : lighting.lights.spots) {
-        if (!spot.castShadows || shadowSlot >= GpuSpotShadowMap::kMaxSpotShadowLights) continue;
-
+    for (u32 slot = 0; slot < GpuSpotShadowMap::kMaxSpotShadowLights; ++slot) m_spotShadows.clearSlot(slot);
+    const SpotShadowSlots slots(lighting.lights);
+    auto drawMap = [&](i32 slot, const Mat4& lightVP, const Vec3& position, f32 reach, f32 angle) {
+        if (slot < 0) return;
+        const u32 shadowSlot = static_cast<u32>(slot);
         RHI::Texture* map = m_spotShadows.texture(shadowSlot);
-        if (!map) continue;
+        if (!map) return;
 
-        const Mat4 lightVP = buildSpotLightVP(spot.position, spot.direction, spot.radius, spot.angle);
-        const f32 halfAngle = std::clamp(spot.angle * 3.14159265f / 180.0f * 0.5f, 0.01f, 1.5533f);
-        m_spotShadows.setSlot(shadowSlot, lightVP, spot.position, spot.radius,
-                              std::cos(halfAngle), true);
+        const f32 halfAngle = std::clamp(angle * 3.14159265f / 180.0f * 0.5f, 0.01f, 1.5533f);
+        m_spotShadows.setSlot(shadowSlot, lightVP, position, reach, std::cos(halfAngle), true);
 
         RHI::RenderPassDesc pass;
         pass.colorTarget = map;
@@ -1493,14 +1527,18 @@ void GpuSceneRenderer::renderSpotShadows(RHI::CommandBuffer* cmd, ECS::World& wo
 
         for (const auto& draw : draws) {
             if (!draw.castShadows || !draw.mesh || !ensureMeshUploaded(draw.mesh)) continue;
-            pushShadowDrawsForMesh(cmd, draw, lightVP * draw.worldMatrix, spot.position, 1);
+            pushShadowDrawsForMesh(cmd, draw, lightVP * draw.worldMatrix, position, 1);
         }
         cmd->endRenderPass();
-        ++shadowSlot;
+    };
+    for (usize i = 0; i < slots.spots.size(); ++i) {
+        const auto& spot = lighting.lights.spots[i];
+        drawMap(slots.spots[i], buildSpotLightVP(spot.position, spot.direction, spot.radius, spot.angle),
+                spot.position, spot.radius, spot.angle);
     }
-
-    for (; shadowSlot < GpuSpotShadowMap::kMaxSpotShadowLights; ++shadowSlot) {
-        m_spotShadows.clearSlot(shadowSlot);
+    for (usize i = 0; i < slots.areas.size(); ++i) {
+        const auto& area = lighting.lights.areas[i];
+        drawMap(slots.areas[i], buildAreaLightVP(area), area.position, area.shadowDistance, kAreaShadowAngle);
     }
 }
 
@@ -1838,6 +1876,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         setVec4(base.pointData + i * 4, p.position.x, p.position.y, p.position.z, p.radius);
         setVec4(base.pointColor + i * 4, c.x, c.y, c.z, p.intensity);
     }
+    const SpotShadowSlots shadowSlots(lighting.lights);
     base.spotCount = static_cast<int>(std::min(lighting.lights.spots.size(), size_t{4}));
     for (int i = 0; i < base.spotCount; ++i) {
         const auto& s = lighting.lights.spots[i];
@@ -1847,6 +1886,17 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         setVec4(base.spotColor + i * 4, c.x, c.y, c.z, 0.0f);
         const f32 halfAngle = std::clamp(s.angle * kPi / 180.0f * 0.5f, 0.01f, 1.5533f);
         base.spotAngle[i * 4] = std::cos(halfAngle);
+        base.spotAngle[i * 4 + 1] = static_cast<f32>(shadowSlots.spots[i]);
+    }
+    const usize areaCount = std::min(lighting.lights.areas.size(), kMaxAreaLights);
+    base.areaCount[0] = static_cast<f32>(areaCount);
+    for (usize i = 0; i < areaCount; ++i) {
+        const auto& a = lighting.lights.areas[i];
+        const Vec3 c = srgbToLinear(Vec3(a.color.x, a.color.y, a.color.z)) * a.intensity;
+        setVec4(base.areaCentre + i * 4, a.position.x, a.position.y, a.position.z, static_cast<f32>(shadowSlots.areas[i]));
+        setVec4(base.areaRight + i * 4, a.right.x, a.right.y, a.right.z, 0.0f);
+        setVec4(base.areaUp + i * 4, a.up.x, a.up.y, a.up.z, 0.0f);
+        setVec4(base.areaColor + i * 4, c.x, c.y, c.z, 0.0f);
     }
 
     const bool environmentOn = m_environment.texture() != nullptr && !wireframe;
@@ -1957,6 +2007,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             lights.dirCount = 0;
             lights.pointCount = 0;
             lights.spotCount = 0;
+            lights.areaCount[0] = 0.0f;
             setVec4(lights.uvTransform, 1.0f, 1.0f, 0.0f, 0.0f);
             setVec4(lights.materialParams, 1.0f, 1.0f, 0.0f, 0.5f);
         } else {
@@ -1968,7 +2019,8 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             lights.flags[1] = draw.customNormalPath.empty() ? 0.0f : 1.0f;
             lights.flags[2] = (planarOn && draw.planarReceiver) ? 1.0f : 0.0f;
             lights.flags[3] = draw.ormMapPath.empty() ? 0.0f : 1.0f;
-            setVec4(lights.emission, draw.emission.x, draw.emission.y, draw.emission.z, 0.0f);
+            const bool lamp = draw.hasAabb && isLampBody(lighting.lights.areas, draw.aabbMin, draw.aabbMax);
+            setVec4(lights.emission, draw.emission.x, draw.emission.y, draw.emission.z, lamp ? 1.0f : 0.0f);
             setVec4(lights.uvTransform, draw.uvTiling.x, draw.uvTiling.y, draw.uvOffset.x,
                     draw.uvOffset.y);
             lights.alignPad = draw.uvObjectScale ? 1 : 0; // shader: uUvObjectScale
@@ -3283,7 +3335,8 @@ GpuSceneRenderer::PhotonView& GpuSceneRenderer::photonViewFor(u64 viewId) {
 }
 
 bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string& projectRoot,
-                                            const ECS::PhotonGIComponent& settings) {
+                                            const ECS::PhotonGIComponent& settings,
+                                             const std::vector<Scene::AreaLightData>& areas) {
     std::vector<GiSource> sources;
     std::vector<GiPiece> pieces;
     u64 totalTriangles = 0;
@@ -3507,6 +3560,11 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
             lo = Vec3(std::min(lo.x, w.x), std::min(lo.y, w.y), std::min(lo.z, w.z));
             hi = Vec3(std::max(hi.x, w.x), std::max(hi.y, w.y), std::max(hi.z, w.z));
         }
+
+        // The lamp of an area light: that light is counted already, without Photon having to find it.
+        const bool lamp = isLampBody(areas, lo, hi);
+        for (usize i = pieceFirst; lamp && i < pieces.size(); ++i) pieces[i].emission = Vec3(0.0f, 0.0f, 0.0f);
+        mix(&lamp, sizeof(lamp));
 
         GiSource source;
         source.key = entity.id();
@@ -4741,6 +4799,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         // The whole scene's triangles for the voxeliser: hashed every frame (cheap), gathered and
         // uploaded only when something that shapes them changed.
         PhotonLights lights;
+        std::vector<Scene::AreaLightData> areaLights;
         {
             // The scene's direct lights for the voxel injection (the same radiance the forward pass uses).
             Scene::SceneLighting gi;
@@ -4767,6 +4826,15 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                 lights.spotDirection[lights.spotCount] = Vec4(sp.direction.x, sp.direction.y, sp.direction.z, std::cos(halfAngle));
                 lights.spotColor[lights.spotCount++] = Vec4(c.x, c.y, c.z, 0.0f);
             }
+            for (const auto& a : gi.lights.areas) {
+                if (lights.areaCount >= PhotonLights::kMaxArea) break;
+                const Vec3 c = srgbToLinear(Vec3(a.color.x, a.color.y, a.color.z)) * a.intensity;
+                lights.areaCentre[lights.areaCount] = Vec4(a.position.x, a.position.y, a.position.z, 0.0f);
+                lights.areaRight[lights.areaCount] = Vec4(a.right.x, a.right.y, a.right.z, 0.0f);
+                lights.areaUp[lights.areaCount] = Vec4(a.up.x, a.up.y, a.up.z, 0.0f);
+                lights.areaColor[lights.areaCount++] = Vec4(c.x, c.y, c.z, 0.0f);
+            }
+            areaLights = gi.lights.areas;
             {
                 // The clouds' shadow on the sun, so what bounces off the ground follows it (the near field already
                 // does: it reads the forward pass's direct light).
@@ -4787,7 +4855,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         bool sceneChanged = false;
         if (m_pv->cascades.hasTriangleVoxelizer()) {
             CF_PROFILE_SCOPE("Photon::collectGeometry");
-            sceneChanged = updatePhotonGeometry(world, projectRoot, photon);
+            sceneChanged = updatePhotonGeometry(world, projectRoot, photon, areaLights);
         }
         // The resolve averages frames in time, which makes a moved object or light leave a ghost. While the scene
         // changes the average follows the present frame closely; it narrows again as the scene stays still.
@@ -4815,6 +4883,13 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                 mix(&lights.spotPosition[i], sizeof(Vec4));
                 mix(&lights.spotDirection[i], sizeof(Vec4));
                 mix(&lights.spotColor[i], sizeof(Vec4));
+            }
+            mix(&lights.areaCount, sizeof(u32));
+            for (u32 i = 0; i < lights.areaCount; ++i) {
+                mix(&lights.areaCentre[i], sizeof(Vec4));
+                mix(&lights.areaRight[i], sizeof(Vec4));
+                mix(&lights.areaUp[i], sizeof(Vec4));
+                mix(&lights.areaColor[i], sizeof(Vec4));
             }
             if (lightHash != m_pv->lightHash) sceneChanged = true;
             m_pv->lightHash = lightHash;

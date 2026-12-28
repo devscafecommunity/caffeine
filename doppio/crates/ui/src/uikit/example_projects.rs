@@ -36,8 +36,8 @@ pub const EXAMPLES: &[ExampleInfo] = &[
         name: "Light Room",
         description: "Two closed rooms with a glowing panel in the ceiling, one white and one with a red and a green wall: \
                       the place to judge light that bounces.",
-        systems: "Material · Inspector · Photon · Performance · Cameras",
-        version: 1,
+        systems: "Material · Area Light · Inspector · Photon · Performance · Cameras",
+        version: 2,
     },
 ];
 

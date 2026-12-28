@@ -520,7 +520,7 @@ struct InjectUBO {
     Vec4 params;
     Vec4 ambient;
     Vec4 atlas;
-    Vec4 counts;  // directional, point, spot light counts
+    Vec4 counts;  // directional, point, spot, area light counts
     Vec4 dirDir[PhotonLights::kMaxDirectional];
     Vec4 dirColor[PhotonLights::kMaxDirectional];
     Vec4 pointPos[PhotonLights::kMaxPoint];
@@ -529,8 +529,12 @@ struct InjectUBO {
     Vec4 spotDir[PhotonLights::kMaxSpot];
     Vec4 spotColor[PhotonLights::kMaxSpot];
     Vec4 cloudShadow[3];  // the clouds' shadow on the first directional light
+    Vec4 areaCentre[PhotonLights::kMaxArea];
+    Vec4 areaRight[PhotonLights::kMaxArea];
+    Vec4 areaUp[PhotonLights::kMaxArea];
+    Vec4 areaColor[PhotonLights::kMaxArea];
 };
-static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3),
+static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3 + 16),
               "InjectUBO must match the GLSL std140 layout");
 
 }  // namespace
@@ -924,7 +928,7 @@ bool PhotonCascades::dispatchInject(RHI::CommandBuffer* cmd, f32 skyIntensity) {
     ubo.atlas = Vec4(640.0f, 2560.0f, 32.0f, 1024.0f);
     ubo.counts = Vec4(static_cast<f32>(m_lights.directionalCount),
                       static_cast<f32>(m_lights.pointCount), static_cast<f32>(m_lights.spotCount),
-                      0.0f);
+                      static_cast<f32>(m_lights.areaCount));
     for (u32 i = 0; i < PhotonLights::kMaxDirectional; ++i) {
         ubo.dirDir[i] = m_lights.directionalDir[i];
         ubo.dirColor[i] = m_lights.directionalColor[i] * gain;
@@ -938,6 +942,12 @@ bool PhotonCascades::dispatchInject(RHI::CommandBuffer* cmd, f32 skyIntensity) {
         ubo.spotPos[i] = m_lights.spotPosition[i];
         ubo.spotDir[i] = m_lights.spotDirection[i];
         ubo.spotColor[i] = m_lights.spotColor[i] * gain;
+    }
+    for (u32 i = 0; i < PhotonLights::kMaxArea; ++i) {
+        ubo.areaCentre[i] = m_lights.areaCentre[i];
+        ubo.areaRight[i] = m_lights.areaRight[i];
+        ubo.areaUp[i] = m_lights.areaUp[i];
+        ubo.areaColor[i] = m_lights.areaColor[i] * gain;
     }
 
     RHI::Texture* storage[3] = {m_voxelRadiance[0], m_voxelRadiance[1], m_voxelRadiance[2]};
@@ -1046,6 +1056,13 @@ bool PhotonCascades::execute(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::
                 mixInto(inputs, &m_lights.spotPosition[i], sizeof(Vec4));
                 mixInto(inputs, &m_lights.spotDirection[i], sizeof(Vec4));
                 mixInto(inputs, &m_lights.spotColor[i], sizeof(Vec4));
+            }
+            mixInto(inputs, &m_lights.areaCount, sizeof(u32));
+            for (u32 i = 0; i < m_lights.areaCount; ++i) {
+                mixInto(inputs, &m_lights.areaCentre[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaRight[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaUp[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaColor[i], sizeof(Vec4));
             }
             mixInto(inputs, m_lights.cloudShadow, sizeof(m_lights.cloudShadow));
             mixInto(inputs, &m_skyTint, sizeof(Vec3));

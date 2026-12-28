@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Photon P4d — radiance injection for all four levels (spec §8.3).
 //
@@ -31,7 +32,7 @@ layout(set = 2, binding = 0) uniform InjectUBO {
     vec4 uParams;     // x cells, y material level stride, z levels
     vec4 uAmbient;    // rgb ambient irradiance
     vec4 uAtlas;      // x probe atlas width, y height, z SH level stride, w radiance stride
-    vec4 uCounts;     // x directional, y point, z spot light count
+    vec4 uCounts;     // x directional, y point, z spot, w area light count
     vec4 uDirDir[2];      // xyz the way the light travels
     vec4 uDirColor[2];    // rgb radiance (colour x intensity)
     vec4 uPointPos[8];    // xyz position, w radius
@@ -41,7 +42,13 @@ layout(set = 2, binding = 0) uniform InjectUBO {
     vec4 uSpotColor[4];   // rgb radiance
     vec4 uCloudShadow[3]; // the clouds' shadow on directional light 0: x strength, y coverage, z density / xyz wind
                           // offset, w base altitude / xyz toward the sun, w top altitude
+    vec4 uAreaCentre[4];
+    vec4 uAreaRight[4];   // half axes
+    vec4 uAreaUp[4];
+    vec4 uAreaColor[4];   // rgb radiance
 } ij;
+
+#include "area_light.glsl"
 
 const float kPi = 3.14159265359;
 const float kY00 = 0.282095;
@@ -213,6 +220,22 @@ vec3 directLight(vec3 Q, vec3 N, int level) {
         float spot = (cone - cosHalf) / max(0.0001, 1.0 - cosHalf);
         float range = 1.0 - dist / radius;
         sum += ij.uSpotColor[i].rgb * nl * spot * range * range * lightVisible(start, L, dist, level);
+    }
+    for (int i = 0; i < int(ij.uCounts.w); ++i) {
+        vec3 centre = ij.uAreaCentre[i].xyz;
+        vec3 right = ij.uAreaRight[i].xyz;
+        vec3 up = ij.uAreaUp[i].xyz;
+        float form = areaForm(areaVector(Q, centre, right, up), N);
+        if (form <= 1e-5) continue;
+        // Four points of the light, a voxel in front of it: the lamp and what it hangs from share its own voxels.
+        vec3 front = areaDirection(right, up) * cell * 1.25;
+        float open = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            vec3 to = centre + right * ((k & 1) == 0 ? -0.5 : 0.5) + up * (k < 2 ? -0.5 : 0.5) + front - start;
+            float dist = length(to);
+            open += dist < cell ? 1.0 : lightVisible(start, to / dist, dist, level);
+        }
+        sum += ij.uAreaColor[i].rgb * form * open * 0.25;
     }
     return sum;
 }

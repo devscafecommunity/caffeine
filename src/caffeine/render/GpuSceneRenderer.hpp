@@ -463,7 +463,8 @@ private:
     /// the triangle list, reusing the triangles of the objects that did not, and hands Photon the world boxes
     /// of the objects that changed so only their neighbourhood is voxelised again.
     bool updatePhotonGeometry(ECS::World& world, const std::string& projectRoot,
-                              const ECS::PhotonGIComponent& settings);
+                              const ECS::PhotonGIComponent& settings,
+                              const std::vector<Scene::AreaLightData>& areas);
     std::vector<MeshDraw> gatherMeshDraws(ECS::World& world, const Vec3& cameraPos,
                                           const Spatial::Frustum& frustum,
                                           const std::string& projectRoot,

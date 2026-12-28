@@ -43,7 +43,16 @@ pub fn entity_icon(engine: &Engine, id: u32, name: &str) -> Icon {
     let has = |needle: &str| components.iter().any(|component| component.name == needle);
     if has("Camera 3D") {
         Icon::Camera
-    } else if has("Light") || has("Directional Light") || has("Point Light") || has("Spot Light") {
+    } else if [
+        "Light",
+        "Directional Light",
+        "Point Light",
+        "Spot Light",
+        "Area Light",
+    ]
+    .into_iter()
+    .any(has)
+    {
         Icon::Light
     } else if has("Mesh Renderer") || has("Mesh Filter") {
         Icon::Mesh

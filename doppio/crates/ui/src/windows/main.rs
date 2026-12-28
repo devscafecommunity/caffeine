@@ -10919,12 +10919,17 @@ fn add_light(
         entity,
         light,
         "Intensity",
-        doppio_engine::FieldValue::F32(1.0),
+        // An area light's is the brightness of its surface, like a material's emission.
+        doppio_engine::FieldValue::F32(match kind {
+            prefabs::LightKind::Area => 10.0,
+            _ => 1.0,
+        }),
     )?;
     let (component, radius) = match kind {
         prefabs::LightKind::Directional => ("Directional Light", None),
         prefabs::LightKind::Point => ("Point Light", Some(10.0)),
         prefabs::LightKind::Spot => ("Spot Light", Some(12.0)),
+        prefabs::LightKind::Area => ("Area Light", None),
     };
     let type_id = add_component(engine, entity, component)?;
     if let Some(radius) = radius {
