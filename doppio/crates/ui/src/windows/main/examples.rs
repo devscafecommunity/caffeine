@@ -271,6 +271,30 @@ fn trail_x(z: f32) -> f32 {
 
 const CLEARING: [f32; 2] = [30.0, 22.0];
 
+/// Brush strokes where the path stays damp: where along it they start, how far they run, how far to the side they keep
+/// (metres), the brush's radius and its strength. Long thin passes over each other: water follows the path, and a single
+/// dab of the brush is a round stain.
+const DAMP: [[f32; 5]; 18] = [
+    [-108.0, 15.0, 0.4, 0.6, 0.35],
+    [-104.0, 8.0, -0.3, 0.45, 0.4],
+    [-82.0, 19.0, -0.5, 0.55, 0.3],
+    [-74.0, 9.0, -0.2, 0.7, 0.35],
+    [-60.0, 17.0, 0.5, 0.5, 0.35],
+    [-55.0, 8.0, 0.2, 0.7, 0.3],
+    [-49.0, 14.0, -0.4, 0.45, 0.4],
+    [-30.0, 12.0, 0.4, 0.6, 0.35],
+    [-26.0, 5.0, 0.1, 0.5, 0.35],
+    [-9.0, 16.0, -0.5, 0.55, 0.35],
+    [-4.0, 7.0, -0.2, 0.7, 0.3],
+    [6.0, 11.0, 0.5, 0.45, 0.4],
+    [24.0, 18.0, 0.3, 0.6, 0.3],
+    [31.0, 7.0, 0.0, 0.7, 0.35],
+    [52.0, 13.0, -0.4, 0.5, 0.4],
+    [57.0, 6.0, -0.1, 0.65, 0.3],
+    [80.0, 17.0, 0.4, 0.55, 0.35],
+    [86.0, 8.0, 0.1, 0.7, 0.3],
+];
+
 /// A preset of the Nature Generator as a species of the terrain.
 struct Plant {
     /// What the species is called: two species may grow from one preset.
@@ -838,6 +862,19 @@ fn forest() -> Vec<Step> {
     }
     steps.extend(ground_material("Forest Floor", "mud", "Leaf Litter"));
     steps.extend(ground_material("Trodden Path", "dirt", "Footpath"));
+    steps.push(step(
+        "add a layer for damp soil",
+        vec![
+            paint(Paint::AddLayerWith {
+                name: "damp".to_owned(),
+                albedo: String::new(),
+                tint: [1.0; 3],
+                tile_size_m: 1.5,
+            }),
+            paint(Paint::LayerNumber(terrain_paint::LayerNumber::Depth, 0.012)),
+        ],
+    ));
+    steps.extend(ground_material("Damp Path", "damp", "Damp Soil"));
     steps.extend(ground_material("Dead Grass", "grass", "Clearing Grass"));
     steps.extend(ground_material("Cliff Granite", "rock", "Bare Rock"));
     let [cx, cz] = CLEARING;
@@ -917,6 +954,28 @@ fn forest() -> Vec<Step> {
             position_of(&app.terrain_paint.masks, "path mask", |m| m.name == "path").map(|_| ())
         }),
     );
+    steps.push(step("paint the damp stretches of the path", {
+        let mut acts: Vec<Act> = vec![
+            send(Message::ShowTerrainPaint),
+            Box::new(|app: &App| {
+                layer(app, "damp").map(|i| Message::TerrainPaint(Paint::SelectLayer(i)))
+            }),
+        ];
+        for [z, length, aside, radius, strength] in DAMP {
+            acts.push(paint(Paint::Brush(BrushAmount::Radius, radius)));
+            acts.push(paint(Paint::Brush(BrushAmount::Strength, strength)));
+            let points = (0..=12).map(|k| {
+                let z = z + length * k as f32 / 12.0;
+                let wander = 0.3 * (z * 1.7).sin() + 0.2 * (z * 0.63 + aside * 9.0).sin();
+                [(trail_x(z) + aside + wander) as f64, 0.0, z as f64]
+            });
+            acts.push(send(Message::TerrainPaintStroke {
+                terrain: None,
+                points: points.collect(),
+            }));
+        }
+        acts
+    }));
     steps.extend(forest_plants());
     steps.push(step("light the scene", {
         let mut acts = vec![prefab("Directional Light"), rename("Sun")];

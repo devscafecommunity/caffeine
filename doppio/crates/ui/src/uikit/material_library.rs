@@ -426,6 +426,26 @@ static PRESETS: &[Preset] = &[
         0.0,
     ),
     preset(
+        "Damp Path",
+        "Ground",
+        "The same trodden earth where water stays: darker, and it shines a little.",
+        layer(
+            "trodden_soil",
+            // Damp patches repeat with the picture: seen along a path they are a row of blots.
+            &[("damp", 0.0), ("unevenness", 0.2)],
+            &[
+                c(0.20, 0.158, 0.12),
+                c(0.355, 0.295, 0.23),
+                c(0.44, 0.405, 0.355),
+            ],
+        ),
+        FINE,
+        0.1,
+        0.1,
+        (0.4, 0.8),
+        0.0,
+    ),
+    preset(
         "Dirt",
         "Ground",
         "Loose dry soil.",
@@ -1855,6 +1875,7 @@ const FINISHES: &[(&str, Finish)] = &[
     ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.66, 0.98), occlusion: 0.8, depth: 0.020 }),
     ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.70, 0.98), occlusion: 0.8, depth: 0.012 }),
     ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.74, 0.98), occlusion: 0.8, depth: 0.012 }),
+    ("Damp Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.38, 0.75), occlusion: 0.8, depth: 0.012 }),
 ];
 
 /// Wires a finish between the raw colour and height and the output. Returns the nodes that carry colour, roughness, height
@@ -2423,6 +2444,7 @@ mod varied_tests {
             ("Dirt", 0.10, 0.20),
             ("Cliff Granite", 0.14, 0.30),
             ("Trodden Path", 0.08, 0.18),
+            ("Damp Path", 0.045, 0.10),
             ("Dead Grass", 0.07, 0.16),
             ("Mud", 0.04, 0.08),
             ("Moss", 0.05, 0.10),
