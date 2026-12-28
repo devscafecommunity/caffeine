@@ -1,3 +1,5 @@
+#include <string>
+#include <vector>
 #include "catch.hpp"
 #include "../src/caffeine/Caffeine.hpp"
 #include "../src/caffeine/ecs/Components3D.hpp"
@@ -274,6 +276,27 @@ TEST_CASE("MeshLoader::parseOBJ - v//vn format", "[mesh]") {
     Mesh3D* mesh = MeshLoader::parseOBJ(kQuadOBJ, strlen(kQuadOBJ));
     REQUIRE(mesh != nullptr);
     REQUIRE(mesh->vertices.size() > 0);
+    delete mesh;
+}
+
+TEST_CASE("MeshLoader::parseOBJ - every corner format, signs and short lines", "[mesh]") {
+    // The buffer has no terminator: the parser may only read inside it.
+    const std::string text =
+        "v 0 0 0\nv +1.5 0 0\nv 0 -2e-1 0\nvt 0.25 0.75\nvn 0 0 1\nvn 0 1 0\n"
+        "f 1/1/1 2/1/1 3/1/1\nf 1//2 2//2 3//2\nf -3 -2 -1\nf 1/1 2/1 3/1";
+    const std::vector<char> bytes(text.begin(), text.end());
+    Mesh3D* mesh = MeshLoader::parseOBJ(bytes.data(), bytes.size());
+    REQUIRE(mesh != nullptr);
+    REQUIRE(mesh->vertices.size() == 12);
+    REQUIRE(approxEq(mesh->vertices[1].position.x, 1.5f));
+    REQUIRE(approxEq(mesh->vertices[2].position.y, -0.2f));
+    REQUIRE(approxEq(mesh->vertices[0].texcoord.y, 0.75f));
+    REQUIRE(approxEq(mesh->vertices[0].normal.z, 1.0f));
+    REQUIRE(approxEq(mesh->vertices[3].normal.y, 1.0f));
+    REQUIRE(approxEq(mesh->vertices[7].position.x, 1.5f));
+    REQUIRE(approxEq(mesh->vertices[11].texcoord.x, 0.25f));
+    // `v 0 0 0` does not take the next line's numbers as its colour.
+    REQUIRE(mesh->vertexColors.empty());
     delete mesh;
 }
 

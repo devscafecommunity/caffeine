@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 35
+#define CAFFEINE_CAPI_VERSION 37
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -1185,7 +1185,7 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_stroke_reapply(Caffein
 typedef struct CaffeinePaletteLayer {
     char name[64];
     char albedo[256];           /* project path of the picture; empty draws the tint as a flat colour */
-    char normal[256];           /* reserved: kept in the file, not drawn yet */
+    char normal[256];           /* project path of the relief: a normal map with the height in its alpha */
     float tile_size_m;          /* metres one repeat covers */
     float rotation_degrees;     /* turns the picture on the ground */
     float tint[3];
@@ -1229,6 +1229,12 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_layers(const CaffeineS
                                                                  CaffeineTerrainLayers* out);
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_layer(const CaffeineSession* session, CaffeineEntity entity,
                                                                         uint32_t index, CaffeinePaletteLayer* out);
+/** The occlusion / roughness / metallic picture of a layer (v36): the ground takes its roughness from the green channel. `out` receives a zero-terminated project path, empty for a matt ground. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_orm(const CaffeineSession* session, CaffeineEntity entity,
+                                                                      uint32_t index, char* out, size_t capacity);
+/** Metres between the highest and the lowest point of a layer's relief, seen as volume near the camera (v37); 0 is a flat picture. Set it with the `depth` line of the palette text. */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_depth(const CaffeineSession* session, CaffeineEntity entity,
+                                                                        uint32_t index, float* out_metres);
 /** The palette as `.terrainpalette` text (`out` may be null to ask for `*needed`, which counts the terminating zero). */
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_palette_text(const CaffeineSession* session, CaffeineEntity entity,
                                                                        char* out, size_t capacity, size_t* needed);

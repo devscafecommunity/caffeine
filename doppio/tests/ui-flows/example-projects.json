@@ -1,0 +1,16 @@
+{
+  "name": "Project Manager: example projects",
+  "description": "Opens the Project Manager from the Project menu and its Example Projects tab: the Forest example says what it exercises and offers to build itself. The other tabs still work, and closing leaves the editor as it was.",
+  "fixture": "empty",
+  "size": [1600, 900],
+  "steps": [
+    { "action": "click", "target": "id:editor.menu.project", "label": "open the Project menu" },
+    { "action": "click", "target": { "text": "Project Manager…" }, "label": "open the Project Manager" },
+    { "action": "expect", "exists": ["id:project.manager.tab.create", "id:project.manager.tab.examples"] },
+    { "action": "click", "target": "id:project.manager.tab.examples", "label": "show the examples" },
+    { "action": "expect", "exists": { "text": "Forest" } },
+    { "action": "screenshot", "name": "example-projects" },
+    { "action": "click", "target": "id:project.manager.tab.create", "label": "back to Create" },
+    { "action": "expect", "missing": { "text": "Forest" } }
+  ]
+}

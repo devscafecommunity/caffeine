@@ -10,6 +10,7 @@
 #include "render/CoarseOcclusion.hpp"
 #include "render/InstanceBatch.hpp"
 #include "render/TerrainVegetationGpu.hpp"
+#include "terrain/vegetation/CanopyMap.hpp"
 #include "render/VegetationLod.hpp"
 #include "micromesh/Micromesh.hpp"
 #include "render/ForwardRenderFeatures.hpp"
@@ -151,6 +152,9 @@ struct LightingUBO {
     float cloudShadowA[4];  // x strength (0 = off), y coverage, z density
     float cloudShadowB[4];  // xyz wind offset of the cloud noise, w base altitude
     float cloudShadowC[4];  // xyz direction toward the sun, w top altitude
+    float groundBounce[4];  // rgb light the ground sends up, w its share of the light from below
+    float canopyMap[4];     // xz origin, cells per metre, cells a side
+    float canopyShade[4];   // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
 };
 
 static_assert(offsetof(LightingUBO, iblColor) == 608, "LightingUBO.iblColor must match GLSL std140");
@@ -236,6 +240,7 @@ struct TerrainMaterialUBO {
     // Layered painting: metres per repeat and turn (radians) of each of up to 64 array slices (std140: four to a vec4).
     float layerTile[64];
     float layerRot[64];
+    float layerDepth[64];  // metres of relief seen as volume
 };
 
 Mat4 buildLocalMatrix(const ECS::Transform& t) {
@@ -732,6 +737,7 @@ void GpuSceneRenderer::shutdown() {
         destroyMeshGpu(m_effectMesh);
         if (m_instancedVert) m_device->destroyShader(m_instancedVert);
         if (m_instanceBuffer) m_device->destroyBuffer(m_instanceBuffer);
+        if (m_canopyBuffer) m_device->destroyBuffer(m_canopyBuffer);
         if (m_reflectionColor) m_device->destroyTexture(m_reflectionColor);
         if (m_reflectionDepth) m_device->destroyTexture(m_reflectionDepth);
         destroyGBufferTargets(m_device, m_reflectionGbuffer);
@@ -793,6 +799,9 @@ void GpuSceneRenderer::shutdown() {
     m_gridPipeline = nullptr;
     m_instancedVert = nullptr;
     m_instanceBuffer = nullptr;
+    m_canopyBuffer = nullptr;
+    m_canopyKey = 0;
+    m_canopyMap = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
     m_reflectionColor = nullptr;
     m_reflectionDepth = nullptr;
     m_fallbackCube = nullptr;
@@ -829,11 +838,11 @@ bool GpuSceneRenderer::createPipelines() {
     m_sceneVert = createBuiltinShader(m_device, BuiltinShader::SceneLitVertex,
                                       RHI::ShaderStage::Vertex, 1);
     m_sceneFrag = createBuiltinShader(m_device, BuiltinShader::SceneLitFragment,
-                                      RHI::ShaderStage::Fragment, 2, 16);
+                                      RHI::ShaderStage::Fragment, 2, 16, 1);
     m_instancedVert = createBuiltinShader(m_device, BuiltinShader::SceneInstancedVertex,
                                           RHI::ShaderStage::Vertex, 1);
     m_terrainFrag = createBuiltinShader(m_device, BuiltinShader::TerrainLitFragment,
-                                        RHI::ShaderStage::Fragment, 3, 15);
+                                        RHI::ShaderStage::Fragment, 3, 16, 1);
     m_shadowVert = createBuiltinShader(m_device, BuiltinShader::ShadowDepthVertex,
                                        RHI::ShaderStage::Vertex, 1);
     m_shadowFrag = createBuiltinShader(m_device, BuiltinShader::ShadowDepthFragment,
@@ -1845,6 +1854,19 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         environmentOn ? m_environment.averageColor() * m_environmentExposure : kFallbackAmbient;
     irradiance = Vec3(irradiance.x * weatherSky.x, irradiance.y * weatherSky.y, irradiance.z * weatherSky.z);
     setVec4(base.iblColor, irradiance.x, irradiance.y, irradiance.z, features.iblSpecular);
+    if (m_groundBounce.w > 0.0f) {
+        // What reaches the ground: the sky over it, and the part of the sun that is not in some shadow.
+        constexpr f32 kSunlitShare = 0.35f;
+        const Vec3 sky = environmentOn ? m_environment.groundIrradiance() * m_environmentExposure : kFallbackAmbient;
+        Vec3 light(sky.x * weatherSky.x, sky.y * weatherSky.y, sky.z * weatherSky.z);
+        for (int i = 0; i < base.dirCount; ++i) {
+            const f32 down = std::max(-base.dirData[i * 4 + 1], 0.0f) * base.dirData[i * 4 + 3] * kSunlitShare;
+            light = light + Vec3(base.dirColor[i * 4], base.dirColor[i * 4 + 1], base.dirColor[i * 4 + 2]) * down;
+        }
+        setVec4(base.groundBounce, light.x * m_groundBounce.x, light.y * m_groundBounce.y, light.z * m_groundBounce.z, m_groundBounce.w);
+    }
+    setVec4(base.canopyMap, m_canopyMap.x, m_canopyMap.y, m_canopyMap.z, m_canopyMap.w);
+    setVec4(base.canopyShade, m_canopyShade.x, m_canopyShade.y, m_canopyShade.z, m_canopyShade.w);
     base.iblParams[0] = features.iblDiffuse;
     base.iblParams[1] = (features.iblEnabled && !wireframe) ? 1.0f : 0.0f;
     base.iblParams[3] = features.volumetricAnisotropy;
@@ -1992,6 +2014,11 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             CF_PROFILE_SCOPE("terrain::material");
             lights.roughness = 1.0f;
             lights.reflectance = 0.04f;
+            if (environmentOn) {
+                // Ground faces the sky: the mean of the whole sphere would count the light from below it too.
+                const Vec3 sky = m_environment.groundIrradiance() * m_environmentExposure;
+                setVec4(lights.iblColor, sky.x * weatherSky.x, sky.y * weatherSky.y, sky.z * weatherSky.z, lights.iblColor[3]);
+            }
             TerrainMaterialUBO mat{};
             if (draw.terrainSettings) {
                 mat.worldSize[0] = draw.terrainSettings->worldSizeX;
@@ -2007,8 +2034,10 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             const bool layered = gpu && gpu->useLayers && gpu->layerArray && gpu->indexMap && gpu->weightMap;
             if (layered) {
                 mat.flags[2] = 1.0f;
+                mat.flags[3] = gpu->reliefArray ? 1.0f : 0.0f;
                 std::memcpy(mat.layerTile, gpu->layerTile, sizeof(mat.layerTile));
                 std::memcpy(mat.layerRot, gpu->layerRotation, sizeof(mat.layerRot));
+                std::memcpy(mat.layerDepth, gpu->layerDepth, sizeof(mat.layerDepth));
             } else if (gpu && gpu->useSplatmap) {
                 mat.flags[0] = 1.0f;
             } else if (gpu && (!gpu->cachedAlbedoPath.empty() || gpu->albedo)) {
@@ -2025,7 +2054,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 for (u32 slot = 0; slot < 6; ++slot) {
                     if (whiteTex) cmd->bindTexture(whiteTex, slot, m_repeatSampler);
                 }
-                // The layered maps (slots 12 to 14) are always bound, plain white when there are none: a pipeline
+                // The layered maps (slots 12 to 15) are always bound, plain white when there are none: a pipeline
                 // must find every sampler it declares.
                 RHI::Texture* whiteArray = Render::GpuTextureCache::instance().whiteTextureArray(m_device);
                 cmd->bindTexture(layered ? gpu->indexMap : whiteTex, 12, m_pointSampler);
@@ -2033,6 +2062,8 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 if (layered ? gpu->layerArray != nullptr : whiteArray != nullptr) {
                     cmd->bindTexture(layered ? gpu->layerArray : whiteArray, 14, m_repeatSampler);
                 }
+                RHI::Texture* relief = layered && gpu->reliefArray ? gpu->reliefArray : whiteArray;
+                if (relief) cmd->bindTexture(relief, 15, m_repeatSampler);
                 if (gpu && gpu->useSplatmap && !layered) {
                     if (gpu->splatMap) cmd->bindTexture(gpu->splatMap, 0, m_sampler);
                     for (u32 i = 0; i < ECS::kTerrainSplatLayerCount; ++i) {
@@ -2560,6 +2591,7 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
         cmd->beginRenderPass(rp);
         cmd->setViewport(0, 0, static_cast<f32>(width), static_cast<f32>(height));
         cmd->pushUniformData(RHI::ShaderStage::Fragment, 1, &shadowUbo, sizeof(shadowUbo));
+        cmd->bindFragmentStorageBuffers(&m_canopyBuffer, 0, 1);
         drawMeshList(cmd, opaque, camera, lighting, projectRoot, options, pass,
                      wireframe ? m_wireframePipeline : m_scenePipeline);
         if (options.drawSky) drawSky(cmd, camera, height);
@@ -2591,6 +2623,7 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
         cmd->beginRenderPass(rp2);
         cmd->setViewport(0, 0, static_cast<f32>(width), static_cast<f32>(height));
         cmd->pushUniformData(RHI::ShaderStage::Fragment, 1, &shadowUbo, sizeof(shadowUbo));
+        cmd->bindFragmentStorageBuffers(&m_canopyBuffer, 0, 1);
         // Back to front; transmissive surfaces write depth and composite the copied scene,
         // alpha-blended ones are premultiplied over what is already there.
         std::vector<const MeshDraw*> run;
@@ -3585,7 +3618,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
         if (!veg) return;
         const Mat4 worldMatrix = entityMatrix(world, entity);
 
-        // The draw of one sub-mesh of a species variant: its material, wind and tint; the caller sets what batches it.
+        // The draw of one sub-mesh of a species variant: its material and wind (the colour travels with each instance); the caller sets what batches it.
         auto makeDraw = [&](const Terrain::VegetationSpecies& species, Assets::Mesh3D* mesh, const std::string& meshPath, usize slot) {
             const std::string& materialPath =
                 slot < species.slotMaterials.size() && !species.slotMaterials[slot].empty() ? species.slotMaterials[slot] : species.material;
@@ -3596,7 +3629,6 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
             draw.castShadows = false;  // the shadow cascades have draws of their own (appendVegetationDraws with a slot)
             draw.receiveShadows = true;
             draw.meshPath = Assets::MeshCache::getInstance().getResolvedPath().empty() ? meshPath : Assets::MeshCache::getInstance().getResolvedPath();
-            draw.modTint = Vec3(species.tint[0], species.tint[1], species.tint[2]);
             if (!mesh->materials.empty()) {
                 u8 mode = 0;
                 f32 cutoff = 0.5f;
@@ -3724,6 +3756,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                 MeshDraw draw = makeDraw(species, mesh, meshPath, slot);
                 // A batch of one is a plain mesh at its own matrix; more are one instanced draw from the chunk's buffer.
                 draw.worldMatrix = batch.count == 1 ? batch.first : Mat4::identity();
+                if (batch.count == 1) draw.modTint = batch.firstTint;
                 if (batch.count > 1) {
                     draw.batchCount = batch.count;
                     draw.batchBuffer = batch.buffer;
@@ -3905,15 +3938,164 @@ void GpuSceneRenderer::resolveEnvironment(ECS::World& world, const std::string& 
                                           const GpuSceneRenderOptions& options) {
     std::string path = options.environmentPath;
     f32 exposure = options.environmentExposure;
+    Vec4 bounce = options.groundBounce;
+    m_canopyShade = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
     if (options.resolveEnvironmentFromScene) {
         const Scene::ActiveSkybox sky = Scene::findActiveSkybox(world);
         if (sky.component) {
             path = Scene::resolveSkyboxTexturePath(*sky.component, projectRoot).string();
             exposure = sky.component->exposure;
+            const Vec3 ground = srgbToLinear(sky.component->groundColor);
+            bounce = Vec4(ground.x, ground.y, ground.z, sky.component->groundBounce);
+            const Vec3 through = srgbToLinear(sky.component->canopyColor);
+            m_canopyShade = Vec4(through.x, through.y, through.z, std::clamp(sky.component->canopyShade, 0.0f, 1.0f));
         }
     }
     m_environment.load(m_device, path);
     m_environmentExposure = std::clamp(exposure, 0.0f, 8.0f);
+    m_groundBounce = Vec4(bounce.x, bounce.y, bounce.z, std::clamp(bounce.w, 0.0f, 1.0f));
+}
+
+namespace {
+
+/// The leaves of a mesh in its own space: how far out they reach, where they begin and end.
+struct FoliageExtent {
+    f32 radius = 0.0f, base = 0.0f, top = 0.0f;
+};
+
+/// Leaves are the parts that are cut out or let light through; a rock or a bare trunk has none.
+FoliageExtent foliageExtent(const Terrain::VegetationSpecies& species, const Assets::Mesh3D& mesh, const std::string& projectRoot) {
+    FoliageExtent out;
+    f32 low = 1e30f, high = -1e30f, reach = 0.0f;
+    const usize parts = std::max<usize>(mesh.subMeshes.size(), 1);
+    for (usize slot = 0; slot < parts; ++slot) {
+        const std::string& path =
+            slot < species.slotMaterials.size() && !species.slotMaterials[slot].empty() ? species.slotMaterials[slot] : species.material;
+        bool leaves = false;
+        if (!path.empty()) {
+            const Assets::MaterialSurface surface = Assets::MaterialCache::instance().resolve(path, projectRoot);
+            leaves = surface.valid && (static_cast<int>(surface.alphaMode) != 0 || surface.translucency > 0.0f);
+        } else if (!mesh.materials.empty()) {
+            const usize index = slot < mesh.subMeshes.size() ? mesh.subMeshes[slot].materialIndex : 0;
+            leaves = index < mesh.materials.size() && mesh.materials[index].alphaMode != 0;
+        }
+        if (!leaves) continue;
+        const usize first = mesh.subMeshes.empty() ? 0 : mesh.subMeshes[slot].indexOffset;
+        const usize count = mesh.subMeshes.empty() ? mesh.indices.size() : mesh.subMeshes[slot].indexCount;
+        for (usize i = first; i < std::min(first + count, mesh.indices.size()); ++i) {
+            const auto& p = mesh.vertices[mesh.indices[i]].position;
+            low = std::min(low, p.y);
+            high = std::max(high, p.y);
+            reach = std::max(reach, p.x * p.x + p.z * p.z);
+        }
+    }
+    if (high <= low) return out;
+    out.base = low;
+    out.top = high;
+    // The farthest leaf is one twig: the crown as a whole is a little narrower.
+    out.radius = 0.8f * std::sqrt(reach);
+    return out;
+}
+
+}  // namespace
+
+void GpuSceneRenderer::updateCanopy(ECS::World& world, const std::string& projectRoot) {
+    using Terrain::CanopyMap;
+    if (!m_canopyBuffer) {
+        RHI::BufferDesc desc;
+        desc.name = "canopy";
+        desc.size = static_cast<u64>(CanopyMap::kMaxSide) * CanopyMap::kMaxSide * sizeof(Terrain::CanopyCell);
+        m_canopyBuffer = m_device->createBuffer(desc, RHI::BufferUsage::GraphicsStorage);
+    }
+    if (m_canopyShade.w <= 0.0f || !m_canopyBuffer) return;
+
+    struct Stand {
+        const Terrain::TerrainVegetation* vegetation;
+        const ECS::TerrainComponent* terrain;
+        ECS::Entity entity;
+        Mat4 world;
+    };
+    std::vector<Stand> stands;
+    u64 key = 1469598103934665603ull;
+    const auto mix = [&key](const void* data, usize size) {
+        for (usize i = 0; i < size; ++i) key = (key ^ static_cast<const u8*>(data)[i]) * 1099511628211ull;
+    };
+    ECS::ComponentQuery q;
+    q.with<ECS::TerrainComponent>();
+    world.forEach<ECS::TerrainComponent>(q, [&](ECS::Entity entity, ECS::TerrainComponent& terrain) {
+        if (!terrain.useVegetation || Scene::isEffectivelyDisabled(world, entity)) return;
+        const Terrain::TerrainVegetation* veg = Terrain::TerrainCache::instance().vegetationFor(entity);
+        if (!veg) return;
+        const Stand stand{veg, &terrain, entity, entityMatrix(world, entity)};
+        const u32 state[3] = {static_cast<u32>(entity.id()), terrain.vegetationRevision, veg->revision()};
+        mix(state, sizeof(state));
+        mix(stand.world.data(), sizeof(f32) * 16);
+        stands.push_back(stand);
+    });
+    if (key == m_canopyKey) return;
+    // A brush stroke changes the plants every frame: the map follows it, but takes at most a tenth of the time.
+    const auto seconds = [] {
+        return std::chrono::duration<f64>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    const f64 now = seconds();
+    if (m_canopyKey != 0 && now - m_canopyBuiltAt < m_canopyCost * 10.0) return;
+
+    std::vector<Terrain::CanopyCrown> crowns;
+    for (const Stand& stand : stands) {
+        const std::vector<Terrain::VegetationSpecies>& species = stand.vegetation->species();
+        std::vector<std::vector<FoliageExtent>> extents(species.size());
+        i32 lowestTree = 0;
+        bool any = false;
+        constexpr f32 kTreeHeight = 2.5f;  // metres: what is lower shades nobody's sky
+        for (usize s = 0; s < species.size(); ++s) {
+            if (!species[s].visible) continue;
+            f32 tallest = 0.0f;
+            for (const std::string& path : species[s].meshes) {
+                const Assets::Mesh3D* mesh = Assets::MeshCache::getInstance().getMesh(path, projectRoot);
+                extents[s].push_back(mesh ? foliageExtent(species[s], *mesh, projectRoot) : FoliageExtent{});
+                tallest = std::max(tallest, extents[s].back().top * species[s].maxScale);
+            }
+            if (tallest < kTreeHeight) {
+                extents[s].clear();
+                continue;
+            }
+            lowestTree = any ? std::min(lowestTree, species[s].priority) : species[s].priority;
+            any = true;
+        }
+        if (!any) continue;
+        // Grass and ferns are most of the plants and never take a tree's place: without them the trees resolve quickly.
+        Terrain::TerrainVegetation trees = *stand.vegetation;
+        for (usize s = 0; s < species.size(); ++s) {
+            if (!extents[s].empty() || species[s].priority >= lowestTree) continue;
+            Terrain::VegetationSpecies off = species[s];
+            off.procedural = false;
+            trees.setSpecies(static_cast<u32>(s), off);
+        }
+        const Terrain::VegetationField field = Terrain::TerrainCache::instance().vegetationField(stand.entity, *stand.terrain);
+        const i32 cx = Terrain::TerrainVegetation::chunkOf(field.halfX), cz = Terrain::TerrainVegetation::chunkOf(field.halfZ);
+        std::vector<Terrain::VegetationResolved> plants;
+        for (i32 z = -cz - 1; z <= cz; ++z) {
+            for (i32 x = -cx - 1; x <= cx; ++x) {
+                plants.clear();
+                trees.resolveChunk(x, z, field, plants);
+                for (const Terrain::VegetationResolved& plant : plants) {
+                    if (plant.species >= extents.size() || extents[plant.species].empty()) continue;
+                    const FoliageExtent& leaves = extents[plant.species][plant.variant % extents[plant.species].size()];
+                    if (leaves.top * plant.scale < kTreeHeight) continue;
+                    const Vec3 foot = stand.world.transformPoint(Vec3(plant.x, plant.y, plant.z));
+                    crowns.push_back({foot.x, foot.z, leaves.radius * plant.scale, foot.y + leaves.base * plant.scale,
+                                      foot.y + leaves.top * plant.scale});
+                }
+            }
+        }
+    }
+    const CanopyMap map = Terrain::buildCanopyMap(crowns);
+    if (!map.empty()) m_device->uploadBuffer(m_canopyBuffer, map.cells.data(), map.cells.size() * sizeof(Terrain::CanopyCell));
+    m_canopyMap = map.empty() ? Vec4(0.0f, 0.0f, 0.0f, 0.0f)
+                              : Vec4(map.originX, map.originZ, 1.0f / map.cell, static_cast<f32>(map.side));
+    m_canopyKey = key;
+    m_canopyBuiltAt = seconds();
+    m_canopyCost = m_canopyBuiltAt - now;
 }
 
 void GpuSceneRenderer::releaseProbe(ReflectionProbe& probe) {
@@ -4457,6 +4639,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
     m_simTime = std::fmod(m_simTime + simStep, 86400.0f);
     if (options.resolveFeaturesFromScene) opts.features = resolveForwardRenderFeatures(world);
     resolveEnvironment(world, projectRoot, opts);
+    updateCanopy(world, projectRoot);
     m_weather = Scene::resolveSceneWeather(world);
     updateWeatherDynamics();
     ECS::PostProcessComponent post =

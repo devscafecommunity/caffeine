@@ -34,7 +34,54 @@ EnvironmentMipLevel halveLevel(const EnvironmentMipLevel& src) {
     return dst;
 }
 
+constexpr f32 kPi = 3.14159265f;
+
+f32 toLinear(f32 c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+f32 toSrgb(f32 c) { return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f; }
+
+/// The direction of a texel's centre: the inverse of `directionToEnvironmentUV`.
+Vec3 texelDirection(const EnvironmentMipLevel& level, u32 x, u32 y) {
+    const f32 azimuth = ((static_cast<f32>(x) + 0.5f) / static_cast<f32>(level.width) - 0.5f) * 2.0f * kPi;
+    const f32 elevation = (0.5f - (static_cast<f32>(y) + 0.5f) / static_cast<f32>(level.height)) * kPi;
+    return Vec3(std::sin(azimuth) * std::cos(elevation), std::sin(elevation), std::cos(azimuth) * std::cos(elevation));
+}
+
+/// The smallest level is what diffuse light reads: it holds irradiance, not a blurred picture.
+void bakeIrradiance(std::vector<EnvironmentMipLevel>& chain) {
+    if (chain.size() < 2) return;
+    // 32 texels round the horizon are plenty for a cosine lobe.
+    const auto source = std::find_if(chain.begin(), chain.end() - 1, [](const EnvironmentMipLevel& l) { return l.width <= 32; });
+    const EnvironmentMipLevel sky = source != chain.end() - 1 ? *source : *(chain.end() - 2);
+    EnvironmentMipLevel& last = chain.back();
+    for (u32 y = 0; y < last.height; ++y) {
+        for (u32 x = 0; x < last.width; ++x) {
+            const Vec3 light = environmentIrradiance(sky, texelDirection(last, x, y));
+            const f32 rgb[3] = {light.x, light.y, light.z};
+            u8* out = &last.rgba[(static_cast<size_t>(y) * last.width + x) * 4];
+            for (int c = 0; c < 3; ++c) out[c] = static_cast<u8>(std::clamp(toSrgb(rgb[c]), 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+    }
+}
+
 }  // namespace
+
+Vec3 environmentIrradiance(const EnvironmentMipLevel& level, const Vec3& normal) {
+    if (level.width == 0 || level.rgba.size() < static_cast<size_t>(level.width) * level.height * 4) return Vec3(0.0f, 0.0f, 0.0f);
+    Vec3 sum(0.0f, 0.0f, 0.0f);
+    f32 total = 0.0f;
+    for (u32 y = 0; y < level.height; ++y) {
+        // Rows near the poles cover less of the sphere.
+        const f32 area = std::sin((static_cast<f32>(y) + 0.5f) / static_cast<f32>(level.height) * kPi);
+        for (u32 x = 0; x < level.width; ++x) {
+            const f32 weight = std::max(texelDirection(level, x, y).dot(normal), 0.0f) * area;
+            if (weight <= 0.0f) continue;
+            const u8* p = &level.rgba[(static_cast<size_t>(y) * level.width + x) * 4];
+            sum = sum + Vec3(toLinear(p[0] / 255.0f), toLinear(p[1] / 255.0f), toLinear(p[2] / 255.0f)) * weight;
+            total += weight;
+        }
+    }
+    return total > 0.0f ? sum * (1.0f / total) : sum;
+}
 
 std::vector<EnvironmentMipLevel> buildEnvironmentMipChain(const u8* rgba, u32 width, u32 height,
                                                           u32 maxWidth, u32 minWidth) {
@@ -82,10 +129,14 @@ bool GpuEnvironmentMap::load(RHI::RenderDevice* device, const std::string& path)
         if (pixels) stbi_image_free(pixels);
         return false;
     }
-    const std::vector<EnvironmentMipLevel> chain =
-        buildEnvironmentMipChain(pixels, static_cast<u32>(width), static_cast<u32>(height), 4096);
+    std::vector<EnvironmentMipLevel> chain =
+        buildEnvironmentMipChain(pixels, static_cast<u32>(width), static_cast<u32>(height), 4096, 8);
     stbi_image_free(pixels);
     if (chain.empty()) return false;
+    const Vec3 average = averageEnvironmentColor(chain.back());
+    m_average = Vec3(toLinear(average.x), toLinear(average.y), toLinear(average.z));
+    m_ground = environmentIrradiance(chain.back(), Vec3(0.0f, 1.0f, 0.0f));
+    bakeIrradiance(chain);
 
     RHI::TextureDesc desc;
     desc.width = chain.front().width;
@@ -106,11 +157,6 @@ bool GpuEnvironmentMap::load(RHI::RenderDevice* device, const std::string& path)
         }
     }
     m_mipCount = static_cast<u32>(chain.size());
-    const Vec3 average = averageEnvironmentColor(chain.back());
-    auto toLinear = [](f32 c) {
-        return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
-    };
-    m_average = Vec3(toLinear(average.x), toLinear(average.y), toLinear(average.z));
     return true;
 }
 
@@ -119,6 +165,7 @@ void GpuEnvironmentMap::release(RHI::RenderDevice* device) {
     m_texture = nullptr;
     m_mipCount = 0;
     m_average = Vec3(0.0f, 0.0f, 0.0f);
+    m_ground = Vec3(0.0f, 0.0f, 0.0f);
     m_path.clear();
 }
 

@@ -48,7 +48,8 @@ vec3 windOffset(vec3 world, vec3 origin, vec4 wind, float flutterMask) {
 }
 
 void main() {
-    mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
+    // The unused last row of the matrix carries the instance's colour, as what it adds to 1.
+    mat4 model = mat4(vec4(aModel0.xyz, 0.0), vec4(aModel1.xyz, 0.0), vec4(aModel2.xyz, 0.0), vec4(aModel3.xyz, 1.0));
     vec4 worldPos = model * vec4(aPosition, 1.0);
     if (ubo.uWind.x > 0.0 || ubo.uWind.z > 0.0) {
         worldPos.xyz += windOffset(worldPos.xyz, model[3].xyz, ubo.uWind, 1.0);
@@ -62,7 +63,7 @@ void main() {
     v_normal = N;
     v_tangent = T;
     v_bitangent = B;
-    v_color = vec4(1.0);
+    v_color = vec4(vec3(1.0) + vec3(aModel0.w, aModel1.w, aModel2.w), 1.0);
     v_foam = 0.0;
     v_texCoord = aTexCoord;
     v_uvScale = vec2(1.0); // instances keep their authored UVs (batched vegetation)

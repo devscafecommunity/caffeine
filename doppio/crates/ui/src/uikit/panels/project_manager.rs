@@ -4,6 +4,7 @@
 //! Doppio component kit: fields, chips, list rows and primary buttons.
 
 use crate::uikit::components::{button, list_row, text_field, toggle_chip};
+use crate::uikit::example_projects::EXAMPLES;
 use crate::uikit::id;
 use crate::uikit::project::ProjectInfo;
 use crate::uikit::theme;
@@ -15,16 +16,18 @@ pub enum Tab {
     Create,
     Recent,
     Browse,
+    Examples,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Create, Tab::Recent, Tab::Browse];
+    pub const ALL: [Tab; 4] = [Tab::Create, Tab::Recent, Tab::Browse, Tab::Examples];
 
     pub fn label(self) -> &'static str {
         match self {
             Tab::Create => "Create New",
             Tab::Recent => "Open Recent",
             Tab::Browse => "Browse Projects",
+            Tab::Examples => "Example Projects",
         }
     }
 
@@ -33,6 +36,7 @@ impl Tab {
             Tab::Create => id::PROJECT_TAB_CREATE,
             Tab::Recent => id::PROJECT_TAB_RECENT,
             Tab::Browse => id::PROJECT_TAB_BROWSE,
+            Tab::Examples => id::PROJECT_TAB_EXAMPLES,
         }
     }
 }
@@ -128,6 +132,8 @@ pub struct State {
     pub browse_results: Vec<ProjectInfo>,
     pub browse_search: String,
     pub selected_browse: Option<usize>,
+    /// The finished copy of each example in `location` and the version it was built from.
+    pub examples: Vec<Option<(ProjectInfo, u32)>>,
 }
 
 impl State {
@@ -147,6 +153,7 @@ impl State {
             browse_results: Vec::new(),
             browse_search: String::new(),
             selected_browse: None,
+            examples: Vec::new(),
         }
     }
 }
@@ -178,6 +185,8 @@ pub enum Edit {
     BrowseSearch(String),
     BrowseSelect(usize),
     BrowseOpen(usize),
+    ExampleOpen(usize),
+    ExampleBuild(usize),
 }
 
 pub struct Callbacks<'a, Message> {
@@ -196,6 +205,8 @@ pub struct Callbacks<'a, Message> {
     pub on_browse_search: Box<dyn Fn(String) -> Message + 'a>,
     pub on_browse_select: Box<dyn Fn(usize) -> Message + 'a>,
     pub on_browse_open: Box<dyn Fn(usize) -> Message + 'a>,
+    pub on_example_open: Box<dyn Fn(usize) -> Message + 'a>,
+    pub on_example_build: Box<dyn Fn(usize) -> Message + 'a>,
     pub on_close: Message,
     pub on_dismiss_error: Message,
 }
@@ -250,6 +261,67 @@ fn project_rows<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// One card per example: what it is, what it exercises and whether a copy is already on disk.
+fn examples<'a, Message: Clone + 'a>(
+    state: &'a State,
+    on_open: &dyn Fn(usize) -> Message,
+    on_build: &dyn Fn(usize) -> Message,
+) -> Element<'a, Message> {
+    let muted = |line: String| text(line).size(10).color(theme::TEXT_MUTED);
+    let mut cards = column![].spacing(6);
+    for (index, example) in EXAMPLES.iter().enumerate() {
+        let built = state.examples.get(index).and_then(Option::as_ref);
+        let status = match built {
+            Some((info, version)) if *version < example.version => {
+                format!("{} was built by an older version.", info.display_path())
+            }
+            Some((info, _)) => info.display_path(),
+            None => format!(
+                "Doppio builds it with its own tools in {}. It takes about a minute.",
+                state.location
+            ),
+        };
+        let mut actions = row![].spacing(6).align_y(iced::Alignment::Center);
+        if built.is_some() {
+            actions = actions
+                .push(button::primary(
+                    id::project_example_open(index),
+                    "Open",
+                    on_open(index),
+                ))
+                .push(button::compact(
+                    id::project_example_build(index),
+                    "Build a fresh copy",
+                    on_build(index),
+                ));
+        } else {
+            actions = actions.push(button::primary(
+                id::project_example_build(index),
+                "Build & Open",
+                on_build(index),
+            ));
+        }
+        cards = cards.push(
+            container(
+                column![
+                    text(example.name).size(14).color(theme::TEXT),
+                    text(example.description).size(11).color(theme::TEXT),
+                    muted(example.systems.to_owned()),
+                    muted(status),
+                    actions,
+                ]
+                .spacing(6),
+            )
+            .width(Length::Fill)
+            .padding(10)
+            .style(theme::surface),
+        );
+    }
+    crate::uikit::components::scroll::vertical(cards)
+        .height(Length::Fixed(390.0))
+        .into()
+}
+
 pub fn view<'a, Message: Clone + 'a>(
     state: &'a State,
     callbacks: Callbacks<'a, Message>,
@@ -270,6 +342,8 @@ pub fn view<'a, Message: Clone + 'a>(
         on_browse_search,
         on_browse_select,
         on_browse_open,
+        on_example_open,
+        on_example_build,
         on_close,
         on_dismiss_error,
     } = callbacks;
@@ -446,6 +520,7 @@ pub fn view<'a, Message: Clone + 'a>(
             .spacing(6)
             .into()
         }
+        Tab::Examples => examples(state, &on_example_open, &on_example_build),
     };
 
     let error = state.error.as_ref().map(|message| {

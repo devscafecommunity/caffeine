@@ -235,201 +235,28 @@ pub fn rock(maps: &MeshMaps, spec: &SurfaceSpec) -> SurfaceMaps {
     out
 }
 
-// ------------------------------------------------------------------------ bark
+// ------------------------------------------------------------------- materials
 
-/// Which tree the bark belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarkKind {
-    /// Deep, irregular furrows with a little moss in the cracks.
-    Oak,
-    /// Big flat plates split by horizontal cracks.
-    Pine,
-    /// Smooth pale bark with dark horizontal lenticels and papery strips.
-    Birch,
-}
-
-impl BarkKind {
-    /// Maps a library bark name (`Oak Bark`, `Pine Bark`, `Birch Bark`) to a kind.
-    pub fn from_name(name: &str) -> Option<Self> {
-        let lower = name.to_lowercase();
-        if !lower.contains("bark") {
-            return None;
-        }
-        Some(if lower.contains("pine") {
-            BarkKind::Pine
-        } else if lower.contains("birch") {
-            BarkKind::Birch
-        } else {
-            BarkKind::Oak
-        })
+/// The picture, normal (height in its alpha) and occlusion / roughness / metallic maps of a baked material graph.
+pub fn material_maps(baked: &crate::uikit::generators::BakedMaterial) -> SurfaceMaps {
+    let res = baked.resolution as usize;
+    let wrap = |v: i32| v.rem_euclid(res as i32) as usize;
+    let height = |x: i32, y: i32| baked.height[wrap(y) * res + wrap(x)] as f32 / 255.0;
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let normal = baked.normal_rgba8(false);
+    let mut orm = Vec::with_capacity(res * res * 4);
+    for o in 0..res * res {
+        let (x, y) = ((o % res) as i32, (o / res) as i32);
+        let hollow = 0.5 + 0.5 * smoothstep(0.0, 0.5, height(x, y));
+        let occlusion = (baked.ao[o] as f32 / 255.0).min(hollow);
+        orm.extend([byte(occlusion), baked.roughness[o], baked.metallic[o], 255]);
     }
-}
-
-fn pn_hash(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = seed.wrapping_mul(0x9E37_79B1)
-        ^ (x as u32).wrapping_mul(0x85EB_CA6B)
-        ^ (y as u32).wrapping_mul(0xC2B2_AE35);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h = h.wrapping_mul(0x297A_2D39);
-    h ^= h >> 15;
-    (h >> 8) as f32 / 16_777_215.0
-}
-
-/// Value noise that tiles with an integer period on both axes (0..1). `x`/`y` are in lattice
-/// cells, so the image repeats seamlessly every `px` x `py` cells.
-fn periodic_noise(x: f32, y: f32, px: i32, py: i32, seed: u32) -> f32 {
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (sx, sy) = (smooth(fx), smooth(fy));
-    let wrap = |v: i32, p: i32| v.rem_euclid(p.max(1));
-    let (ix, iy) = (x0 as i32, y0 as i32);
-    let c = |dx: i32, dy: i32| pn_hash(wrap(ix + dx, px), wrap(iy + dy, py), seed);
-    let top = c(0, 0) + (c(1, 0) - c(0, 0)) * sx;
-    let bottom = c(0, 1) + (c(1, 1) - c(0, 1)) * sx;
-    top + (bottom - top) * sy
-}
-
-fn periodic_fbm(u: f32, v: f32, cells: (i32, i32), octaves: u32, seed: u32) -> f32 {
-    let (mut total, mut amp, mut norm) = (0.0, 1.0, 0.0);
-    let (mut cx, mut cy) = cells;
-    for o in 0..octaves.max(1) {
-        total += periodic_noise(
-            u * cx as f32,
-            v * cy as f32,
-            cx,
-            cy,
-            seed.wrapping_add(o * 53),
-        ) * amp;
-        norm += amp;
-        amp *= 0.5;
-        cx *= 2;
-        cy *= 2;
-    }
-    total / norm
-}
-
-/// A tileable bark texture set (`res` x `res`): one repeat covers the trunk once around (U) and
-/// one repeat of the pattern along it (V). Height drives the normal map (and its alpha for
-/// parallax and micro self-shadowing) and the occlusion in the furrows.
-pub fn bark(kind: BarkKind, res: usize, seed: u32) -> SurfaceMaps {
-    let n = res * res;
-    let seed = seed.wrapping_mul(3571).wrapping_add(11);
-    let mut albedo = vec![[0.0f32; 3]; n];
-    let mut rough = vec![0.9f32; n];
-    let mut occlusion = vec![1.0f32; n];
-    let mut height = vec![0.5f32; n];
-    let (dark, light, moss) = match kind {
-        BarkKind::Oak => ([0.10, 0.07, 0.05], [0.42, 0.34, 0.26], [0.14, 0.22, 0.06]),
-        BarkKind::Pine => ([0.16, 0.08, 0.05], [0.52, 0.31, 0.19], [0.12, 0.18, 0.05]),
-        BarkKind::Birch => ([0.10, 0.09, 0.08], [0.86, 0.84, 0.78], [0.30, 0.34, 0.18]),
-    };
-    for y in 0..res {
-        for x in 0..res {
-            let (u, v) = (x as f32 / res as f32, y as f32 / res as f32);
-            // Domain warp so furrows meander instead of running ruler-straight.
-            let warp_u = (periodic_fbm(u, v, (4, 3), 2, seed + 1) - 0.5) * 0.12;
-            let warp_v = (periodic_fbm(u, v, (3, 4), 2, seed + 2) - 0.5) * 0.18;
-            let (wu, wv) = ((u + warp_u).rem_euclid(1.0), (v + warp_v).rem_euclid(1.0));
-            let (h, tone, rg) = match kind {
-                BarkKind::Oak => {
-                    // Ridged noise stretched along the trunk: deep furrows between plates.
-                    let r = periodic_fbm(wu, wv, (11, 3), 4, seed + 3);
-                    let ridge = 1.0 - (2.0 * r - 1.0).abs();
-                    let plates = ridge.powf(1.6);
-                    let fine = periodic_fbm(u, v, (48, 24), 2, seed + 4);
-                    (
-                        (plates * 0.8 + fine * 0.2).clamp(0.0, 1.0),
-                        periodic_fbm(u, v, (5, 5), 3, seed + 5),
-                        0.95,
-                    )
-                }
-                BarkKind::Pine => {
-                    // Large plates: furrows along the trunk cut by shorter horizontal cracks.
-                    let along = 1.0 - (2.0 * periodic_fbm(wu, wv, (7, 2), 3, seed + 3) - 1.0).abs();
-                    let across =
-                        1.0 - (2.0 * periodic_fbm(wu, wv, (4, 9), 2, seed + 6) - 1.0).abs();
-                    let plates = (along.powf(1.3) * 0.65 + across.powf(2.2) * 0.35).clamp(0.0, 1.0);
-                    let fine = periodic_fbm(u, v, (40, 16), 2, seed + 4);
-                    (
-                        (plates * 0.85 + fine * 0.15).clamp(0.0, 1.0),
-                        periodic_fbm(u, v, (4, 6), 3, seed + 5),
-                        0.92,
-                    )
-                }
-                BarkKind::Birch => {
-                    // Mostly smooth; thin dark horizontal marks and papery curls.
-                    let marks = periodic_fbm(u, v, (3, 28), 2, seed + 3);
-                    let lenticel = smoothstep(0.62, 0.78, marks);
-                    let paper = periodic_fbm(wu, wv, (6, 5), 3, seed + 6);
-                    (
-                        (0.62 + paper * 0.25 - lenticel * 0.35).clamp(0.0, 1.0),
-                        1.0 - lenticel,
-                        0.7,
-                    )
-                }
-            };
-            let o = y * res + x;
-            height[o] = h;
-            // Crevices are dark and a little mossy on the shaded low parts; ridges catch the light.
-            let lit = smoothstep(0.1, 0.9, h);
-            let mut c = blend(dark, light, lit * (0.55 + 0.45 * tone));
-            let mossy = smoothstep(0.35, 0.0, h)
-                * smoothstep(0.55, 0.8, periodic_fbm(u, v, (6, 6), 3, seed + 7));
-            let moss_amount = match kind {
-                BarkKind::Oak => 0.55,
-                BarkKind::Pine => 0.2,
-                BarkKind::Birch => 0.12,
-            };
-            c = blend(c, moss, mossy * moss_amount);
-            albedo[o] = c;
-            rough[o] = (rg - lit * 0.12).clamp(0.4, 1.0);
-            occlusion[o] = (0.3 + 0.7 * smoothstep(0.0, 0.7, h)).clamp(0.0, 1.0);
-        }
-    }
-    let mut out = SurfaceMaps {
+    SurfaceMaps {
         res,
-        albedo: vec![255; n * 4],
-        normal: vec![255; n * 4],
-        orm: vec![255; n * 4],
-    };
-    let strength = res as f32 / 256.0 * 0.9;
-    // Tileable height lookup: the texture wraps, so the normals do not break at the seam.
-    let sample = |x: i32, y: i32| {
-        height[y.rem_euclid(res as i32) as usize * res + x.rem_euclid(res as i32) as usize]
-    };
-    for y in 0..res {
-        for x in 0..res {
-            let o = y * res + x;
-            let (xi, yi) = (x as i32, y as i32);
-            let dx = (sample(xi + 1, yi) - sample(xi - 1, yi)) * 0.5 * strength;
-            let dy = (sample(xi, yi + 1) - sample(xi, yi - 1)) * 0.5 * strength;
-            let nv = normalize([-dx, -dy, 1.0]);
-            let enc = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-            out.normal[o * 4..o * 4 + 4].copy_from_slice(&[
-                enc(nv[0]),
-                enc(nv[1]),
-                enc(nv[2]),
-                (height[o] * 255.0).round() as u8,
-            ]);
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            out.albedo[o * 4..o * 4 + 4].copy_from_slice(&[
-                byte(albedo[o][0]),
-                byte(albedo[o][1]),
-                byte(albedo[o][2]),
-                255,
-            ]);
-            out.orm[o * 4..o * 4 + 4].copy_from_slice(&[
-                byte(occlusion[o]),
-                byte(rough[o]),
-                0,
-                255,
-            ]);
-        }
+        albedo: baked.base.clone(),
+        normal,
+        orm,
     }
-    out
 }
 
 // ----------------------------------------------------------------------- leaves
@@ -484,4 +311,96 @@ pub fn card_normal(albedo: &[u8], width: usize, height: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+/// The normal map (relief in its alpha) and the occlusion / roughness / metallic map of a leaf picture, from the surface
+/// data baked over it: red relief, green roughness, blue light let through, alpha the mask. The second map's alpha holds
+/// the light let through, which the engine multiplies a translucent material's glow by. `leaf` is the length of a leaf in
+/// the picture, in pixels: relief is a share of the leaf, not of the picture.
+pub fn blade_maps(data: &[u8], width: usize, height: usize, leaf: f32) -> (Vec<u8>, Vec<u8>) {
+    const RELIEF: f32 = 0.045;
+    let at = |x: i32, y: i32, channel: usize| {
+        let x = x.clamp(0, width as i32 - 1) as usize;
+        let y = y.clamp(0, height as i32 - 1) as usize;
+        data[(y * width + x) * 4 + channel] as f32 / 255.0
+    };
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut normal = Vec::with_capacity(data.len());
+    let mut orm = Vec::with_capacity(data.len());
+    for y in 0..height as i32 {
+        for x in 0..width as i32 {
+            let here = at(x, y, 0);
+            // Past the cut there is no surface: the relief stays level with the margin.
+            let relief = |x, y| if at(x, y, 3) > 0.5 { at(x, y, 0) } else { here };
+            let slope = |a: f32, b: f32| (a - b) * 0.5 * RELIEF * leaf;
+            let n = normalize([
+                -slope(relief(x + 1, y), relief(x - 1, y)),
+                -slope(relief(x, y + 1), relief(x, y - 1)),
+                1.0,
+            ]);
+            normal.extend([n[0], n[1], n[2]].map(|v| byte(v * 0.5 + 0.5)));
+            normal.push(byte(here));
+            let inside = at(x, y, 3) > 0.0;
+            let (roughness, through) = if inside {
+                (at(x, y, 1), at(x, y, 2))
+            } else {
+                (0.55, 1.0)
+            };
+            orm.extend([byte(0.75 + 0.35 * here), byte(roughness), 0, byte(through)]);
+        }
+    }
+    (normal, orm)
+}
+
+fn to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(c: f32) -> f32 {
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn luminance(rgb: [f32; 3]) -> f32 {
+    rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722
+}
+
+/// An sRGB colour `gain` times as bright (in linear light) with a share of its saturation kept.
+pub fn relight(rgb: [f32; 3], gain: f32, saturation: f32) -> [f32; 3] {
+    let linear = rgb.map(|c| to_linear(c) * gain);
+    let grey = luminance(linear);
+    linear.map(|c| to_srgb((grey + (c - grey) * saturation).clamp(0.0, 1.0)))
+}
+
+/// Mean linear luminance of the opaque pixels of an RGBA8 sRGB picture.
+pub fn mean_luminance(rgba: &[u8]) -> f32 {
+    let (mut sum, mut count) = (0.0f64, 0u32);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] > 127) {
+        sum += luminance([p[0], p[1], p[2]].map(|c| to_linear(c as f32 / 255.0))) as f64;
+        count += 1;
+    }
+    (sum / count.max(1) as f64) as f32
+}
+
+/// Scales a picture so its opaque part reflects `target` of the light (mean linear luminance), as measured on the real
+/// material. Colours picked by eye drift far from that, and then no light suits two materials at once.
+pub fn set_luminance(rgba: &mut [u8], target: f32, saturation: f32) {
+    let gain = target / mean_luminance(rgba).max(1e-4);
+    for p in rgba.chunks_exact_mut(4) {
+        let rgb = relight(
+            [p[0], p[1], p[2]].map(|c| c as f32 / 255.0),
+            gain,
+            saturation,
+        );
+        for (out, value) in p.iter_mut().zip(rgb) {
+            *out = (value * 255.0).round() as u8;
+        }
+    }
 }

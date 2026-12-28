@@ -32,8 +32,8 @@ const char* const kLegacyNames[ECS::kTerrainSplatLayerCount] = {"Grass", "Rock",
 }  // namespace
 
 bool PaletteLayer::operator==(const PaletteLayer& other) const {
-    return name == other.name && albedo == other.albedo && normal == other.normal && tileSizeM == other.tileSizeM &&
-           rotationDegrees == other.rotationDegrees && tint[0] == other.tint[0] && tint[1] == other.tint[1] &&
+    return name == other.name && albedo == other.albedo && normal == other.normal && orm == other.orm && tileSizeM == other.tileSizeM &&
+           rotationDegrees == other.rotationDegrees && depthM == other.depthM && tint[0] == other.tint[0] && tint[1] == other.tint[1] &&
            tint[2] == other.tint[2] && resolution == other.resolution && locked == other.locked;
 }
 
@@ -50,6 +50,7 @@ i32 TerrainPalette::add(const PaletteLayer& layer) {
     PaletteLayer copy = layer;
     copy.resolution = resolutionClass(copy.resolution);
     copy.tileSizeM = std::clamp(copy.tileSizeM, 0.1f, 1000.0f);
+    copy.depthM = std::clamp(copy.depthM, 0.0f, kMaxLayerDepthM);
     m_layers.push_back(copy);
     return static_cast<i32>(m_layers.size() - 1);
 }
@@ -85,8 +86,10 @@ std::string TerrainPalette::toText() const {
         out << "layer " << layer.name << "\n";
         if (!layer.albedo.empty()) out << "  albedo " << layer.albedo << "\n";
         if (!layer.normal.empty()) out << "  normal " << layer.normal << "\n";
+        if (!layer.orm.empty()) out << "  orm " << layer.orm << "\n";
         out << "  tile " << num(layer.tileSizeM) << "\n";
         out << "  rotation " << num(layer.rotationDegrees) << "\n";
+        if (layer.depthM > 0.0f) out << "  depth " << num(layer.depthM) << "\n";
         out << "  tint " << num(layer.tint[0]) << " " << num(layer.tint[1]) << " " << num(layer.tint[2]) << "\n";
         out << "  resolution " << layer.resolution << "\n";
         if (layer.locked) out << "  locked 1\n";
@@ -128,12 +131,18 @@ bool TerrainPalette::fromText(const std::string& text, TerrainPalette& out, std:
             layer.albedo = rest;
         } else if (key == "normal") {
             layer.normal = rest;
+        } else if (key == "orm") {
+            layer.orm = rest;
         } else if (key == "tile") {
             f32 value = 0.0f;
             if (!(words >> value) || value <= 0.0f) return fail("`tile` needs a positive number of metres");
             layer.tileSizeM = std::clamp(value, 0.1f, 1000.0f);
         } else if (key == "rotation") {
             if (!(words >> layer.rotationDegrees)) return fail("`rotation` needs a number of degrees");
+        } else if (key == "depth") {
+            f32 value = 0.0f;
+            if (!(words >> value) || value < 0.0f) return fail("`depth` needs metres, 0 or more");
+            layer.depthM = std::min(value, kMaxLayerDepthM);
         } else if (key == "tint") {
             if (!(words >> layer.tint[0] >> layer.tint[1] >> layer.tint[2])) return fail("`tint` needs three numbers");
         } else if (key == "resolution") {

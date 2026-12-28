@@ -5,6 +5,7 @@ pub mod asset_wizard;
 pub mod behaviour;
 pub mod components;
 pub mod dryad;
+pub mod example_projects;
 pub mod file_browser;
 pub mod generators;
 pub mod height_pack;

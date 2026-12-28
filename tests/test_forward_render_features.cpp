@@ -74,3 +74,19 @@ TEST_CASE("Environment mip chain keeps a directional sky/ground gradient", "[for
     REQUIRE(u == Approx(0.5f));
     REQUIRE(v == Approx(0.5f));
 }
+
+TEST_CASE("environmentIrradiance - ground gets the sky, a ceiling gets the ground", "[render][ibl]") {
+    EnvironmentMipLevel sky;
+    sky.width = 16;
+    sky.height = 8;
+    for (u32 y = 0; y < sky.height; ++y) {
+        for (u32 x = 0; x < sky.width; ++x) {
+            const u8 c = y < sky.height / 2 ? 255 : 0;
+            sky.rgba.insert(sky.rgba.end(), {c, c, c, 255});
+        }
+    }
+    REQUIRE(environmentIrradiance(sky, Vec3(0.0f, 1.0f, 0.0f)).x == Approx(1.0f).margin(0.001f));
+    REQUIRE(environmentIrradiance(sky, Vec3(0.0f, -1.0f, 0.0f)).x == Approx(0.0f).margin(0.001f));
+    // A wall sees half of each.
+    REQUIRE(environmentIrradiance(sky, Vec3(1.0f, 0.0f, 0.0f)).x == Approx(0.5f).margin(0.02f));
+}

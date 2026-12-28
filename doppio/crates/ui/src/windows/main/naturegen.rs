@@ -300,26 +300,26 @@ fn edited_reference(base: &str, name: &str) -> String {
         .replace('\\', "/")
 }
 
-/// Library leaf pictures are painted dark (they sit in a crown's shade); this lifts them so a leaf in the
-/// open reads as green instead of near black. An **Edit Library Material** node grades on top of it.
-const LEAF_LIFT: nature::mesh::MaterialEdit = nature::mesh::MaterialEdit {
-    hue: 0.0,
-    saturation: 1.12,
-    brightness: 1.45,
-    contrast: 1.0,
-    tint: [1.0; 3],
-    roughness: 1.0,
-    normal: 1.0,
-    depth: 0.0,
-    tiling: 1.0,
-    cutoff: 0.0,
-    translucency: 0.0,
-    sway: 0.0,
-    flutter: 0.0,
-};
+/// How much light a leaf picture reflects (mean linear luminance) and the saturation kept. Real blades reflect about a tenth
+/// of the light; needles about half of that; dry leaves more.
+fn leaf_reflectance(name: &str) -> (f32, f32) {
+    const KINDS: [(&str, f32, f32); 7] = [
+        ("Petal White", 0.6, 1.0),
+        ("Petal Yellow", 0.45, 1.0),
+        ("Petal", 0.25, 1.0),
+        ("Autumn", 0.16, 0.85),
+        ("Fallen", 0.125, 0.8),
+        ("Grass", 0.10, 0.78),
+        ("Fern", 0.06, 0.8),
+    ];
+    KINDS
+        .iter()
+        .find(|(word, ..)| name.contains(word))
+        .map_or((0.10, 0.58), |(_, light, saturation)| (*light, *saturation))
+}
 
-/// Side of the baked library surfaces (bark, ground, rock): 1024 px keeps a trunk sharp up close.
-const SURFACE_RESOLUTION: usize = 1024;
+/// Side of the baked library surfaces (bark, ground, rock): the grain of a trunk seen from a step away needs 2048 px.
+const SURFACE_RESOLUTION: usize = 2048;
 
 /// Whether the picture at `path` is missing or smaller than what this build writes (a 1024 px
 /// square, or the 2048 x 1024 leaf atlas): materials from older builds are rebuilt once.
@@ -329,45 +329,49 @@ fn is_low_res(path: &Path) -> bool {
         .unwrap_or(true)
 }
 
-fn texture_cards_png(name: &str, size: u32) -> Result<(Vec<u8>, u32, u32), String> {
-    let bake = |mut graph: crate::uikit::generators::MaterialGraph,
+/// What a card is drawn with: its colours, or the surface data that goes over them (see `texture_graph::surface_of`).
+#[derive(Clone, Copy)]
+enum Ink {
+    Colour,
+    Surface,
+}
+
+/// A card picture: RGBA pixels, width and height.
+type Card = (Vec<u8>, u32, u32);
+
+/// Draws a leaf card in `ink`. `None` when the picture has no surface data (feathers).
+fn texture_cards_png(name: &str, size: u32, ink: Ink) -> Result<Option<Card>, String> {
+    let bake = |graph: crate::uikit::generators::MaterialGraph,
                 cell: u32|
-     -> Result<Vec<u8>, String> {
-        graph.resolution = cell;
-        Ok(graph
-            .bake_texture_with(&TextureMap::new(), None, None)?
-            .rgba8)
+     -> Result<Option<Vec<u8>>, String> {
+        let graph = match ink {
+            Ink::Colour => Some(graph),
+            Ink::Surface => texture_graph::surface_of(graph),
+        };
+        graph
+            .map(|mut graph| {
+                graph.resolution = cell;
+                graph
+                    .bake_texture_with(&TextureMap::new(), None, None)
+                    .map(|baked| baked.rgba8)
+            })
+            .transpose()
     };
-    // Twig atlases: sprigs composed from a leaf atlas's pictures, or drawn needle sprays.
-    if let Some(leaves) = nature::sprigs::source_leaves(name) {
-        let (_, _, graphs) =
-            texture_graph::atlas(leaves).ok_or_else(|| format!("no leaf atlas `{leaves}`"))?;
-        let res = (size / 4).max(32);
-        let pictures = graphs
+    let bake_all = |graphs: Vec<crate::uikit::generators::MaterialGraph>, cell: u32| {
+        graphs
             .into_iter()
-            .map(|graph| bake(graph, res))
-            .collect::<Result<Vec<_>, _>>()?;
-        let cell = (size / 2).max(64) as usize;
-        return Ok(nature::sprigs::sprig_atlas(
-            name,
-            &pictures,
-            res as usize,
-            cell,
-        ));
-    }
-    if let Some(long) = nature::sprigs::needle_kind(name) {
-        return Ok(nature::sprigs::needle_atlas(
-            (size / 2).max(64) as usize,
-            long,
-        ));
-    }
+            .map(|graph| bake(graph, cell))
+            .collect::<Result<Option<Vec<_>>, _>>()
+    };
     if let Some((cols, rows, graphs)) = texture_graph::atlas(name) {
         let cell = (size / 2).max(64);
         let (width, height) = (cell * cols, cell * rows);
+        let Some(tiles) = bake_all(graphs, cell)? else {
+            return Ok(None);
+        };
         let mut pixels = vec![0u8; (width * height * 4) as usize];
-        for (index, graph) in graphs.into_iter().enumerate() {
+        for (index, tile) in tiles.iter().enumerate() {
             let (cx, cy) = (index as u32 % cols, index as u32 / cols);
-            let tile = bake(graph, cell)?;
             for y in 0..cell {
                 let from = (y * cell * 4) as usize;
                 let to = (((cy * cell + y) * width + cx * cell) * 4) as usize;
@@ -375,13 +379,26 @@ fn texture_cards_png(name: &str, size: u32) -> Result<(Vec<u8>, u32, u32), Strin
                     .copy_from_slice(&tile[from..from + (cell * 4) as usize]);
             }
         }
-        return Ok((pixels, width, height));
+        return Ok(Some((pixels, width, height)));
     }
-    let preset = texture_graph::presets()
-        .iter()
-        .find(|p| p.name == name)
-        .ok_or_else(|| format!("unknown texture preset `{name}`"))?;
-    Ok((bake(preset.build(), size)?, size, size))
+    let graph = card_graph(name).ok_or_else(|| format!("unknown texture preset `{name}`"))?;
+    Ok(bake(graph, size)?.map(|pixels| (pixels, size, size)))
+}
+
+/// The graph of a library picture that is a single texture, with the reflectance of the real thing. `None` for atlases.
+fn card_graph(name: &str) -> Option<crate::uikit::generators::MaterialGraph> {
+    let preset = texture_graph::presets().iter().find(|p| p.name == name)?;
+    let (light, saturation) = leaf_reflectance(name);
+    let mut graph = texture_graph::calibrated(preset.build(), light, saturation);
+    graph.resolution = 1024;
+    Some(graph)
+}
+
+/// The length of a leaf in a card picture `height` pixels tall.
+fn leaf_pixels(name: &str, height: u32) -> f32 {
+    let cell = height as f32;
+    let rows = texture_graph::atlas(name).map_or(1, |(_, rows, _)| rows);
+    cell / rows as f32 * 0.9
 }
 
 /// A free exposure name for `node.param`: the parameter's key, else `<op>_<param>`, else that
@@ -754,6 +771,16 @@ impl App {
                 self.nature.dirty = true;
             }
             Edit::Export => self.export_nature(),
+            Edit::BakeCard { columns, rows } => match self.bake_nature_card((columns, rows)) {
+                Ok(done) => {
+                    self.log(LogLevel::Action, done.clone());
+                    self.nature.status = Some(done);
+                }
+                Err(error) => {
+                    self.log(LogLevel::Error, format!("Bake Card: {error}"));
+                    self.nature.status = Some(format!("Bake Card: {error}"));
+                }
+            },
             Edit::Place => self.place_nature(),
             Edit::AddToScatter => self.add_nature_to_scatter_plan(),
             Edit::Expose { node, param, name } => self.expose_nature_param(node, &param, name),
@@ -1093,6 +1120,244 @@ impl App {
         }
     }
 
+    /// How the engine finds a file of the assets: from its assets folder, or by the whole path when it has none.
+    fn asset_reference(&self, root: &Path, file: &Path) -> String {
+        let known = self
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.asset_path("").ok())
+            .is_some_and(|folder| !folder.is_empty());
+        match known {
+            true => asset_folders::relative(root, file),
+            false => file.display().to_string(),
+        }
+    }
+
+    /// The material of a library twig card: its recipe is built, baked and saved beside it, once.
+    fn ensure_twig_material(
+        &mut self,
+        spec: &MaterialSpec,
+        twig: &str,
+        foliage: Foliage,
+    ) -> Result<String, String> {
+        let slug = spec.slug();
+        let root = self.asset_root_dir().ok_or("No project is open")?;
+        let folder = asset_folders::ensure(&root, asset_folders::AssetFolder::NatureMaterials)
+            .map_err(|e| e.to_string())?;
+        // Older builds drew this card with other files.
+        let maps = asset_folders::resolve(&root, asset_folders::AssetFolder::NatureTextures);
+        let baked = maps.join(format!("{slug}_card.png"));
+        let file = folder.join(format!("{slug}.mat"));
+        if !file.exists() || !baked.exists() {
+            let preset = nature::presets()
+                .into_iter()
+                .find(|p| p.name == twig)
+                .ok_or_else(|| format!("no recipe is called {twig}"))?;
+            let graph = preset.graph();
+            let card = self.render_nature_card(&graph, preset.quality, nature::sprigs::LAYOUT)?;
+            self.write_nature_card(&slug, &card)?;
+            let text = nature::to_text(preset.name, &graph, preset.quality);
+            self.write_twig_recipe(preset.name, text)?;
+        }
+        self.with_foliage(self.asset_reference(&root, &file), foliage)
+    }
+
+    /// Bakes the open model into a card and says what came of it.
+    fn bake_nature_card(&mut self, layout: (u32, u32)) -> Result<String, String> {
+        self.ensure_workspace();
+        self.nature_dir().ok_or("open a project first")?;
+        let (graph, quality) = (self.nature.graph.clone(), self.nature.quality);
+        let card = self.render_nature_card(&graph, quality, layout)?;
+        let name = self.nature.name.clone();
+        let stem = nature::sprigs::card_stem(&nature::slug(&name), layout);
+        let file = self.write_nature_card(&stem, &card)?;
+        self.write_twig_recipe(&name, nature::to_text(&name, &graph, quality))?;
+        self.refresh_assets();
+        Ok(format!(
+            "Baked {file}: {} x {} variations, a card is {:.2} m tall. Use it in a tree with a Your Material node",
+            layout.0, layout.1, card.metres
+        ))
+    }
+
+    fn write_twig_recipe(&self, name: &str, graph: String) -> Result<(), String> {
+        let folder = self.nature_dir().ok_or("No project is open")?;
+        let path = folder.join(recipe::file_name(&nature::slug(name), recipe::Kind::Nature));
+        recipe::write(
+            &path,
+            &recipe::Recipe::new(recipe::Kind::Nature, name, "", graph),
+        )
+    }
+
+    /// Looks at the model from the front, once per cell with other seeds.
+    fn render_nature_card(
+        &mut self,
+        graph: &NatureGraph,
+        quality: nature::Quality,
+        layout: (u32, u32),
+    ) -> Result<nature::card::CardMaps, String> {
+        const CELL: usize = 512;
+        let mut specs: Vec<MaterialSpec> = Vec::new();
+        let mut variants = Vec::new();
+        for cell in 0..layout.0 * layout.1 {
+            let mut graph = graph.clone();
+            for node in &mut graph.nodes {
+                let seed = node.def().params.iter().position(|p| p.key == "seed");
+                if let Some(value) = seed.and_then(|index| node.params.get_mut(index)) {
+                    *value = (*value + cell as f32 * 101.0) % 10_000.0;
+                }
+            }
+            let model = graph.build(quality)?;
+            let parts = model.parts.into_iter().map(|part| {
+                let known = specs.iter().position(|spec| *spec == part.material);
+                let skin = known.unwrap_or_else(|| {
+                    specs.push(part.material.clone());
+                    specs.len() - 1
+                });
+                (part, skin)
+            });
+            variants.push(parts.collect::<Vec<_>>());
+        }
+        let skins = specs
+            .iter()
+            .map(|spec| self.card_skin(spec))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(nature::card::render(&variants, &skins, layout, CELL))
+    }
+
+    /// The maps of a part's material, read from the very files the part would wear.
+    fn card_skin(&mut self, spec: &MaterialSpec) -> Result<nature::card::Skin, String> {
+        const SIDE: u32 = 512;
+        if let MaterialSpec::Solid { rgb, roughness } = spec {
+            let colour = rgb.map(|c| (c * 255.0).round() as u8);
+            return Ok(nature::card::Skin {
+                size: (1, 1),
+                colour: vec![colour[0], colour[1], colour[2], 255],
+                normal: Vec::new(),
+                orm: Vec::new(),
+                roughness: *roughness,
+                // A plain colour on a twig is needles or a stylised leaf: light gets through some of it.
+                thin: true,
+            });
+        }
+        let thin = self.material_is_cutout(spec);
+        let path = self.ensure_nature_material(spec, Foliage::STILL)?;
+        let engine = self.engine.as_ref().ok_or("The engine is not available")?;
+        let file = engine
+            .asset_path(&path)
+            .ok()
+            .filter(|file| Path::new(file).exists())
+            .unwrap_or_else(|| path.clone());
+        let material = engine
+            .load_material(&file)
+            .map_err(|error| format!("{path}: {error:?}"))?;
+        let map = |reference: &str| -> Result<Vec<u8>, String> {
+            if reference.is_empty() {
+                return Ok(Vec::new());
+            }
+            let file = engine
+                .resolve_path(reference)
+                .map_err(|error| format!("{reference}: {error:?}"))?;
+            let picture = image::open(&file).map_err(|error| format!("{reference}: {error}"))?;
+            Ok(picture
+                .resize_exact(SIDE, SIDE, image::imageops::FilterType::Triangle)
+                .to_rgba8()
+                .into_raw())
+        };
+        let mut colour = map(&material.albedo_map)?;
+        if colour.is_empty() {
+            colour = [255u8; 4].repeat((SIDE * SIDE) as usize);
+        }
+        for pixel in colour.as_chunks_mut::<4>().0 {
+            for (value, tint) in pixel.iter_mut().zip(material.albedo) {
+                *value = (*value as f32 * tint).clamp(0.0, 255.0) as u8;
+            }
+        }
+        Ok(nature::card::Skin {
+            size: (SIDE as usize, SIDE as usize),
+            colour,
+            normal: map(&material.normal_map)?,
+            orm: map(&material.orm_map)?,
+            roughness: material.roughness,
+            thin,
+        })
+    }
+
+    /// Writes the pictures and the `.mat` of a card and returns the material's path in the assets.
+    fn write_nature_card(
+        &self,
+        stem: &str,
+        card: &nature::card::CardMaps,
+    ) -> Result<String, String> {
+        let engine = self.engine.as_ref().ok_or("The engine is not available")?;
+        let root = self.asset_root_dir().ok_or("No project is open")?;
+        let folder = |kind| asset_folders::ensure(&root, kind).map_err(|e| e.to_string());
+        let textures = folder(asset_folders::AssetFolder::NatureTextures)?;
+        let picture = match nature::sprigs::layout_in_name(stem) {
+            Some(_) => stem.to_owned(),
+            None => format!("{stem}_card"),
+        };
+        let save = |suffix: &str, pixels: &[u8]| -> Result<String, String> {
+            let file = textures.join(format!("{picture}{suffix}.png"));
+            let format = image::ColorType::Rgba8;
+            image::save_buffer(&file, pixels, card.width, card.height, format)
+                .map_err(|e| e.to_string())?;
+            let reference = self.asset_reference(&root, &file);
+            Ok(engine.asset_project_path(&reference).unwrap_or(reference))
+        };
+        let mut material = engine.new_material().map_err(|e| format!("{e:?}"))?;
+        material.name = stem.to_owned();
+        material.albedo_map = save("", &card.colour)?;
+        material.normal_map = save("_n", &card.normal)?;
+        material.orm_map = save("_orm", &card.orm)?;
+        material.height_scale = 0.02;
+        material.alpha_mode = doppio_engine::MaterialAlphaMode::Cutout;
+        material.alpha_cutoff = 0.45;
+        material.uv_object_scale = false;
+        let file = folder(asset_folders::AssetFolder::NatureMaterials)?.join(format!("{stem}.mat"));
+        engine
+            .save_material(&file.to_string_lossy(), &material)
+            .map_err(|e| format!("{e:?}"))?;
+        self.refresh_foliage_copies(&file)?;
+        Ok(asset_folders::relative(&root, &file))
+    }
+
+    /// Plants wear copies of a material with their own wind (see [`Self::with_foliage`]): after `source` is saved, its copies
+    /// take over everything but that.
+    pub(super) fn refresh_foliage_copies(&self, source: &Path) -> Result<(), String> {
+        let (Some(root), Some(engine)) = (self.asset_root_dir(), self.engine.as_ref()) else {
+            return Ok(());
+        };
+        let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+        let is_copy = |name: &str| {
+            name.strip_prefix(&*stem)
+                .and_then(|rest| rest.strip_prefix("_w"))
+                .and_then(|rest| rest.strip_suffix(".mat"))
+                .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || "ft".contains(c)))
+        };
+        let folder = asset_folders::resolve(&root, asset_folders::AssetFolder::NatureMaterials);
+        let copies = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| is_copy(&entry.file_name().to_string_lossy()));
+        for copy in copies {
+            let path = copy.path().to_string_lossy().into_owned();
+            engine
+                .load_material(&path)
+                .and_then(|worn| {
+                    let mut material = engine.load_material(&source.to_string_lossy())?;
+                    material.name = worn.name;
+                    material.wind_strength = worn.wind_strength;
+                    material.wind_speed = worn.wind_speed;
+                    material.wind_flutter = worn.wind_flutter;
+                    material.translucency = worn.translucency;
+                    engine.save_material(&path, &material)
+                })
+                .map_err(|error| format!("{path}: {error:?}"))?;
+        }
+        Ok(())
+    }
+
     /// A vegetation part (leaves, grass, petals, trunks) that uses a project `.mat` which carries no
     /// wind or translucency of its own gets a **derived copy** with the part's profile, named like
     /// `oak_leaves_w12f60t55.mat` beside the nature materials: the source is never modified. A `.mat`
@@ -1185,6 +1450,11 @@ impl App {
         spec: &MaterialSpec,
         foliage: Foliage,
     ) -> Result<String, String> {
+        if let MaterialSpec::Cards(name) = spec {
+            if let Some(twig) = nature::sprigs::recipe(name) {
+                return self.ensure_twig_material(spec, twig, foliage);
+            }
+        }
         // Your own material is used exactly as it is; a `generator.material` recipe stands for
         // the material it baked.
         if let MaterialSpec::Project(path, _) = spec {
@@ -1237,37 +1507,10 @@ impl App {
         let mut write = true;
         match spec {
             MaterialSpec::Preset(name) => {
-                // A material written by an older, lower-resolution build is rebuilt once.
-                write = !mat_file.exists()
-                    || is_low_res(&tex_folder.join(format!("{slug}_albedo.png")))
-                        && is_low_res(&tex_folder.join(format!("{slug}_base.png")));
-                if write && nature::surface::BarkKind::from_name(name).is_some() {
-                    // Generated bark: albedo, normal + height and occlusion/roughness, with
-                    // furrows deep enough for parallax and self-shadowing.
-                    let kind = nature::surface::BarkKind::from_name(name).expect("checked");
-                    let res = SURFACE_RESOLUTION;
-                    let set = nature::surface::bark(kind, res, 1);
-                    let save = |file: &str, pixels: &[u8]| {
-                        image::save_buffer(
-                            tex_folder.join(file),
-                            pixels,
-                            res as u32,
-                            res as u32,
-                            image::ColorType::Rgba8,
-                        )
-                        .map_err(|e| e.to_string())
-                    };
-                    save(&format!("{slug}_albedo.png"), &set.albedo)?;
-                    save(&format!("{slug}_normal.png"), &set.normal)?;
-                    save(&format!("{slug}_orm.png"), &set.orm)?;
-                    material.albedo_map = map_ref(&format!("{slug}_albedo.png"));
-                    material.normal_map = map_ref(&format!("{slug}_normal.png"));
-                    material.orm_map = map_ref(&format!("{slug}_orm.png"));
-                    material.roughness = 1.0;
-                    material.metallic = 1.0;
-                    material.uv_object_scale = false;
-                    material.height_scale = 0.05;
-                } else if write {
+                // The `_pbr` files hold the whole material; older builds wrote its colour only.
+                write =
+                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_pbr.png")));
+                if write {
                     let preset = material_library::presets()
                         .iter()
                         .find(|p| p.name == *name)
@@ -1275,49 +1518,87 @@ impl App {
                     let mut graph = preset.build(&material_library::PresetParams::default());
                     graph.resolution = SURFACE_RESOLUTION as u32;
                     let baked = graph.bake().map_err(|e| format!("{name}: {e}"))?;
-                    let file = format!("{slug}_base.png");
-                    image::save_buffer(
-                        tex_folder.join(&file),
-                        &baked.base,
-                        SURFACE_RESOLUTION as u32,
-                        SURFACE_RESOLUTION as u32,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.albedo_map = map_ref(&file);
-                    material.roughness = 0.85;
+                    let set = nature::surface::material_maps(&baked);
+                    let res = SURFACE_RESOLUTION as u32;
+                    let save = |suffix: &str, pixels: &[u8]| {
+                        let file = format!("{slug}_pbr{suffix}.png");
+                        let format = image::ColorType::Rgba8;
+                        image::save_buffer(tex_folder.join(&file), pixels, res, res, format)
+                            .map_err(|e| e.to_string())
+                            .map(|()| map_ref(&file))
+                    };
+                    material.albedo_map = save("", &set.albedo)?;
+                    material.normal_map = save("_n", &set.normal)?;
+                    material.orm_map = save("_orm", &set.orm)?;
+                    material.roughness = 1.0;
+                    material.metallic = 1.0;
+                    material.uv_object_scale = false;
+                    material.height_scale = 0.04;
+                    // The graph goes with it: open the material in the Material Generator, change it and bake.
+                    recipe::write(
+                        &mat_folder.join(recipe::file_name(&mat_slug, recipe::Kind::Material)),
+                        &recipe::Recipe::new(
+                            recipe::Kind::Material,
+                            &mat_slug,
+                            &format!("{mat_slug}.mat"),
+                            graph.to_text(),
+                        ),
+                    )?;
                 }
             }
             MaterialSpec::Cards(name) => {
-                // `_leaf` files: the picture is lifted (see LEAF_LIFT); older `_cards` files are rebuilt.
-                write =
-                    !mat_file.exists() || is_low_res(&tex_folder.join(format!("{slug}_leaf.png")));
+                // The `_foliage` files carry the veins, roughness and thickness of the leaf; the `_leaf` and `_blade` files
+                // of older builds are rebuilt.
+                write = !mat_file.exists()
+                    || is_low_res(&tex_folder.join(format!("{slug}_foliage.png")));
                 if write {
-                    let (mut pixels, width, height) = texture_cards_png(name, 1024)?;
-                    LEAF_LIFT.grade_pixels(&mut pixels);
-                    let file = format!("{slug}_leaf.png");
-                    image::save_buffer(
-                        tex_folder.join(&file),
-                        &pixels,
-                        width,
-                        height,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.albedo_map = map_ref(&file);
-                    // Veins and a rounded blade profile from the card itself.
-                    let normal =
-                        nature::surface::card_normal(&pixels, width as usize, height as usize);
-                    let normal_file = format!("{slug}_leaf_n.png");
-                    image::save_buffer(
-                        tex_folder.join(&normal_file),
-                        &normal,
-                        width,
-                        height,
-                        image::ColorType::Rgba8,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    material.normal_map = map_ref(&normal_file);
+                    let (mut pixels, width, height) =
+                        texture_cards_png(name, 1024, Ink::Colour)?
+                            .ok_or_else(|| format!("{name} has no picture"))?;
+                    match card_graph(name) {
+                        // Its graph goes with it, for the Texture Generator.
+                        Some(graph) => {
+                            let stem = format!("{slug}_foliage");
+                            recipe::write(
+                                &tex_folder.join(recipe::file_name(&stem, recipe::Kind::Texture)),
+                                &recipe::Recipe::new(
+                                    recipe::Kind::Texture,
+                                    &stem,
+                                    &format!("{stem}.png"),
+                                    texture_graph::to_text(&graph),
+                                ),
+                            )?;
+                        }
+                        None => {
+                            let (light, saturation) = leaf_reflectance(name);
+                            nature::surface::set_luminance(&mut pixels, light, saturation);
+                        }
+                    }
+                    let save = |suffix: &str, pixels: &[u8]| {
+                        let file = format!("{slug}_foliage{suffix}.png");
+                        image::save_buffer(
+                            tex_folder.join(&file),
+                            pixels,
+                            width,
+                            height,
+                            image::ColorType::Rgba8,
+                        )
+                        .map_err(|e| e.to_string())
+                        .map(|()| map_ref(&file))
+                    };
+                    material.albedo_map = save("", &pixels)?;
+                    let (w, h) = (width as usize, height as usize);
+                    let normal = match texture_cards_png(name, 1024, Ink::Surface)? {
+                        Some((data, ..)) => {
+                            let (normal, orm) =
+                                nature::surface::blade_maps(&data, w, h, leaf_pixels(name, height));
+                            material.orm_map = save("_orm", &orm)?;
+                            normal
+                        }
+                        // Needles: the relief is read off the picture.
+                        None => nature::surface::card_normal(&pixels, w, h),
+                    };
+                    material.normal_map = save("_n", &normal)?;
                     material.normal_strength = 0.9;
                     // The normal map's alpha is the leaf's height: a little parallax gives the blade depth.
                     material.height_scale = 0.02;
@@ -1338,6 +1619,18 @@ impl App {
                 material.alpha_cutoff = 0.45;
                 material.roughness = 0.7;
                 material.uv_object_scale = false;
+                // A leaf made in the Texture Generator brings its relief, roughness and thickness along.
+                let [normal, orm] = texture_graph::surface_paths(Path::new(path));
+                if root.join(&normal).is_file() && root.join(&orm).is_file() {
+                    let project = |map: &Path| {
+                        let map = map.to_string_lossy().replace('\\', "/");
+                        engine.asset_project_path(&map).unwrap_or(map)
+                    };
+                    material.normal_map = project(&normal);
+                    material.orm_map = project(&orm);
+                    material.normal_strength = 0.9;
+                    material.height_scale = 0.02;
+                }
             }
             MaterialSpec::Solid { rgb, roughness } => {
                 write = !mat_file.exists();
@@ -2133,9 +2426,6 @@ impl App {
                 }
             }
             if let nature::mesh::MaterialSpec::Preset(preset) = &part.material {
-                if nature::surface::BarkKind::from_name(preset).is_some() {
-                    continue;
-                }
                 let (Some(directory), Some(stem)) = (
                     absolute.parent(),
                     absolute.file_stem().and_then(|stem| stem.to_str()),

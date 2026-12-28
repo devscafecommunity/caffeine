@@ -2078,6 +2078,19 @@ pub fn run() -> iced::Result {
             |_| Ok(Message::NatureGen(nature_generator::Edit::Export)),
         )
         .action(
+            "nature_bake_card",
+            "Bakes the Nature Generator model, seen from the front, into a cut-out material of columns x rows variations (default 4 x 2) for the crowns of trees.",
+            |args| {
+                let count = |key: &str, default: u64| {
+                    args.get(key).and_then(|v| v.as_u64()).unwrap_or(default).clamp(1, 8) as u32
+                };
+                Ok(Message::NatureGen(nature_generator::Edit::BakeCard {
+                    columns: count("columns", 4),
+                    rows: count("rows", 2),
+                }))
+            },
+        )
+        .action(
             "nature_place",
             "Places the Nature Generator model in the scene as a group of entities, one per part, each with its own material.",
             |_| Ok(Message::NatureGen(nature_generator::Edit::Place)),
@@ -2819,6 +2832,7 @@ fn project_json(app: &App) -> Value {
         project_manager::Tab::Create => "create",
         project_manager::Tab::Recent => "recent",
         project_manager::Tab::Browse => "browse",
+        project_manager::Tab::Examples => "examples",
     };
     let asset_view = match app.asset_view_mode {
         crate::uikit::panels::assetmanager::ViewMode::Grid => "grid",
@@ -4089,6 +4103,7 @@ fn terrain_paint_json(app: &App) -> Value {
             "albedo": l.albedo,
             "tile_size_m": l.tile_size_m,
             "rotation_degrees": l.rotation_degrees,
+            "depth_m": l.depth_m,
             "tint": l.tint,
             "resolution": l.resolution,
             "locked": l.locked,

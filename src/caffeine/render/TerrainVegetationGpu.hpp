@@ -37,6 +37,7 @@ struct VegetationBatch {
     u32 species = 0;  ///< palette index
     u32 variant = 0;
     Mat4 first = Mat4::identity();  ///< instance 0 in world space (a batch of one is drawn as a plain mesh)
+    Vec3 firstTint{1.0f, 1.0f, 1.0f};  ///< the colour of the first plant (a batch of one is a plain draw)
     f32 distance = 0.0f;
 };
 
@@ -127,6 +128,8 @@ public:
 
     /// The matrix of an instance standing at (`x`, `y`, `z`) with this up axis, yaw (radians) and scale, in the terrain's space.
     static Mat4 instanceMatrix(f32 x, f32 y, f32 z, const f32* up, f32 yaw, f32 scale);
+    /// Writes the 16 floats the instanced shaders read for a plant: its matrix, with its colour in the unused last row.
+    static void writeInstance(f32* out, const Mat4& model, const f32* tint);
 
     /// Instances per page of the pool and pages per pool block (a block is one 16 MB storage buffer).
     static constexpr u32 kPageInstances = 64;

@@ -9376,7 +9376,7 @@ fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
     let Some(mut harness) = engine_harness() else {
         return;
     };
-    let root = test_temp_root("nature-lowpoly");
+    let root = test_temp_root("lp");
     harness.app.asset_root_override = Some(root.clone());
     let index = |harness: &Harness, name: &str| {
         harness
@@ -9429,7 +9429,7 @@ fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
         .map(|e| e.path())
         .find(|p| {
             let name = p.to_string_lossy();
-            name.contains("spray") && name.ends_with("_leaf.png")
+            name.contains("spray") && name.ends_with("_card.png")
         })
         .unwrap_or_else(|| panic!("no baked spray picture for {path}"));
     let image = image::open(&picture).unwrap().to_rgba8();
@@ -9463,6 +9463,9 @@ fn nature_engine_portraits_for_review() {
         "Low-poly Tree",
         "Low-poly Pine",
         "Ancient Oak",
+        "Natural Oak",
+        "Orchard Tree",
+        "Young Tree",
         "Shrub",
         "Autumn Shrub",
         "Fern",
@@ -10233,13 +10236,17 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     harness.dispatch(Message::NatureGen(ng::Edit::ApplyPreset(oak)));
     harness.dispatch(Message::NatureGen(ng::Edit::Place));
     let textures = root.join("Textures/Nature");
-    let leaf = image::open(textures.join("atlas___broadleaf_mix_leaf.png"))
+    let leaf = image::open(textures.join("atlas___broadleaf_mix_foliage.png"))
         .or_else(|_| {
-            // Whatever the atlas is called, the first `_leaf.png` is the leaf picture.
+            // Whatever the atlas is called, the twig card is the leaf picture.
             let first = std::fs::read_dir(&textures)
                 .unwrap()
                 .flatten()
-                .find(|e| e.file_name().to_string_lossy().ends_with("_leaf.png"))
+                .find(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .ends_with("_sprigs_card.png")
+                })
                 .expect("a leaf picture");
             image::open(first.path())
         })
@@ -10264,7 +10271,11 @@ fn a_placed_leaf_material_is_lifted_and_carries_a_height_map() {
     let normal = std::fs::read_dir(&textures)
         .unwrap()
         .flatten()
-        .find(|e| e.file_name().to_string_lossy().ends_with("_leaf_n.png"))
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .ends_with("_sprigs_card_n.png")
+        })
         .map(|e| image::open(e.path()).unwrap().to_rgba8())
         .expect("a leaf normal map");
     let (low, high) = normal
@@ -18259,6 +18270,10 @@ mod panel_palette {
     }
 }
 
+mod example_projects;
+mod forest_benchmark;
+mod leaf_grid;
+
 mod terrain_vegetation {
     use super::*;
     use crate::uikit::panels::terrain_paint::{BrushAmount, RuleCorner};
@@ -18859,6 +18874,11 @@ mod terrain_vegetation {
             !species.slot_materials.is_empty(),
             "a material for every part"
         );
+        let engine = harness.app().engine.as_ref().unwrap();
+        for material in species.slot_materials.iter().filter(|m| !m.is_empty()) {
+            let file = engine.resolve_path(material).unwrap();
+            assert!(Path::new(&file).is_file(), "the engine finds {material}");
+        }
         let first_hash = species.recipe_hash;
         assert_ne!(first_hash, 0);
         assert!(root.join("Models").is_dir());

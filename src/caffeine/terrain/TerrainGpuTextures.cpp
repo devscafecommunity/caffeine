@@ -55,8 +55,9 @@ void TerrainGpuTextureCache::releaseLayerTextures(TerrainGpuTextures& gpu, RHI::
         if (gpu.indexMap) device->destroyTexture(gpu.indexMap);
         if (gpu.weightMap) device->destroyTexture(gpu.weightMap);
         if (gpu.layerArray) device->destroyTexture(gpu.layerArray);
+        if (gpu.reliefArray) device->destroyTexture(gpu.reliefArray);
     }
-    gpu.indexMap = gpu.weightMap = gpu.layerArray = nullptr;
+    gpu.indexMap = gpu.weightMap = gpu.layerArray = gpu.reliefArray = nullptr;
     gpu.uploadedLayerRevision = 0;
     gpu.arraySize = 0;
     gpu.slotLayers.clear();
@@ -98,46 +99,65 @@ bool TerrainGpuTextureCache::syncLayers(RHI::RenderDevice* device, TerrainGpuTex
     for (u32 layer : wanted) {
         if (const PaletteLayer* l = palette.find(layer)) size = std::max(size, TerrainPalette::resolutionClass(l->resolution));
     }
+    const bool relief = std::any_of(wanted.begin(), wanted.end(), [&](u32 layer) {
+        const PaletteLayer* l = palette.find(layer);
+        return l && (!l->normal.empty() || !l->orm.empty());
+    });
+    const u32 arrays = relief ? 2 : 1;
     const u64 budget = static_cast<u64>(std::max(terrain.layerVramBudgetMb, 16u)) * 1024ull * 1024ull;
-    while (size > kMinLayerResolution && arrayBytesFor(static_cast<u32>(wanted.size()), size) > budget) size /= 2;
+    while (size > kMinLayerResolution && arrayBytesFor(static_cast<u32>(wanted.size()) * arrays, size) > budget) size /= 2;
 
     std::string key = std::to_string(size) + "|";
     for (u32 layer : wanted) {
         const PaletteLayer* l = palette.find(layer);
         if (!l) continue;
-        key += std::to_string(layer) + ":" + l->albedo + ":" + std::to_string(l->tint[0]) + "," + std::to_string(l->tint[1]) + "," +
+        key += std::to_string(layer) + ":" + l->albedo + ":" + l->normal + ":" + l->orm + ":" + std::to_string(l->tint[0]) + "," + std::to_string(l->tint[1]) + "," +
                std::to_string(l->tint[2]) + ";";
     }
     bool slotsChanged = false;
     if (!gpu.layerArray || key != gpu.arrayKey) {
-        std::vector<Render::GpuTextureCache::ArraySlice> slices;
+        std::vector<Render::GpuTextureCache::ArraySlice> slices, reliefs;
         for (u32 layer : wanted) {
-            Render::GpuTextureCache::ArraySlice slice;
+            Render::GpuTextureCache::ArraySlice slice, bump;
             if (const PaletteLayer* l = palette.find(layer)) {
                 slice.path = l->albedo;
                 std::copy(l->tint, l->tint + 3, slice.tint);
+                bump.path = l->normal;
+                bump.roughnessPath = l->orm;
+            }
+            if (bump.path.empty()) {
+                // A flat slice: the normal that points straight out.
+                const f32 flat[3] = {1.0f, 1.0f, 2.0f};
+                std::copy(flat, flat + 3, bump.tint);
             }
             slices.push_back(slice);
+            reliefs.push_back(bump);
         }
         RHI::Texture* array = Render::GpuTextureCache::instance().buildTextureArray(device, slices, size, projectRoot, true);
         if (!array) return false;
         if (gpu.layerArray) device->destroyTexture(gpu.layerArray);
+        if (gpu.reliefArray) device->destroyTexture(gpu.reliefArray);
         gpu.layerArray = array;
+        gpu.reliefArray =
+            relief ? Render::GpuTextureCache::instance().buildTextureArray(device, reliefs, size, projectRoot, false) : nullptr;
         gpu.arraySize = size;
         gpu.arrayKey = key;
         gpu.slotLayers = wanted;
-        gpu.arrayBytes = arrayBytesFor(static_cast<u32>(wanted.size()), size);
+        gpu.arrayBytes = arrayBytesFor(static_cast<u32>(wanted.size()) * arrays, size);
         slotsChanged = true;
     }
     // Tiling and turn of every slice, read by the shader.
     std::fill(std::begin(gpu.layerTile), std::end(gpu.layerTile), 8.0f);
     std::fill(std::begin(gpu.layerRotation), std::end(gpu.layerRotation), 0.0f);
+    std::fill(std::begin(gpu.layerDepth), std::end(gpu.layerDepth), 0.0f);
     std::vector<u8> sliceOfLayer(TerrainLayerMap::kMaxLayers, 0);
     for (u32 slot = 0; slot < gpu.slotLayers.size() && slot < 64; ++slot) {
         sliceOfLayer[gpu.slotLayers[slot]] = static_cast<u8>(slot);
         if (const PaletteLayer* l = palette.find(gpu.slotLayers[slot])) {
             gpu.layerTile[slot] = l->tileSizeM;
             gpu.layerRotation[slot] = l->rotationDegrees * 3.14159265f / 180.0f;
+            // Without a relief picture there is no height to see.
+            gpu.layerDepth[slot] = l->normal.empty() ? 0.0f : l->depthM;
         }
     }
 

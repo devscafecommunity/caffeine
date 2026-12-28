@@ -5,6 +5,7 @@
 //! (blades, fronds, bushes, stems, petals), **Scatter** (points on a surface, instances) and
 //! **Output** (Part, Output).
 
+use super::foliage::{self, Outline, Phyllotaxis};
 use super::graph::*;
 use super::mesh::*;
 use super::plant;
@@ -215,6 +216,26 @@ const EXTRA_CARDS: &[(&str, Source, [f32; 3])] = &[
         Source::Cards(super::sprigs::PINE_NEEDLES),
         [0.18, 0.34, 0.13],
     ),
+    (
+        "Leaves · Fern Frond",
+        Source::Cards("Fern Frond"),
+        [0.24, 0.42, 0.14],
+    ),
+    (
+        "Leaves · Grass Blade",
+        Source::Cards("Grass Blade"),
+        [0.30, 0.45, 0.16],
+    ),
+    (
+        "Leaves · Fallen Oak",
+        Source::Cards("Fallen Oak Leaf"),
+        [0.42, 0.31, 0.21],
+    ),
+    (
+        "Leaves · Fallen Beech",
+        Source::Cards("Fallen Beech Leaf"),
+        [0.46, 0.34, 0.21],
+    ),
 ];
 
 /// True when the label table the editor shows matches the material table graphs index into.
@@ -238,7 +259,7 @@ pub fn material_index(label: &str) -> f32 {
 
 /// True when a Part's material choice is "From nodes" (keep what upstream produced).
 pub fn is_from_nodes_choice(index: usize) -> bool {
-    index == MATERIAL_LABELS.len() - 1
+    matches!(MATERIALS.get(index), Some((_, Source::FromNode, _)))
 }
 
 const PART_NAMES: &[&str] = &[
@@ -278,6 +299,10 @@ pub fn spec_for_label(label: &str, quality: super::Quality) -> MaterialSpec {
 
 /// The colour of a `Solid · ...` label.
 pub fn solid_rgb(label: &str) -> [f32; 3] {
+    debug_assert!(
+        MATERIALS.iter().any(|m| m.0 == label),
+        "no material is called {label}"
+    );
     MATERIALS
         .iter()
         .find_map(|m| match m.1 {
@@ -314,6 +339,10 @@ pub const CARD_LABELS: &[&str] = &[
     "Leaves · Autumn Sprigs (atlas)",
     "Leaves · Conifer Sprays (atlas)",
     "Leaves · Pine Needles (atlas)",
+    "Leaves · Fern Frond",
+    "Leaves · Grass Blade",
+    "Leaves · Fallen Oak",
+    "Leaves · Fallen Beech",
 ];
 
 /// Atlas columns and rows of a card material (1 x 1 = one picture).
@@ -551,6 +580,127 @@ fn eval_displace(a: &Args) -> Vec<Value> {
     mesh_out(part)
 }
 
+const STRATA_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("amount", "Ledge depth", 0.0, 1.0, 0.25, 0.01),
+    int("layers", "Layers", 2, 40, 9),
+    float("tilt", "Tilt (deg)", 0.0, 60.0, 8.0, 0.5),
+    float("wobble", "Wobble", 0.0, 1.0, 0.35, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+/// Sedimentary layers: the surface steps in and out between bands, harder bands standing proud of softer ones,
+/// the bands tilted and bent so no two rocks read alike.
+fn eval_strata(a: &Args) -> Vec<Value> {
+    let Some(mesh) = a.mesh(0) else {
+        return mesh_out(empty());
+    };
+    let (center, radius) = centroid_radius(mesh);
+    let layers = a.u(1).max(2) as f32;
+    let tilt = a.f(2).to_radians();
+    let axis = {
+        let mut rng = rng_for(a, a.f(4));
+        let yaw = rng.range(0.0, std::f32::consts::TAU);
+        [tilt.sin() * yaw.cos(), tilt.cos(), tilt.sin() * yaw.sin()]
+    };
+    let mut part = mesh.clone();
+    for (i, p) in part.positions.iter_mut().enumerate() {
+        let normal = if length(mesh.normals[i]) > 0.5 {
+            mesh.normals[i]
+        } else {
+            normalize(sub(*p, center))
+        };
+        let local = sub(*p, center);
+        let bend = (fbm3(mul(local, 1.5 / radius), a.u(4), 2) - 0.5) * a.f(3) * 2.0;
+        let t = (dot(local, axis) / radius * 0.5 + 0.5) * layers + bend;
+        // Each band swells slowly and falls back over its last fifth: a smooth sawtooth, so the lip is a ledge and
+        // not a one-vertex step that aliases at the mesh's resolution.
+        let phase = t - t.floor();
+        let smooth = |x: f32| x * x * (3.0 - 2.0 * x);
+        let rise = smooth((phase / 0.8).clamp(0.0, 1.0));
+        let fall = smooth(((phase - 0.8) / 0.2).clamp(0.0, 1.0));
+        let hardness = 0.35 + 0.65 * hash3_band(t.floor() as i32, a.u(4));
+        let ledge = (rise * (1.0 - fall) - 0.4) * hardness;
+        *p = add(*p, mul(normal, ledge * a.f(0) * radius * 0.2));
+    }
+    mesh_out(part)
+}
+
+fn hash3_band(band: i32, seed: u32) -> f32 {
+    super::mesh::hash3(band, 7, 13, seed)
+}
+
+const FRACTURE_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("amount", "Crack depth", 0.0, 1.0, 0.3, 0.01),
+    float("frequency", "Blocks per radius", 0.5, 10.0, 2.5, 0.05),
+    float("width", "Crack width", 0.01, 0.5, 0.12, 0.005),
+    int("seed", "Seed", 0, 9999, 1),
+    float("steps", "Steps between blocks", 0.0, 1.0, 0.5, 0.01),
+    float("closed", "Closed joints", 0.0, 0.95, 0.45, 0.01),
+];
+
+/// Fractures: stone splits along joints, three families of nearly parallel planes at unequal distances. Many stay shut, and
+/// the slab between two of them stands a little higher or lower than its neighbour.
+fn eval_fracture(a: &Args) -> Vec<Value> {
+    let Some(mesh) = a.mesh(0) else {
+        return mesh_out(empty());
+    };
+    let (center, radius) = centroid_radius(mesh);
+    let (width, steps, closed, seed) = (a.f(2).max(0.005), a.f(4), a.f(5), a.u(3));
+    let mut rng = Rng::new(seed.wrapping_add(907));
+    // One family lies nearly flat, the others stand on it; none is square to another.
+    let lean = |rng: &mut Rng, axis: V3| normalize(add(axis, mul(rng.direction(), 0.35)));
+    let turn = rng.range(0.0, std::f32::consts::TAU);
+    let families = [
+        (lean(&mut rng, [0.0, 1.0, 0.0]), 0.75),
+        (lean(&mut rng, [turn.cos(), 0.1, turn.sin()]), 1.0),
+        (lean(&mut rng, [-turn.sin(), 0.1, turn.cos()]), 0.6),
+    ];
+    let chance = |family: usize, joint: i32, k: f32| {
+        noise3(
+            [
+                joint as f32 * 7.31 + 0.5,
+                family as f32 * 19.7 + 0.5,
+                k * 11.3 + 0.5,
+            ],
+            seed,
+        )
+    };
+    let mut part = mesh.clone();
+    for (i, p) in part.positions.iter_mut().enumerate() {
+        let normal = if length(mesh.normals[i]) > 0.5 {
+            mesh.normals[i]
+        } else {
+            normalize(sub(*p, center))
+        };
+        let q = mul(sub(*p, center), a.f(1) / radius);
+        // Joints are planes, but not perfect ones.
+        let bent = (fbm3(mul(q, 0.9), seed + 5, 3) - 0.5) * 0.5;
+        let (mut cut, mut level) = (0.0f32, 0.0f32);
+        for (family, (axis, dense)) in families.iter().enumerate() {
+            let along = dot(q, *axis) * dense + bent;
+            // Unequal distances: every joint is off its place by up to a third.
+            let place = |joint: i32| joint as f32 + (chance(family, joint, 1.0) - 0.5) * 0.7;
+            let mut slab = along.floor() as i32;
+            if along < place(slab) {
+                slab -= 1;
+            } else if along >= place(slab + 1) {
+                slab += 1;
+            }
+            for joint in [slab, slab + 1] {
+                if chance(family, joint, 2.0) < 0.2 + 0.6 * closed {
+                    continue;
+                }
+                let away = ((along - place(joint)).abs() / width).min(1.0);
+                cut = cut.max(1.0 - away * away * (3.0 - 2.0 * away));
+            }
+            level += chance(family, slab, 3.0) - 0.5;
+        }
+        let depth = cut + steps * 0.8 * (0.5 - level);
+        *p = add(*p, mul(normal, -depth * a.f(0) * radius * 0.12));
+    }
+    mesh_out(part)
+}
+
 const CUT_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("count", "Planes", 0, 40, 7),
     float("depth", "Depth", 0.3, 1.0, 0.72, 0.01),
@@ -617,7 +767,7 @@ const TRANSFORM_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("z", "Move Z", -30.0, 30.0, 0.0, 0.01),
 ];
 
-fn rotate_y(v: V3, radians: f32) -> V3 {
+pub(super) fn rotate_y(v: V3, radians: f32) -> V3 {
     let (s, c) = radians.sin_cos();
     [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]
 }
@@ -761,6 +911,7 @@ const GROW_P: &[crate::uikit::procedural::ParamSpec] = &[
     choice("shape", "Crown shape", &CrownShape::LABELS, 0),
     float("flare", "Trunk flare", 0.0, 2.0, 0.5, 0.01),
     float("reach", "Tips reach up", 0.0, 1.0, 0.3, 0.01),
+    float("loose", "Loose whorls (conifer)", 0.0, 1.0, 0.0, 0.01),
 ];
 
 fn eval_grow(a: &Args) -> Vec<Value> {
@@ -793,6 +944,7 @@ fn eval_grow(a: &Args) -> Vec<Value> {
         shape: CrownShape::from_index(a.u(16) as usize),
         flare: a.f(17),
         reach: a.f(18),
+        loose: a.f(19),
         detail: match a.quality {
             super::Quality::Stylized => 0.5,
             super::Quality::Balanced => 1.0,
@@ -800,6 +952,80 @@ fn eval_grow(a: &Args) -> Vec<Value> {
         },
     };
     vec![Value::Skeleton(tree::grow(&params))]
+}
+
+const COLONY_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("height", "Mature height (m)", 0.8, 40.0, 9.0, 0.1),
+    float(
+        "trunk_radius",
+        "Mature trunk radius (m)",
+        0.02,
+        2.0,
+        0.3,
+        0.01,
+    ),
+    float("age", "Age (years)", 1.0, 300.0, 80.0, 1.0),
+    float("crown_base", "Crown starts at", 0.05, 0.9, 0.3, 0.01),
+    float(
+        "crown_width",
+        "Crown width (of height)",
+        0.2,
+        1.8,
+        0.9,
+        0.01,
+    ),
+    choice("shape", "Crown shape", &CrownShape::LABELS, 1),
+    int("points", "Attraction points", 100, 4000, 900),
+    float("reach", "Sensing reach", 0.15, 1.2, 0.55, 0.01),
+    float("gaps", "Gaps in the crown", 0.0, 0.9, 0.3, 0.01),
+    float("gnarl", "Gnarl", 0.0, 1.0, 0.35, 0.01),
+    float("tropism", "Pull to the light", -0.3, 0.8, 0.18, 0.01),
+    float("droop", "Droop", -0.3, 0.8, 0.12, 0.01),
+    float("exponent", "Leonardo exponent", 1.6, 3.0, 2.0, 0.01),
+    float("flare", "Trunk flare", 0.0, 2.0, 0.8, 0.01),
+    int("max_nodes", "Node budget", 300, 8000, 3500),
+    int("seed", "Seed", 0, 9999, 1),
+    int("masses", "Leaf masses (0 = one smooth crown)", 0, 16, 0),
+    float("uneven", "Uneven outline", 0.0, 1.0, 0.0, 0.01),
+    float("leader", "Trunk runs into the crown", 0.0, 0.9, 0.0, 0.01),
+];
+
+/// A tree grown by space colonization: attraction points fill the crown, branches compete for them, the pipe model
+/// sets the thickness and a growth curve of the age sets the size.
+fn eval_colony(a: &Args) -> Vec<Value> {
+    let budget = match a.quality {
+        super::Quality::Stylized => a.u(14).min(600),
+        super::Quality::Balanced => a.u(14),
+        super::Quality::Detailed => a.u(14) * 3 / 2,
+    };
+    let share = match a.quality {
+        super::Quality::Stylized => 0.4,
+        super::Quality::Balanced => 1.0,
+        super::Quality::Detailed => 1.4,
+    };
+    let params = super::colonize::ColonyParams {
+        height: a.f(0),
+        trunk_radius: a.f(1),
+        age: a.f(2),
+        crown_base: a.f(3),
+        crown_width: a.f(4),
+        shape: CrownShape::from_index(a.u(5) as usize),
+        points: (a.u(6) as f32 * share) as u32,
+        reach: a.f(7),
+        gaps: a.f(8),
+        gnarl: a.f(9),
+        tropism: a.f(10),
+        droop: a.f(11),
+        exponent: a.f(12),
+        flare: a.f(13),
+        step: 0.0,
+        max_nodes: budget,
+        seed: a.u(15).wrapping_add(a.salt),
+        masses: a.u(16),
+        uneven: a.f(17),
+        leader: a.f(18),
+    };
+    vec![Value::Skeleton(super::colonize::grow(&params))]
 }
 
 const ROOTS_P: &[crate::uikit::procedural::ParamSpec] = &[
@@ -864,6 +1090,15 @@ const TUBES_P: &[crate::uikit::procedural::ParamSpec] = &[
     ),
     int("min_level", "From level", 0, 4, 0),
     int("max_level", "To level", 0, 4, 4),
+    float("young", "Dark young twigs", 0.0, 1.0, 0.0, 0.01),
+    float(
+        "young_radius",
+        "Twigs are thinner than (m)",
+        0.002,
+        0.2,
+        0.03,
+        0.002,
+    ),
 ];
 
 fn eval_tubes(a: &Args) -> Vec<Value> {
@@ -873,7 +1108,9 @@ fn eval_tubes(a: &Args) -> Vec<Value> {
     let sides = match a.quality {
         super::Quality::Stylized => a.u(0).min(5),
         super::Quality::Balanced => a.u(0),
-        super::Quality::Detailed => a.u(0) + 4,
+        // Twigs of three or four sides stay so: there are thousands of them.
+        super::Quality::Detailed if a.u(0) > 4 => a.u(0) + 4,
+        super::Quality::Detailed => a.u(0),
     };
     // A low-poly conifer is a trunk inside tiered cones: its branches would only poke through them.
     let max_level = if a.stylized() && skeleton.conifer {
@@ -881,7 +1118,7 @@ fn eval_tubes(a: &Args) -> Vec<Value> {
     } else {
         a.u(3)
     };
-    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), max_level);
+    let mut part = tree::tubes(skeleton, sides, a.f(1), a.u(2), max_level, (a.f(4), a.f(5)));
     if a.stylized() {
         part.flat_shade();
     }
@@ -902,6 +1139,7 @@ const LEAVES_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("fold", "Fold along the midrib", 0.0, 1.0, 0.35, 0.01),
     float("droop", "Droop", 0.0, 1.0, 0.3, 0.01),
     int("cluster", "Leaves per cluster", 1, 8, 3),
+    float("hang", "Sprays hang (conifer)", 0.0, 1.0, 0.0, 0.01),
 ];
 
 fn eval_leaves(a: &Args) -> Vec<Value> {
@@ -947,8 +1185,184 @@ fn eval_leaves(a: &Args) -> Vec<Value> {
             rare_cell,
             cluster: if twigs { 1 } else { a.u(8) },
             twigs,
+            hang: a.f(9),
         },
         seed,
+    ))
+}
+
+// ------------------------------------------------------------------ foliage, stage by stage
+
+/// How much of a foliage budget a quality spends: a low-poly crown is a few hundred large leaves.
+fn foliage_share(a: &Args) -> f32 {
+    match a.quality {
+        super::Quality::Stylized => 0.12,
+        super::Quality::Balanced => 1.0,
+        super::Quality::Detailed => 1.6,
+    }
+}
+
+const SHOOT_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("length", "Length (m)", 0.05, 3.0, 0.5, 0.01),
+    float("thickness", "Thickness (m)", 0.001, 0.05, 0.005, 0.001),
+    float("bend", "Bend", 0.0, 1.0, 0.3, 0.01),
+    int("shoots", "Side shoots", 0, 24, 4),
+    float(
+        "shoot_length",
+        "Side length (of main)",
+        0.05,
+        1.0,
+        0.5,
+        0.01,
+    ),
+    float("shoot_angle", "Side angle", 5.0, 90.0, 46.0, 1.0),
+    float("depth", "Depth", 0.0, 1.0, 0.35, 0.01),
+    float("start", "Bare base", 0.0, 0.9, 0.2, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+    float("uneven", "Uneven side shoots", 0.0, 1.0, 0.0, 0.01),
+];
+
+fn eval_shoot(a: &Args) -> Vec<Value> {
+    vec![Value::Skeleton(foliage::shoot(&foliage::ShootParams {
+        length: a.f(0),
+        thickness: a.f(1),
+        bend: a.f(2),
+        shoots: a.u(3),
+        shoot_length: a.f(4),
+        shoot_angle: a.f(5),
+        depth: a.f(6),
+        start: a.f(7),
+        seed: a.u(8).wrapping_add(a.salt),
+        uneven: a.f(9),
+    }))]
+}
+
+const TWIGS_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("density", "Shoots per metre", 0.5, 20.0, 5.0, 0.1),
+    float("length", "Length (m)", 0.05, 2.0, 0.5, 0.01),
+    float("angle", "Angle", 5.0, 90.0, 48.0, 1.0),
+    float(
+        "max_parent",
+        "Grow on wood up to (of trunk)",
+        0.02,
+        1.0,
+        0.25,
+        0.01,
+    ),
+    float("thickness", "Thickness (m)", 0.001, 0.05, 0.008, 0.001),
+    float("lift", "Turn to the light", -1.0, 1.0, 0.25, 0.01),
+    int("budget", "Shoots at most", 10, 6000, 1600),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_twigs(a: &Args) -> Vec<Value> {
+    let Some(wood) = a.skeleton(0) else {
+        return vec![Value::Skeleton(Default::default())];
+    };
+    vec![Value::Skeleton(foliage::twigs(
+        wood,
+        &foliage::TwigParams {
+            density: a.f(0),
+            length: a.f(1),
+            angle: a.f(2),
+            max_parent: a.f(3),
+            thickness: a.f(4),
+            lift: a.f(5),
+            budget: (a.f(6) * foliage_share(a)) as u32,
+            seed: a.u(7).wrapping_add(a.salt),
+        },
+    ))]
+}
+
+const SITES_P: &[crate::uikit::procedural::ParamSpec] = &[
+    choice("arrangement", "Arrangement", &Phyllotaxis::LABELS, 1),
+    float("density", "Nodes per metre", 1.0, 800.0, 16.0, 0.5),
+    float("angle", "Angle from the shoot", 5.0, 120.0, 58.0, 1.0),
+    float("light", "Face the light", 0.0, 1.0, 0.7, 0.01),
+    float("start", "Bare base", 0.0, 0.9, 0.15, 0.01),
+    float("variation", "Size variation", 0.0, 0.8, 0.25, 0.01),
+    int("budget", "Leaves at most", 10, 40000, 9000),
+    int("seed", "Seed", 0, 9999, 1),
+    choice(
+        "face",
+        "Seen from",
+        &["All round (trees)", "The front (cards)"],
+        0,
+    ),
+];
+
+fn eval_leaf_sites(a: &Args) -> Vec<Value> {
+    let Some(shoots) = a.skeleton(0) else {
+        return vec![Value::Points(Vec::new())];
+    };
+    vec![Value::Points(foliage::leaf_sites(
+        shoots,
+        &foliage::SiteParams {
+            arrangement: Phyllotaxis::from_index(a.u(0) as usize),
+            density: a.f(1),
+            angle: a.f(2),
+            light: a.f(3),
+            start: a.f(4),
+            variation: a.f(5),
+            budget: (a.f(6) * foliage_share(a)) as u32,
+            seed: a.u(7).wrapping_add(a.salt),
+            to_viewer: a.u(8) == 1,
+        },
+    ))]
+}
+
+const LEAF_P: &[crate::uikit::procedural::ParamSpec] = &[
+    choice("outline", "Outline", &Outline::LABELS, 1),
+    float("length", "Length (m)", 0.01, 2.0, 0.14, 0.005),
+    float("width", "Width (of length)", 0.01, 1.5, 0.62, 0.01),
+    float("fold", "Fold along the midrib", 0.0, 1.0, 0.3, 0.01),
+    float("droop", "Droop", 0.0, 1.0, 0.35, 0.01),
+    float("stalk", "Stalk (of length)", 0.0, 1.0, 0.12, 0.01),
+    int("rows", "Segments", 2, 8, 2),
+];
+
+fn eval_leaf(a: &Args) -> Vec<Value> {
+    let extra = u32::from(a.quality == super::Quality::Detailed);
+    mesh_out(foliage::leaf(&foliage::LeafParams {
+        outline: Outline::from_index(a.u(0) as usize),
+        length: a.f(1),
+        width: a.f(2),
+        fold: a.f(3),
+        droop: a.f(4),
+        stalk: a.f(5),
+        rows: a.u(6) + extra,
+    }))
+}
+
+const PLACE_IN: &[PortDef] = &[
+    port("Leaf", Kind::Mesh),
+    port("Sites", Kind::Points),
+    port("Texture", Kind::Material),
+];
+const PLACE_P: &[crate::uikit::procedural::ParamSpec] = &[
+    float("variation", "Colour variation", 0.0, 1.0, 0.4, 0.01),
+    float("shade", "Shade inside the crown", 0.0, 1.0, 0.3, 0.01),
+    int("budget", "Triangle budget", 200, 100000, 40000),
+    int("seed", "Seed", 0, 9999, 1),
+    float("round", "Lit as a crown", 0.0, 1.0, 1.0, 0.01),
+];
+
+fn eval_place(a: &Args) -> Vec<Value> {
+    let (Some(template), Some(sites)) = (a.mesh(0), a.points(1)) else {
+        return mesh_out(empty());
+    };
+    mesh_out(foliage::place(
+        template,
+        sites,
+        &foliage::PlaceParams {
+            variation: a.f(0),
+            shade: a.f(1),
+            budget: (a.f(2) * foliage_share(a)) as u32,
+            // Only a texture that holds several leaves needs wiring here: it says how many cells there are.
+            atlas: a.material(2).map_or((1, 1), atlas_of),
+            seed: a.u(3).wrapping_add(a.salt),
+            round: a.f(4),
+        },
     ))
 }
 
@@ -962,6 +1376,7 @@ const BLADES_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("bend", "Bend", 0.0, 1.0, 0.55, 0.01),
     int("segments", "Segments", 2, 8, 4),
     int("seed", "Seed", 0, 9999, 1),
+    float("dry", "Dry blades", 0.0, 1.0, 0.1, 0.01),
 ];
 
 fn segments(a: &Args, i: usize) -> u32 {
@@ -981,7 +1396,31 @@ fn eval_blades(a: &Args) -> Vec<Value> {
         a.f(4),
         segments(a, 5),
         a.u(6).wrapping_add(a.salt),
+        a.f(7),
     ))
+}
+
+const GROUND_POINTS_P: &[crate::uikit::procedural::ParamSpec] = &[
+    int("count", "Points", 1, 3000, 60),
+    float("radius", "Radius (m)", 0.05, 5.0, 0.6, 0.01),
+    float("lift", "Loose above the ground (m)", 0.0, 0.3, 0.02, 0.005),
+    float("tilt", "Tilt", 0.0, 1.0, 0.35, 0.01),
+    float("scale_min", "Scale min", 0.05, 3.0, 0.6, 0.01),
+    float("scale_max", "Scale max", 0.05, 3.0, 1.2, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+fn eval_ground_points(a: &Args) -> Vec<Value> {
+    vec![Value::Points(foliage::ground_sites(
+        &foliage::GroundParams {
+            count: a.q(a.f(0)).round().max(1.0) as u32,
+            radius: a.f(1),
+            lift: a.f(2),
+            tilt: a.f(3),
+            scale: [a.f(4).min(a.f(5)), a.f(4).max(a.f(5))],
+            seed: a.u(6).wrapping_add(a.salt),
+        },
+    ))]
 }
 
 const FRONDS_P: &[crate::uikit::procedural::ParamSpec] = &[
@@ -1145,7 +1584,7 @@ const INSTANCE_P: &[crate::uikit::procedural::ParamSpec] = &[
 ];
 
 /// Rotates `v` so that +Y becomes `target`.
-fn rotate_up_to(v: V3, target: V3) -> V3 {
+pub(super) fn rotate_up_to(v: V3, target: V3) -> V3 {
     let up = [0.0, 1.0, 0.0];
     let axis = cross(up, target);
     let s = length(axis);
@@ -1292,11 +1731,16 @@ const ATLAS_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("columns", "Shapes across", 1.0, 8.0, 1.0, 1.0),
     float("rows", "Shapes down", 1.0, 8.0, 1.0, 1.0),
 ];
-fn atlas_args(a: &Args) -> (u32, u32) {
-    (
+fn atlas_args(a: &Args, path: &str) -> (u32, u32) {
+    let typed = (
         a.f(0).round().max(1.0) as u32,
         a.f(1).round().max(1.0) as u32,
-    )
+    );
+    // A baked card says in its name how many twigs it holds.
+    match super::sprigs::layout_in_name(path) {
+        Some(layout) if typed == (1, 1) => layout,
+        _ => typed,
+    }
 }
 
 const PROJECT_MAT_STRINGS: &[StringSpec] = &[StringSpec {
@@ -1349,7 +1793,7 @@ fn eval_mat_project(a: &Args) -> Vec<Value> {
         }
         Some(path) => vec![Value::Material(MaterialSpec::Project(
             path.to_owned(),
-            atlas_args(a),
+            atlas_args(a, path),
         ))],
         None => Vec::new(),
     }
@@ -1363,7 +1807,7 @@ fn eval_mat_texture(a: &Args) -> Vec<Value> {
     {
         Some(path) => vec![Value::Material(MaterialSpec::ProjectTexture(
             path.to_owned(),
-            atlas_args(a),
+            atlas_args(a, path),
         ))],
         None => Vec::new(),
     }
@@ -1647,6 +2091,24 @@ pub static NODES: &[NodeDef] = &[
         eval_surface
     ),
     node!(
+        "strata",
+        "Strata",
+        "Modifiers",
+        PART_IN,
+        MESH_OUT,
+        STRATA_P,
+        eval_strata
+    ),
+    node!(
+        "fracture",
+        "Fracture",
+        "Modifiers",
+        PART_IN,
+        MESH_OUT,
+        FRACTURE_P,
+        eval_fracture
+    ),
+    node!(
         "cut_planes",
         "Cut Planes",
         "Modifiers",
@@ -1727,6 +2189,15 @@ pub static NODES: &[NodeDef] = &[
         GROW_P,
         eval_grow
     ),
+    node!(
+        "colony",
+        "Grow (Space Colonization)",
+        "Trees",
+        NONE,
+        SKEL_OUT,
+        COLONY_P,
+        eval_colony
+    ),
     node!("roots", "Roots", "Trees", SKEL_IN, SKEL_OUT, ROOTS_P, eval_roots),
     node!(
         "tubes",
@@ -1745,6 +2216,36 @@ pub static NODES: &[NodeDef] = &[
         MESH_OUT,
         LEAVES_P,
         eval_leaves
+    ),
+    node!("twigs", "Twigs", "Trees", SKEL_IN, SKEL_OUT, TWIGS_P, eval_twigs),
+    node!("shoot", "Shoot", "Trees", NONE, SKEL_OUT, SHOOT_P, eval_shoot),
+    node!(
+        "leaf_sites",
+        "Leaf Sites",
+        "Trees",
+        SKEL_IN,
+        POINTS_OUT,
+        SITES_P,
+        eval_leaf_sites
+    ),
+    node!("leaf", "Leaf", "Trees", NONE, MESH_OUT, LEAF_P, eval_leaf),
+    node!(
+        "place_leaves",
+        "Place Leaves",
+        "Trees",
+        PLACE_IN,
+        MESH_OUT,
+        PLACE_P,
+        eval_place
+    ),
+    node!(
+        "ground_points",
+        "Ground Points",
+        "Scatter",
+        NONE,
+        POINTS_OUT,
+        GROUND_POINTS_P,
+        eval_ground_points
     ),
     node!(
         "blades",

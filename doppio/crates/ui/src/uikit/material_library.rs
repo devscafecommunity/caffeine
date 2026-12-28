@@ -387,6 +387,65 @@ static PRESETS: &[Preset] = &[
     ),
     // ------------------------------------------------------------ Ground
     preset(
+        "Dead Grass",
+        "Ground",
+        "The mat of straw and fallen blades that lies on the soil under living grass.",
+        layer(
+            "thatch",
+            &[],
+            &[
+                c(0.44, 0.41, 0.32),
+                c(0.27, 0.32, 0.18),
+                c(0.17, 0.14, 0.11),
+            ],
+        ),
+        FINE,
+        0.1,
+        0.1,
+        (0.8, 1.0),
+        0.0,
+    ),
+    preset(
+        "Trodden Path",
+        "Ground",
+        "Earth packed by feet, with grit and stones pressed into it.",
+        layer(
+            "trodden_soil",
+            // Damp patches repeat with the picture: seen along a path they are a row of blots.
+            &[("damp", 0.0), ("unevenness", 0.2)],
+            &[
+                c(0.25, 0.20, 0.155),
+                c(0.44, 0.375, 0.30),
+                c(0.52, 0.48, 0.42),
+            ],
+        ),
+        FINE,
+        0.1,
+        0.1,
+        (0.82, 1.0),
+        0.0,
+    ),
+    preset(
+        "Damp Path",
+        "Ground",
+        "The same trodden earth where water stays: darker, and it shines a little.",
+        layer(
+            "trodden_soil",
+            // Damp patches repeat with the picture: seen along a path they are a row of blots.
+            &[("damp", 0.0), ("unevenness", 0.2)],
+            &[
+                c(0.20, 0.158, 0.12),
+                c(0.355, 0.295, 0.23),
+                c(0.44, 0.405, 0.355),
+            ],
+        ),
+        FINE,
+        0.1,
+        0.1,
+        (0.4, 0.8),
+        0.0,
+    ),
+    preset(
         "Dirt",
         "Ground",
         "Loose dry soil.",
@@ -784,15 +843,19 @@ static PRESETS: &[Preset] = &[
     preset(
         "Cliff Granite",
         "Realistic Rock",
-        "Fractured granite cliff face with sharp facets.",
+        "Old granite: rounded masses, broken faces, a few long fractures.",
         layer(
-            "rock_fracture",
-            &[("cells", 9.0), ("crack", 0.08), ("tilt", 0.6)],
-            &[c(0.22, 0.21, 0.21), c(0.64, 0.61, 0.57)],
+            "weathered_rock",
+            &[("chips", 0.6), ("grain", 220.0), ("speckle", 0.35)],
+            &[c(0.33, 0.32, 0.31),
+                    c(0.60, 0.58, 0.55),
+                    c(0.44, 0.38, 0.31),
+                    c(0.62, 0.64, 0.52),
+            ],
         ),
         FINE,
-        0.45,
-        0.35,
+        0.1,
+        0.08,
         (0.62, 0.92),
         0.0,
     ),
@@ -857,13 +920,17 @@ static PRESETS: &[Preset] = &[
             "Realistic Rock",
             "Granite boulder swallowed by damp moss.",
             layer(
-                "rock_fracture",
-                &[("cells", 5.0), ("crack", 0.1), ("tilt", 0.5)],
-                &[c(0.20, 0.20, 0.19), c(0.55, 0.53, 0.49)],
+                "weathered_rock",
+                &[("lichen", 0.0), ("seed", 5.0)],
+                &[c(0.27, 0.27, 0.25),
+                    c(0.52, 0.50, 0.46),
+                    c(0.44, 0.38, 0.31),
+                    c(0.62, 0.64, 0.52),
+                ],
             ),
             FINE,
-            0.4,
-            0.4,
+            0.1,
+            0.1,
             (0.6, 0.9),
             0.0,
         ),
@@ -871,7 +938,7 @@ static PRESETS: &[Preset] = &[
             layer(
                 "moss",
                 &[("scale", 5.0)],
-                &[c(0.05, 0.13, 0.03), c(0.28, 0.45, 0.10)],
+                &[c(0.09, 0.12, 0.05), c(0.27, 0.32, 0.13)],
             ),
             0.92,
             0.95,
@@ -884,18 +951,26 @@ static PRESETS: &[Preset] = &[
             "Realistic Rock",
             "Weathered granite patched with pale lichen.",
             layer(
-                "rock_fracture",
-                &[("cells", 8.0), ("crack", 0.07)],
-                &[c(0.30, 0.29, 0.28), c(0.66, 0.63, 0.58)],
+                "weathered_rock",
+                &[("lichen", 0.6), ("seed", 9.0)],
+                &[c(0.35, 0.34, 0.33),
+                    c(0.62, 0.60, 0.56),
+                    c(0.44, 0.38, 0.31),
+                    c(0.62, 0.64, 0.52),
+                ],
             ),
             FINE,
-            0.4,
-            0.3,
+            0.1,
+            0.08,
             (0.65, 0.95),
             0.0,
         ),
         accent(
-            layer("lichen", &[], &[c(0.45, 0.43, 0.40), c(0.62, 0.68, 0.38)]),
+            layer(
+                "lichen",
+                &[("colonies", 19.0), ("coverage", 0.35), ("ragged", 1.0)],
+                &[c(0.45, 0.43, 0.40), c(0.60, 0.62, 0.50)],
+            ),
             0.85,
             0.95,
             0.3,
@@ -1296,11 +1371,11 @@ static PRESETS: &[Preset] = &[
             "Fallen leaves over damp earth, moss in the cracks.",
             layer(
                 "leaf_litter",
-                &[("cells", 8.0), ("layers", 3.0)],
+                &[("cells", 18.0), ("layers", 5.0), ("size", 0.8)],
                 &[
-                    c(0.22, 0.11, 0.04),
-                    c(0.62, 0.38, 0.10),
-                    c(0.05, 0.035, 0.02),
+                    c(0.25, 0.18, 0.13),
+                    c(0.56, 0.45, 0.31),
+                    c(0.16, 0.125, 0.09),
                 ],
             ),
             DIRT,
@@ -1312,8 +1387,8 @@ static PRESETS: &[Preset] = &[
         accent(
             layer(
                 "moss",
-                &[("scale", 6.0), ("coverage", 0.3)],
-                &[c(0.05, 0.12, 0.03), c(0.24, 0.40, 0.09)],
+                &[("scale", 9.0), ("coverage", 0.22), ("contrast", 2.0)],
+                &[c(0.08, 0.10, 0.04), c(0.22, 0.25, 0.10)],
             ),
             0.55,
             0.9,
@@ -1430,13 +1505,26 @@ static PRESETS: &[Preset] = &[
         "Realistic Wood",
         "Deep-furrowed oak bark.",
         layer(
-            "bark_fissures",
-            &[],
-            &[c(0.04, 0.03, 0.02), c(0.34, 0.26, 0.19)],
+            "bark_flakes",
+            &[
+                ("columns", 16.0),
+                ("rows", 7.0),
+                ("width", 0.68),
+                ("length", 1.15),
+                ("lift", 0.4),
+                ("furrows", 0.7),
+                ("uneven", 0.6),
+            ],
+            &[
+                c(0.17, 0.13, 0.10),
+                c(0.46, 0.42, 0.37),
+                c(0.20, 0.27, 0.10),
+                c(0.40, 0.28, 0.20),
+            ],
         ),
         FINE,
-        0.35,
-        0.3,
+        0.15,
+        0.1,
         (0.8, 1.0),
         0.0,
     ),
@@ -1445,13 +1533,26 @@ static PRESETS: &[Preset] = &[
         "Realistic Wood",
         "Plated, reddish pine bark.",
         layer(
-            "bark_fissures",
-            &[("cells", 6.0), ("stretch", 3.0), ("depth", 0.9)],
-            &[c(0.06, 0.03, 0.02), c(0.52, 0.30, 0.18)],
+            "bark_flakes",
+            &[
+                ("columns", 22.0),
+                ("rows", 11.0),
+                ("layers", 5.0),
+                ("width", 0.8),
+                ("length", 1.05),
+                ("lift", 0.9),
+                ("weather", 0.35),
+            ],
+            &[
+                c(0.25, 0.18, 0.14),
+                c(0.45, 0.38, 0.32),
+                c(0.16, 0.22, 0.08),
+                c(0.44, 0.31, 0.24),
+            ],
         ),
         FINE,
-        0.35,
-        0.3,
+        0.15,
+        0.1,
         (0.75, 0.98),
         0.0,
     ),
@@ -1461,25 +1562,24 @@ static PRESETS: &[Preset] = &[
             "Realistic Wood",
             "Pale birch bark with dark horizontal lenticels.",
             layer(
-                "bark_fissures",
+                "bark_paper",
+                &[],
                 &[
-                    ("cells", 12.0),
-                    ("stretch", 1.0),
-                    ("depth", 0.35),
-                    ("warp", 0.2),
+                    c(0.16, 0.14, 0.12),
+                    c(0.86, 0.84, 0.78),
+                    c(0.62, 0.52, 0.40),
                 ],
-                &[c(0.45, 0.42, 0.38), c(0.88, 0.86, 0.80)],
             ),
             FINE,
-            0.2,
-            0.2,
+            0.1,
+            0.1,
             (0.6, 0.88),
             0.0,
         ),
         accent(
             layer(
                 "lichen",
-                &[("coverage", 0.2)],
+                &[("colonies", 4.0), ("coverage", 0.08)],
                 &[c(0.88, 0.86, 0.80), c(0.50, 0.58, 0.32)],
             ),
             0.5,
@@ -1723,6 +1823,163 @@ pub fn categories() -> Vec<&'static str> {
     out
 }
 
+/// Albedo calibration of the natural materials: how much light their colours are scaled by (linear) and the saturation
+/// kept. The ramps were picked by eye and came out several times darker than the real thing, so ground went black in the
+/// shade next to leaves. The resulting mean luminance is held by `natural_materials_reflect_like_the_real_thing`.
+const ALBEDO: &[(&str, f32, f32)] = &[
+    ("Dirt", 4.4, 0.6),
+    ("Mud", 4.0, 0.85),
+    ("Moss", 1.6, 0.85),
+    ("Bark", 4.5, 0.8),
+    ("Basalt Columns", 3.0, 1.0),
+    ("Lawn Grass", 3.1, 0.75),
+    ("Meadow Grass", 2.7, 0.75),
+    ("Dry Grass", 4.6, 0.8),
+    ("Dead Grass", 1.6, 0.9),
+    ("Tall Wild Grass", 2.6, 0.75),
+    ("Pine Needles", 4.4, 0.75),
+    ("Forest Floor", 2.5, 0.7),
+    ("Rich Soil", 2.1, 0.85),
+    ("Forest Mud", 3.3, 0.85),
+    ("Oak Bark", 1.25, 0.85),
+    ("Pine Bark", 1.0, 0.85),
+];
+
+/// The last steps of a natural surface, all of them taken from its own relief: what separates a photograph of bark from a
+/// drawing of it is less the pattern than how each spot of it answers the light.
+#[derive(Debug, Clone, Copy)]
+struct Finish {
+    /// How far edges crumble along the slope of a noise (Slope Blur), in picture widths.
+    chips: f32,
+    /// Fine grain in the relief and the roughness; the colour does not get it.
+    grain: f32,
+    /// How pale worn edges are.
+    wear: f32,
+    /// Roughness of the ridges, polished by wind and touch, and of the hollows, full of dust.
+    roughness: (f32, f32),
+    /// Depth of the shade in the hollows. Above 1 the deepest ones go fully black, which no crack in daylight is: light
+    /// bounces between its walls.
+    occlusion: f32,
+    /// How deep the relief is, as a share of the picture's width.
+    depth: f32,
+}
+
+#[rustfmt::skip]
+const FINISHES: &[(&str, Finish)] = &[
+    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 0.8, depth: 0.022 }),
+    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 0.8, depth: 0.014 }),
+    ("Birch Bark", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.45, 0.85), occlusion: 0.8, depth: 0.005 }),
+    ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 0.8, depth: 0.035 }),
+    ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 0.8, depth: 0.035 }),
+    ("Lichen Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.20, roughness: (0.48, 0.92), occlusion: 0.8, depth: 0.035 }),
+    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.66, 0.98), occlusion: 0.8, depth: 0.020 }),
+    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.70, 0.98), occlusion: 0.8, depth: 0.012 }),
+    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.74, 0.98), occlusion: 0.8, depth: 0.012 }),
+    ("Damp Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.38, 0.75), occlusion: 0.8, depth: 0.012 }),
+];
+
+/// Wires a finish between the raw colour and height and the output. Returns the nodes that carry colour, roughness, height
+/// and occlusion.
+fn add_finish(
+    graph: &mut MaterialGraph,
+    f: &Finish,
+    colour: NodeId,
+    height: NodeId,
+    seed: i32,
+) -> [NodeId; 4] {
+    let seed = (31 + seed).clamp(0, 9999) as f32;
+    let at = |column: f32, row: f32| Point::new(520.0 + column * 250.0, row);
+    let mut relief = height;
+    if f.chips > 0.0 {
+        let slope = math(
+            graph,
+            "perlin_fbm",
+            &[("scale", 20.0), ("octaves", 4.0), ("seed", seed)],
+            at(-1.0, 360.0),
+        );
+        let chipped = math(
+            graph,
+            "slope_blur",
+            &[("intensity", f.chips), ("mode", 1.0)],
+            at(0.0, 160.0),
+        );
+        graph.connect(relief, 0, chipped, 0);
+        graph.connect(slope, 1, chipped, 1);
+        relief = chipped;
+    }
+    let grain = math(
+        graph,
+        "perlin_fbm",
+        &[("scale", 64.0), ("octaves", 5.0), ("seed", seed + 1.0)],
+        at(0.0, 460.0),
+    );
+    let grained = math(graph, "math_lerp", &[("factor", f.grain)], at(1.0, 160.0));
+    graph.connect(relief, 0, grained, 0);
+    graph.connect(grain, 1, grained, 1);
+
+    let (smooth, coarse) = f.roughness;
+    let from_relief = math(
+        graph,
+        "roughness_from_height",
+        &[
+            ("base", (smooth + coarse) * 0.5),
+            ("range", coarse - smooth),
+            ("cavity", 0.15),
+            ("invert", 1.0),
+        ],
+        at(2.0, 60.0),
+    );
+    let rough = math(
+        graph,
+        "math_lerp",
+        &[("factor", f.grain * 4.0)],
+        at(3.0, 60.0),
+    );
+    graph.connect(grained, 0, from_relief, 0);
+    graph.connect(from_relief, 0, rough, 0);
+    graph.connect(grain, 1, rough, 1);
+
+    let shade = math(
+        graph,
+        "ao_multiscale",
+        &[("radius", 0.012), ("intensity", f.occlusion)],
+        at(3.0, 360.0),
+    );
+    graph.connect(grained, 0, shade, 0);
+
+    let mut worn = colour;
+    if f.wear > 0.0 {
+        let edges = math(
+            graph,
+            "edge_wear",
+            &[("width", 0.006), ("amount", f.wear), ("scale", 24.0)],
+            at(2.0, -260.0),
+        );
+        let paler = math(graph, "math_lerp", &[("b_value", 0.62)], at(3.0, -160.0));
+        graph.connect(relief, 0, edges, 0);
+        graph.connect(colour, 0, paler, 0);
+        graph.connect(edges, 0, paler, 2);
+        worn = paler;
+    }
+    [worn, rough, grained, shade]
+}
+
+/// Scales every colour of a graph's patterns by `gain` in linear light.
+fn calibrate(graph: &mut MaterialGraph, layers: &[NodeId], gain: f32, saturation: f32) {
+    for node in graph.nodes.iter_mut().filter(|n| layers.contains(&n.id)) {
+        if let NodeKind::Proc { colors, .. } = &mut node.kind {
+            for color in colors.iter_mut() {
+                let rgb = crate::uikit::nature::surface::relight(
+                    [color[0], color[1], color[2]],
+                    gain,
+                    saturation,
+                );
+                color[..3].copy_from_slice(&rgb);
+            }
+        }
+    }
+}
+
 const DENSITY_KEYS: [&str; 5] = ["scale", "count", "columns", "rows", "cells"];
 
 fn add_layer(
@@ -1843,6 +2100,7 @@ impl Preset {
             Point::new(-20.0, 190.0),
         );
         let (colour, rough, height) = (colour_raw, rough_raw, height_raw);
+        let mut coloured = vec![base];
         let (colour, rough, height) = match &self.accent {
             Some(accent) => {
                 let layer = add_layer(
@@ -1852,6 +2110,7 @@ impl Preset {
                     Point::new(-520.0, 480.0),
                     false,
                 );
+                coloured.push(layer);
                 let mask = math(
                     &mut graph,
                     "math_remap",
@@ -1933,15 +2192,33 @@ impl Preset {
             }
             None => colour,
         };
+        let finish = FINISHES.iter().find(|(name, _)| *name == self.name);
+        let (colour, rough, height, occlusion) = match finish {
+            Some((_, finish)) => {
+                let [colour, rough, height, shade] =
+                    add_finish(&mut graph, finish, colour, height, params.seed);
+                (colour, rough, height, Some(shade))
+            }
+            None => (colour, rough, height, None),
+        };
+        let right = match (finish.is_some(), self.vary.is_some()) {
+            (true, _) => 1560.0,
+            (_, true) => 1040.0,
+            _ => 260.0,
+        };
         let output = graph.add_node(
             NodeKind::Output {
                 roughness: 0.5,
                 metallic: self.metallic,
                 height: 0.5,
                 ao: 1.0,
-                options: OutputOptions::default(),
+                options: OutputOptions {
+                    relief_depth: finish
+                        .map_or(OutputOptions::default().relief_depth, |(_, f)| f.depth),
+                    ..OutputOptions::default()
+                },
             },
-            Point::new(if self.vary.is_some() { 1040.0 } else { 260.0 }, -20.0),
+            Point::new(right, -20.0),
         );
         // Pattern ops: 0 = colour, 1 = value (relief).
         graph.connect(base, 0, shade, 0);
@@ -1957,6 +2234,12 @@ impl Preset {
         graph.connect(colour, 0, output, 0);
         graph.connect(rough, 0, output, 1);
         graph.connect(height, 0, output, 3);
+        if let Some(occlusion) = occlusion {
+            graph.connect(occlusion, 0, output, 4);
+        }
+        if let Some((_, gain, saturation)) = ALBEDO.iter().find(|(name, ..)| *name == self.name) {
+            calibrate(&mut graph, &coloured, *gain, *saturation);
+        }
         graph
     }
 }
@@ -2086,5 +2369,104 @@ mod varied_tests {
             .find(|l| l.to == cells.id && l.input == 1)
             .expect("the cell-id input must be wired to the brick pattern");
         assert_eq!(link.output, 2, "the pattern's Variation output");
+    }
+
+    /// Mean luminance (linear) of a baked preset.
+    fn luminance(name: &str) -> f32 {
+        let preset = presets().iter().find(|p| p.name == name).unwrap();
+        let mut graph = preset.build(&PresetParams::default());
+        graph.resolution = 128;
+        crate::uikit::nature::surface::mean_luminance(&graph.bake().unwrap().base)
+    }
+
+    #[test]
+    fn hollows_of_finished_materials_are_shaded_but_never_black() {
+        for (name, _) in FINISHES {
+            let preset = presets().iter().find(|p| p.name == *name).expect(name);
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = 256;
+            let darkest = graph.bake().expect("bakes").ao.into_iter().min().unwrap();
+            assert!((40..180).contains(&darkest), "{name}: {darkest}");
+        }
+    }
+
+    #[test]
+    fn relief_is_as_steep_at_every_resolution_and_follows_its_depth() {
+        let preset = presets().iter().find(|p| p.name == "Oak Bark").unwrap();
+        // The mean lean of the surface, in degrees.
+        let lean = |resolution: u32, depth: Option<f32>| {
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = resolution;
+            for node in &mut graph.nodes {
+                if let (NodeKind::Output { options, .. }, Some(depth)) = (&mut node.kind, depth) {
+                    options.relief_depth = depth;
+                }
+            }
+            let normal = graph.bake().expect("bakes").normal_rgba8(false);
+            let up = |p: &[u8]| (f32::from(p[2]) / 127.5 - 1.0).clamp(0.0, 1.0).acos();
+            normal.chunks(4).map(up).sum::<f32>().to_degrees() / (resolution * resolution) as f32
+        };
+        let (small, large) = (lean(256, None), lean(1024, None));
+        assert!(small > 8.0, "{small}");
+        assert!(
+            large > small * 0.9,
+            "more pixels flatten it: {small} {large}"
+        );
+        assert!(lean(256, Some(0.002)) < small * 0.4);
+    }
+
+    #[test]
+    fn finished_materials_are_smoother_on_the_ridges_than_in_the_hollows() {
+        for (name, _) in FINISHES {
+            let preset = presets().iter().find(|p| p.name == *name).expect(name);
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = 256;
+            let baked = graph.bake().expect("bakes");
+            let mut spots: Vec<(u8, u8)> = baked
+                .height
+                .iter()
+                .copied()
+                .zip(baked.roughness.iter().copied())
+                .collect();
+            spots.sort_unstable();
+            let mean = |part: &[(u8, u8)]| {
+                part.iter().map(|(_, r)| f32::from(*r) / 255.0).sum::<f32>() / part.len() as f32
+            };
+            let fifth = spots.len() / 5;
+            let (hollow, ridge) = (mean(&spots[..fifth]), mean(&spots[spots.len() - fifth..]));
+            assert!(hollow - ridge > 0.06, "{name}: {hollow:.2} {ridge:.2}");
+        }
+    }
+
+    #[test]
+    fn natural_materials_reflect_like_the_real_thing() {
+        for (name, low, high) in [
+            ("Dirt", 0.10, 0.20),
+            ("Cliff Granite", 0.14, 0.30),
+            ("Trodden Path", 0.08, 0.18),
+            ("Damp Path", 0.045, 0.10),
+            ("Dead Grass", 0.07, 0.16),
+            ("Mud", 0.04, 0.08),
+            ("Moss", 0.05, 0.10),
+            ("Bark", 0.07, 0.16),
+            ("Basalt Columns", 0.04, 0.10),
+            ("Lawn Grass", 0.05, 0.12),
+            ("Meadow Grass", 0.06, 0.13),
+            ("Dry Grass", 0.13, 0.26),
+            ("Tall Wild Grass", 0.06, 0.13),
+            ("Pine Needles", 0.05, 0.12),
+            ("Forest Floor", 0.07, 0.15),
+            ("Rich Soil", 0.06, 0.13),
+            ("Forest Mud", 0.04, 0.08),
+            ("Oak Bark", 0.08, 0.16),
+            ("Pine Bark", 0.08, 0.16),
+            ("Birch Bark", 0.3, 0.55),
+        ] {
+            let light = luminance(name);
+            assert!(
+                (low..=high).contains(&light),
+                "{name}: {light:.3} is not in {low}..{high}"
+            );
+        }
     }
 }

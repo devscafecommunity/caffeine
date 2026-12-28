@@ -160,6 +160,11 @@ pub const PROJECT_CLOSE: UiId = UiId::fixed("project.manager.close");
 pub const PROJECT_TAB_CREATE: UiId = UiId::fixed("project.manager.tab.create");
 pub const PROJECT_TAB_RECENT: UiId = UiId::fixed("project.manager.tab.recent");
 pub const PROJECT_TAB_BROWSE: UiId = UiId::fixed("project.manager.tab.browse");
+pub const PROJECT_TAB_EXAMPLES: UiId = UiId::fixed("project.manager.tab.examples");
+pub const EXAMPLE_BUILD_PROGRESS: UiId = UiId::fixed("project.example.progress");
+pub const EXAMPLE_BUILD_STOP: UiId = UiId::fixed("project.example.stop");
+pub const ALIGN_WITH_VIEW: UiId = UiId::fixed("editor.menu.scene.align_with_view");
+pub const VIEW_FROM_SELECTION: UiId = UiId::fixed("editor.menu.scene.view_from_selection");
 pub const PROJECT_NAME: UiId = UiId::fixed("project.create.name");
 pub const PROJECT_LOCATION: UiId = UiId::fixed("project.create.location");
 pub const PROJECT_CREATE: UiId = UiId::fixed("project.create.submit");
@@ -348,10 +353,14 @@ pub const TP_UP: UiId = UiId::fixed("terrain_paint.layer.up");
 pub const TP_DOWN: UiId = UiId::fixed("terrain_paint.layer.down");
 pub const TP_NAME: UiId = UiId::fixed("terrain_paint.layer.name");
 pub const TP_ALBEDO: UiId = UiId::fixed("terrain_paint.layer.albedo");
+pub const TP_NORMAL: UiId = UiId::fixed("terrain_paint.layer.normal");
+pub const TP_ORM: UiId = UiId::fixed("terrain_paint.layer.orm");
+pub const TP_USE_ASSET: UiId = UiId::fixed("terrain_paint.layer.use_asset");
 pub const TP_RESOLUTION: UiId = UiId::fixed("terrain_paint.layer.resolution");
 pub const TP_LOCKED: UiId = UiId::fixed("terrain_paint.layer.locked");
 pub const TP_TILE: UiId = UiId::fixed("terrain_paint.layer.tile");
 pub const TP_ROTATION: UiId = UiId::fixed("terrain_paint.layer.rotation");
+pub const TP_DEPTH: UiId = UiId::fixed("terrain_paint.layer.depth");
 pub const TP_TINT_R: UiId = UiId::fixed("terrain_paint.layer.tint_r");
 pub const TP_TINT_G: UiId = UiId::fixed("terrain_paint.layer.tint_g");
 pub const TP_TINT_B: UiId = UiId::fixed("terrain_paint.layer.tint_b");
@@ -593,6 +602,7 @@ pub const NATUREGEN_QUALITY: UiId = UiId::fixed("naturegen.quality");
 pub const NATUREGEN_NAME: UiId = UiId::fixed("naturegen.name");
 pub const NATUREGEN_EXPORT: UiId = UiId::fixed("naturegen.export");
 pub const NATUREGEN_PLACE: UiId = UiId::fixed("naturegen.place");
+pub const NATUREGEN_CARD: UiId = UiId::fixed("naturegen.bake_card");
 pub const NATUREGEN_STATS: UiId = UiId::fixed("naturegen.stats");
 pub const SHOW_NATURE_GENERATOR: UiId = UiId::fixed("editor.menu.view.nature_generator");
 pub const NATUREGEN_CANVAS: UiId = UiId::fixed("naturegen.canvas");
@@ -1214,6 +1224,16 @@ pub fn project_template(index: usize) -> UiId {
     UiId::dynamic(format!("project.create.template.{index}"))
 }
 
+/// Opens the built copy of an example project.
+pub fn project_example_open(index: usize) -> UiId {
+    UiId::dynamic(format!("project.example.open.{index}"))
+}
+
+/// Builds an example project.
+pub fn project_example_build(index: usize) -> UiId {
+    UiId::dynamic(format!("project.example.build.{index}"))
+}
+
 pub fn project_recent_row(index: usize) -> UiId {
     UiId::dynamic(format!("project.recent.row.{index}"))
 }
@@ -1374,6 +1394,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: NATUREGEN_EXPORT,
         description: "Writes one .obj per part and the .nature recipe into the project's nature folder.",
+        kind: "button",
+    },
+    UiMeta {
+        id: NATUREGEN_CARD,
+        description: "Bakes the model, seen from the front in eight variations, into a cut-out material for crowns.",
         kind: "button",
     },
     UiMeta {
@@ -1958,7 +1983,7 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: TP_ADD_ASSET,
-        description: "Terrain Paint: Adds a layer whose picture is the asset selected in the Assets panel.",
+        description: "Terrain Paint: Adds a layer dressed with the material or picture selected in the Assets panel.",
         kind: "button",
     },
     UiMeta {
@@ -1980,6 +2005,21 @@ pub const CATALOG: &[UiMeta] = &[
         id: TP_NAME,
         description: "Terrain Paint: The selected layer's name.",
         kind: "text_input",
+    },
+    UiMeta {
+        id: TP_NORMAL,
+        description: "Terrain Paint: The normal map of the selected layer; its alpha channel is the height.",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: TP_ORM,
+        description: "Terrain Paint: The occlusion/roughness/metallic map of the selected layer; the ground takes its roughness from the green channel.",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: TP_USE_ASSET,
+        description: "Terrain Paint: Dresses the selected layer with the material or picture selected in Assets.",
+        kind: "button",
     },
     UiMeta {
         id: TP_ALBEDO,
@@ -2004,6 +2044,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: TP_ROTATION,
         description: "Terrain Paint: Turns the layer's picture on the ground, degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_DEPTH,
+        description: "Terrain Paint: Metres of the layer's relief seen as volume near the camera; 0 keeps the picture flat.",
         kind: "slider",
     },
     UiMeta {
@@ -3715,6 +3760,41 @@ pub const CATALOG: &[UiMeta] = &[
         id: PROJECT_TAB_BROWSE,
         description: "Project manager tab for scanning a folder.",
         kind: "pane_tab",
+    },
+    UiMeta {
+        id: PROJECT_TAB_EXAMPLES,
+        description: "Project manager tab with the example projects.",
+        kind: "pane_tab",
+    },
+    UiMeta {
+        id: UiId::fixed("project.example.open"),
+        description: "Opens the copy of an example that was already built; examples use the .N suffix.",
+        kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("project.example.build"),
+        description: "Builds an example project with the editor's own tools; examples use the .N suffix.",
+        kind: "button",
+    },
+    UiMeta {
+        id: EXAMPLE_BUILD_PROGRESS,
+        description: "Progress of the example project being built.",
+        kind: "progress",
+    },
+    UiMeta {
+        id: EXAMPLE_BUILD_STOP,
+        description: "Stops building the example, or closes the message when a step failed.",
+        kind: "button",
+    },
+    UiMeta {
+        id: ALIGN_WITH_VIEW,
+        description: "Moves the selected entity to the viewport's point of view (cameras and lights).",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: VIEW_FROM_SELECTION,
+        description: "Moves the viewport to where the selected entity stands and looks.",
+        kind: "menu_item",
     },
     UiMeta {
         id: PROJECT_NAME,

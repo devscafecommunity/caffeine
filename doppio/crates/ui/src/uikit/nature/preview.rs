@@ -76,6 +76,12 @@ pub fn render(model: &NatureModel, width: u32, height: u32, view: View) -> Vec<u
         for part in &model.parts {
             let card = matches!(part.material, MaterialSpec::Cards(_));
             for tri in part.indices.chunks_exact(3) {
+                // The paint of the first corner: baked shade and the tint of each leaf.
+                let paint = part
+                    .colors
+                    .get(tri[0] as usize)
+                    .copied()
+                    .unwrap_or([1.0; 4]);
                 let ids = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
                 let pts: Vec<Option<(f32, f32, f32)>> =
                     ids.iter().map(|i| project(part.positions[*i])).collect();
@@ -134,9 +140,9 @@ pub fn render(model: &NatureModel, width: u32, height: u32, view: View) -> Vec<u
                         let shade = (lambert * sky).clamp(0.0, 1.2);
                         depth[y * w + x] = z;
                         color[y * w + x] = [
-                            (part.preview[0] * shade).min(1.0),
-                            (part.preview[1] * shade).min(1.0),
-                            (part.preview[2] * shade).min(1.0),
+                            (part.preview[0] * paint[0] * shade).min(1.0),
+                            (part.preview[1] * paint[1] * shade).min(1.0),
+                            (part.preview[2] * paint[2] * shade).min(1.0),
                         ];
                     }
                 }

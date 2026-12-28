@@ -2045,6 +2045,15 @@ TEST_CASE("C API terrain layers: a palette, painting, auto-layering, removal and
     CHECK(std::string(layer.name) == "Grass");
     CHECK(layer.texels == info.map_x * info.map_z);  // everything is layer 0 to start with
     CHECK(caffeine_session_terrain_palette_layer(session, entity, 99, &layer) == CAFFEINE_NOT_FOUND);
+    char orm[256] = "?";
+    REQUIRE(caffeine_session_terrain_palette_orm(session, entity, 0, orm, sizeof(orm)) == CAFFEINE_OK);
+    CHECK(std::string(orm).empty());
+    CHECK(caffeine_session_terrain_palette_orm(session, entity, 99, orm, sizeof(orm)) == CAFFEINE_NOT_FOUND);
+    float depth = -1.0f;
+    REQUIRE(caffeine_session_terrain_palette_depth(session, entity, 0, &depth) == CAFFEINE_OK);
+    CHECK(depth == 0.0f);  // flat unless asked
+    CHECK(caffeine_session_terrain_palette_depth(session, entity, 99, &depth) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_session_terrain_palette_depth(session, entity, 0, nullptr) == CAFFEINE_INVALID_ARGUMENT);
 
     // Add a fifth layer by text; fewer layers than the palette has is refused.
     size_t needed = 0;

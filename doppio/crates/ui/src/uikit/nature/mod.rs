@@ -10,6 +10,9 @@
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
 pub mod bake;
+pub mod card;
+pub mod colonize;
+pub mod foliage;
 pub mod graph;
 pub mod mesh;
 pub mod ops;
@@ -409,6 +412,80 @@ fn rock(
     g
 }
 
+/// A rock with geology: a lumpy base, then bedding planes (`strata`) and/or blocks split by cracks (`fracture`).
+fn geological_rock(
+    size: [f32; 3],
+    strata: Option<(f32, f32)>,
+    fracture: Option<(f32, f32)>,
+    stone: &str,
+    seed: f32,
+) -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let row = 0.0;
+    let ico = g.add_with("icosphere", at(0.0, row), &[("detail", 5.0)]);
+    let lump = g.add_with(
+        "noise_displace",
+        at(1.0, row),
+        &[("amount", 0.42), ("frequency", 1.4), ("seed", seed)],
+    );
+    let cut = g.add_with(
+        "cut_planes",
+        at(2.0, row),
+        &[("count", 9.0), ("depth", 0.7), ("seed", seed + 3.0)],
+    );
+    let mut nodes = vec![ico, lump, cut];
+    let mut col = 3.0;
+    if let Some((layers, depth)) = strata {
+        nodes.push(g.add_with(
+            "strata",
+            at(col, row),
+            &[("layers", layers), ("amount", depth), ("seed", seed + 5.0)],
+        ));
+        col += 1.0;
+    }
+    if let Some((blocks, depth)) = fracture {
+        nodes.push(g.add_with(
+            "fracture",
+            at(col, row),
+            &[
+                ("frequency", blocks),
+                ("amount", depth),
+                ("seed", seed + 7.0),
+            ],
+        ));
+        col += 1.0;
+    }
+    let grain = g.add_with(
+        "noise_displace",
+        at(col, row),
+        &[
+            ("amount", 0.04),
+            ("frequency", 8.0),
+            ("octaves", 2.0),
+            ("seed", seed + 9.0),
+        ],
+    );
+    let base = g.add_with("flat_base", at(col + 1.0, row), &[("amount", 0.4)]);
+    let scale = g.add_with(
+        "transform",
+        at(col + 2.0, row),
+        &[
+            ("sx", size[0] * 0.5),
+            ("sy", size[1] * 0.5),
+            ("sz", size[2] * 0.5),
+        ],
+    );
+    let shade = g.add_with("shade", at(col + 3.0, row), &[("mode", 2.0)]);
+    let uvs = g.add_with("uv_box", at(col + 4.0, row), &[("scale", 0.5)]);
+    let ground = g.add("ground", at(col + 5.0, row));
+    nodes.extend([grain, base, scale, shade, uvs, ground]);
+    chain(&mut g, &nodes);
+    let p = part(&mut g, col + 6.0, 0.0, "rock", stone);
+    assert!(g.connect(ground, 0, p, 0));
+    finish(&mut g, col + 7.0, &[p]);
+    g
+}
+
 /// Moss: points scattered on the up-facing surface, a small blob instanced on each.
 fn moss(
     g: &mut NatureGraph,
@@ -537,6 +614,11 @@ struct TreeSpec {
     leaf_droop: f32,
     /// Leaves per node of a twig.
     cluster: f32,
+    /// Conifers: branches off their whorl, and sprays that hang.
+    loose: f32,
+    hang: f32,
+    /// How dark the thin twigs are next to the bark of the trunk.
+    young: f32,
     bark: &'static str,
     foliage: &'static str,
     seed: f32,
@@ -571,6 +653,9 @@ impl Default for TreeSpec {
             fold: 0.5,
             leaf_droop: 0.35,
             cluster: 3.0,
+            loose: 0.0,
+            hang: 0.0,
+            young: 0.0,
             bark: "Bark · Oak",
             foliage: "Leaves · Broadleaf Sprigs (atlas)",
             seed: 1.0,
@@ -602,6 +687,7 @@ fn grow_node(g: &mut NatureGraph, row: f32, t: &TreeSpec) -> NodeId {
             ("shape", t.shape),
             ("flare", t.flare),
             ("reach", t.reach),
+            ("loose", t.loose),
         ],
     )
 }
@@ -620,6 +706,7 @@ fn leaves_node(g: &mut NatureGraph, position: Point, t: &TreeSpec) -> NodeId {
             ("fold", t.fold),
             ("droop", t.leaf_droop),
             ("cluster", t.cluster),
+            ("hang", t.hang),
             ("seed", t.seed),
         ],
     )
@@ -628,7 +715,11 @@ fn leaves_node(g: &mut NatureGraph, position: Point, t: &TreeSpec) -> NodeId {
 fn tree(t: TreeSpec) -> NatureGraph {
     let mut g = NatureGraph::new();
     let grow = grow_node(&mut g, 1.0, &t);
-    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", t.sides)]);
+    let tubes = g.add_with(
+        "tubes",
+        at(1.0, 0.0),
+        &[("sides", t.sides), ("young", t.young)],
+    );
     let trunk_part = part(&mut g, 2.0, 0.0, "trunk", t.bark);
     chain(&mut g, &[grow, tubes, trunk_part]);
     let mut parts = vec![trunk_part];
@@ -641,6 +732,213 @@ fn tree(t: TreeSpec) -> NatureGraph {
     }
     finish(&mut g, 3.0, &parts);
     g
+}
+
+/// What a separately built tree is made of. Each stage has its own node settings; wood, shoots and leaves are three
+/// parts with a material each.
+struct StagedTree<'a> {
+    grow: &'a [(&'a str, f32)],
+    twigs: &'a [(&'a str, f32)],
+    sites: &'a [(&'a str, f32)],
+    leaf: &'a [(&'a str, f32)],
+    bark: &'a str,
+    foliage: &'a str,
+}
+
+/// Wood by space colonization, then shoots on the wood, leaf sites on the shoots and a leaf copied to the sites.
+fn staged_tree(t: StagedTree) -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let wood = g.add_with("colony", at(0.0, 0.0), t.grow);
+    let trunk_tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", 9.0)]);
+    let trunk_part = part(&mut g, 4.0, 0.0, "trunk", t.bark);
+    chain(&mut g, &[wood, trunk_tubes, trunk_part]);
+
+    let twigs = g.add_with("twigs", at(1.0, 1.5), t.twigs);
+    let twig_tubes = g.add_with("tubes", at(2.0, 1.5), &[("sides", 3.0)]);
+    let twig_part = part(&mut g, 4.0, 1.5, "branches", t.bark);
+    chain(&mut g, &[wood, twigs, twig_tubes, twig_part]);
+
+    let sites = g.add_with("leaf_sites", at(2.0, 3.0), t.sites);
+    let leaf = g.add_with("leaf", at(2.0, 4.5), t.leaf);
+    let place = g.add_with(
+        "place_leaves",
+        at(3.0, 3.5),
+        &[("budget", 42000.0), ("shade", 0.45), ("round", 0.5)],
+    );
+    let leaf_part = part(&mut g, 4.0, 3.5, "leaves", t.foliage);
+    assert!(g.connect(twigs, 0, sites, 0));
+    assert!(g.connect(leaf, 0, place, 0));
+    assert!(g.connect(sites, 0, place, 1));
+    assert!(g.connect(place, 0, leaf_part, 0));
+    // A picture with several leaves is wired to Place Leaves too, which picks a cell for each.
+    if t.foliage.contains("atlas") {
+        let picture = g
+            .links
+            .iter()
+            .find(|l| l.to == leaf_part && l.input == 1)
+            .map(|l| l.from)
+            .expect("the part has a material");
+        assert!(g.connect(picture, 0, place, 2));
+    }
+    finish(&mut g, 5.0, &[trunk_part, twig_part, leaf_part]);
+    g
+}
+
+/// What a twig for a card is made of.
+struct Twig<'a> {
+    shoot: &'a [(&'a str, f32)],
+    sites: &'a [(&'a str, f32)],
+    leaf: &'a [(&'a str, f32)],
+    variation: f32,
+    bark: &'a str,
+    /// How dark the wood is next to its bark material.
+    young: f32,
+}
+
+/// A shoot with leaves turned to the viewer, ready for Bake Card. `foliage` adds the material node of the leaves.
+fn twig(t: Twig, foliage: impl Fn(&mut NatureGraph) -> NodeId) -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let shoot = g.add_with("shoot", at(0.0, 0.0), t.shoot);
+    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", 5.0), ("young", t.young)]);
+    let wood = part(&mut g, 3.0, 0.0, "branches", t.bark);
+    chain(&mut g, &[shoot, tubes, wood]);
+    let sites = g.add_with("leaf_sites", at(1.0, 1.5), t.sites);
+    let leaf = g.add_with("leaf", at(1.0, 3.0), t.leaf);
+    let place = g.add_with(
+        "place_leaves",
+        at(2.0, 2.0),
+        &[
+            ("variation", t.variation),
+            ("shade", 0.15),
+            ("budget", 60000.0),
+        ],
+    );
+    let leaves = g.add_with(
+        "part",
+        at(3.0, 2.0),
+        &[("name", ops::part_name_index("leaves"))],
+    );
+    let picture = foliage(&mut g);
+    assert!(g.connect(shoot, 0, sites, 0));
+    assert!(g.connect(leaf, 0, place, 0));
+    assert!(g.connect(sites, 0, place, 1));
+    assert!(g.connect(place, 0, leaves, 0));
+    assert!(g.connect(picture, 0, leaves, 1));
+    finish(&mut g, 4.0, &[wood, leaves]);
+    g
+}
+
+fn fallen_leaves() -> NatureGraph {
+    let mut g = NatureGraph::new();
+    let mut parts = Vec::new();
+    for (k, (name, material, count, fold)) in [
+        ("ground", "Leaves · Fallen Oak", 46.0, 0.45),
+        ("body", "Leaves · Fallen Beech", 38.0, 0.75),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = k as f32 * 2.5;
+        let leaf = g.add_with(
+            "leaf",
+            at(0.0, row),
+            &[
+                ("outline", 0.0),
+                ("length", 0.095),
+                ("width", 0.8),
+                ("fold", fold),
+                ("droop", 0.5),
+                ("stalk", 0.0),
+                ("rows", 4.0),
+            ],
+        );
+        let points = g.add_with(
+            "ground_points",
+            at(0.0, row + 1.2),
+            &[
+                ("count", count),
+                ("radius", 0.75),
+                ("seed", 3.0 + k as f32 * 11.0),
+            ],
+        );
+        let place = g.add_with(
+            "place_leaves",
+            at(1.0, row),
+            &[("variation", 1.0), ("shade", 0.0), ("round", 0.0)],
+        );
+        let p = part(&mut g, 2.0, row, name, material);
+        assert!(g.connect(leaf, 0, place, 0));
+        assert!(g.connect(points, 0, place, 1));
+        assert!(g.connect(place, 0, p, 0));
+        parts.push(p);
+    }
+    finish(&mut g, 3.0, &parts);
+    g
+}
+
+fn leafy_twig(picture: &'static str, seed: f32) -> NatureGraph {
+    twig(
+        Twig {
+            shoot: &[
+                ("shoots", 7.0),
+                ("shoot_length", 0.68),
+                ("shoot_angle", 50.0),
+                ("start", 0.12),
+                ("seed", seed),
+            ],
+            sites: &[
+                ("arrangement", 0.0),
+                ("density", 26.0),
+                ("angle", 52.0),
+                ("light", 0.85),
+                ("start", 0.08),
+                ("face", 1.0),
+                ("seed", seed),
+            ],
+            leaf: &[
+                ("outline", 0.0),
+                ("length", 0.125),
+                ("width", 0.8),
+                ("fold", 0.28),
+                ("droop", 0.35),
+                ("rows", 4.0),
+            ],
+            variation: 0.7,
+            bark: "Bark · Oak",
+            young: 0.0,
+        },
+        |g| material_node_at(g, picture, at(2.0, 3.5)),
+    )
+}
+
+fn needle_twig(
+    shoot: &[(&str, f32)],
+    sites: &[(&str, f32)],
+    leaf: &[(&str, f32)],
+    rgb: [f32; 3],
+) -> NatureGraph {
+    twig(
+        Twig {
+            shoot,
+            sites,
+            leaf,
+            variation: 0.8,
+            bark: "Bark · Pine",
+            young: 0.7,
+        },
+        |g| {
+            g.add_with(
+                "mat_solid",
+                at(2.0, 3.5),
+                &[
+                    ("r", rgb[0]),
+                    ("g", rgb[1]),
+                    ("b", rgb[2]),
+                    ("roughness", 0.55),
+                ],
+            )
+        },
+    )
 }
 
 fn oak() -> TreeSpec {
@@ -669,7 +967,7 @@ fn oak() -> TreeSpec {
 
 fn ancient_oak() -> NatureGraph {
     let t = TreeSpec {
-        height: 11.0,
+        height: 12.0,
         trunk: 0.62,
         branches: 5.0,
         angle: 60.0,
@@ -678,7 +976,7 @@ fn ancient_oak() -> NatureGraph {
         taper: 0.78,
         gnarl: 0.55,
         droop: 0.28,
-        start: 0.22,
+        start: 0.4,
         scaffold: 4.0,
         lift: 0.25,
         shape: 3.0,
@@ -873,6 +1171,110 @@ pub fn presets() -> Vec<NaturePreset> {
             },
         ),
         p(
+            "Layered Cliff",
+            "Rocks",
+            "Sedimentary rock: tilted bands, harder layers standing proud.",
+            Quality::Balanced,
+            || geological_rock([2.2, 1.7, 1.5], Some((9.0, 0.45)), None, "Rock · Cliff Granite", 4.0),
+        ),
+        p(
+            "Fractured Granite",
+            "Rocks",
+            "Blocky granite split by cracks.",
+            Quality::Balanced,
+            || geological_rock([1.9, 1.3, 1.6], None, Some((2.6, 0.55)), "Rock · Cliff Granite", 11.0),
+        ),
+        p(
+            "Broadleaf Twig",
+            "Twigs",
+            "A shoot with oval leaves. Bake Card turns it into the picture a crown is filled with.",
+            Quality::Balanced,
+            || leafy_twig("Leaves · Green", 4.0),
+        ),
+        p(
+            "Autumn Twig",
+            "Twigs",
+            "The same shoot in autumn. Bake Card turns it into a picture for crowns.",
+            Quality::Balanced,
+            || leafy_twig("Leaves · Autumn", 9.0),
+        ),
+        p(
+            "Fir Spray",
+            "Twigs",
+            "A flat spray of short needles, for firs and spruces. Meant for Bake Card.",
+            Quality::Balanced,
+            || {
+                needle_twig(
+                    &[("shoots", 15.0), ("shoot_length", 0.66), ("shoot_angle", 52.0), ("bend", 0.15), ("depth", 0.3), ("start", 0.1), ("uneven", 0.7), ("seed", 2.0)],
+                    &[("arrangement", 3.0), ("density", 420.0), ("angle", 50.0), ("light", 0.6), ("start", 0.02), ("budget", 16000.0), ("face", 1.0), ("seed", 2.0)],
+                    &[("outline", 1.0), ("length", 0.021), ("width", 0.085), ("fold", 0.0), ("droop", 0.1), ("stalk", 0.0)],
+                    [0.19, 0.29, 0.15],
+                )
+            },
+        ),
+        p(
+            "Pine Tuft",
+            "Twigs",
+            "Long needles in tufts at the ends of a shoot, for pines. Meant for Bake Card.",
+            Quality::Balanced,
+            || {
+                needle_twig(
+                    &[("shoots", 8.0), ("shoot_length", 0.6), ("shoot_angle", 38.0), ("bend", 0.25), ("depth", 0.4), ("start", 0.35), ("seed", 6.0)],
+                    &[("arrangement", 3.0), ("density", 260.0), ("angle", 38.0), ("light", 0.5), ("start", 0.35), ("budget", 9000.0), ("face", 1.0), ("seed", 6.0)],
+                    &[("outline", 1.0), ("length", 0.12), ("width", 0.03), ("fold", 0.0), ("droop", 0.25), ("stalk", 0.0), ("rows", 3.0)],
+                    [0.22, 0.32, 0.15],
+                )
+            },
+        ),
+        p(
+            "Natural Oak",
+            "Trees",
+            "Wood by space colonization, then shoots, then leaves: three parts, each with its own material.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 8.0), ("uneven", 0.7), ("leader", 0.5), ("seed", 5.0)],
+                    twigs: &[("density", 6.0), ("budget", 1500.0), ("seed", 5.0)],
+                    sites: &[("density", 9.0), ("budget", 6000.0), ("seed", 5.0)],
+                    leaf: &[("outline", 0.0), ("length", 0.62), ("width", 0.8), ("fold", 0.15), ("stalk", 0.0)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Broadleaf Sprigs (atlas)",
+                })
+            },
+        ),
+        p(
+            "Orchard Tree",
+            "Trees",
+            "A low, wide, twisted crown on a short thick trunk, with gaps for the light.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("masses", 7.0), ("uneven", 0.7), ("leader", 0.25), ("seed", 9.0)],
+                    twigs: &[("density", 7.0), ("length", 0.38), ("budget", 1500.0), ("seed", 9.0)],
+                    sites: &[("density", 20.0), ("budget", 15000.0), ("seed", 9.0)],
+                    leaf: &[("outline", 0.0), ("length", 0.18), ("width", 0.8)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Green",
+                })
+            },
+        ),
+        p(
+            "Young Tree",
+            "Trees",
+            "The Natural Oak at 15 years: the age sets the size and thickness by a growth curve, the leaves stay the same size.",
+            Quality::Balanced,
+            || {
+                staged_tree(StagedTree {
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 6.0), ("uneven", 0.6), ("leader", 0.6), ("seed", 5.0)],
+                    twigs: &[("length", 0.3), ("seed", 5.0)],
+                    sites: &[("density", 18.0), ("budget", 15000.0), ("seed", 5.0)],
+                    leaf: &[("length", 0.14)],
+                    bark: "Bark · Oak",
+                    foliage: "Leaves · Green",
+                })
+            },
+        ),
+        p(
             "Cut Stone",
             "Rocks",
             "An angular rock with flat cleaved faces.",
@@ -1038,10 +1440,10 @@ pub fn presets() -> Vec<NaturePreset> {
                     height: 12.0,
                     trunk: 0.28,
                     levels: 3.0,
-                    branches: 6.0,
+                    branches: 7.0,
                     angle: 70.0,
                     length_ratio: 0.28,
-                    radius_ratio: 0.45,
+                    radius_ratio: 0.28,
                     taper: 0.95,
                     gnarl: 0.08,
                     droop: 0.7,
@@ -1049,14 +1451,16 @@ pub fn presets() -> Vec<NaturePreset> {
                     flare: 0.5,
                     reach: 0.55,
                     segments: 3000.0,
-                    leaf_density: 16.0,
-                    leaf_size: 0.6,
-                    leaf_budget: 34000.0,
+                    leaf_density: 24.0,
+                    leaf_size: 0.46,
+                    leaf_budget: 52000.0,
                     fold: 0.3,
                     leaf_droop: 0.35,
                     bark: "Bark · Pine",
                     foliage: "Leaves · Conifer Sprays (atlas)",
                     seed: 9.0,
+                    loose: 0.9,
+                    hang: 0.7,
                     ..TreeSpec::default()
                 })
             },
@@ -1083,10 +1487,11 @@ pub fn presets() -> Vec<NaturePreset> {
                     flare: 0.3,
                     reach: 0.12,
                     segments: 2600.0,
-                    leaf_density: 16.0,
-                    leaf_size: 0.36,
+                    leaf_density: 26.0,
+                    leaf_size: 0.4,
                     leaf_budget: 32000.0,
                     bark: "Bark · Birch",
+                    young: 1.0,
                     seed: 5.0,
                     ..TreeSpec::default()
                 })
@@ -1201,7 +1606,44 @@ pub fn presets() -> Vec<NaturePreset> {
             "Plants",
             "A tuft of grass blades.",
             Quality::Balanced,
-            || single_plant("blades", &[], "blades", "Leaves · Willow (narrow)"),
+            || {
+                single_plant(
+                    "blades",
+                    &[("count", 70.0), ("width", 0.011), ("height", 0.4), ("bend", 0.7)],
+                    "blades",
+                    "Leaves · Grass Blade",
+                )
+            },
+        ),
+        p(
+            "Meadow Patch",
+            "Plants",
+            "A square metre of real grass: hundreds of thin blades, some of them dry.",
+            Quality::Balanced,
+            || {
+                single_plant(
+                    "blades",
+                    &[
+                        ("count", 260.0),
+                        ("height", 0.3),
+                        ("width", 0.009),
+                        ("spread", 0.6),
+                        ("bend", 0.8),
+                        ("segments", 3.0),
+                        ("seed", 8.0),
+                        ("dry", 0.15),
+                    ],
+                    "blades",
+                    "Leaves · Grass Blade",
+                )
+            },
+        ),
+        p(
+            "Fallen Leaves",
+            "Plants",
+            "Dry leaves lying on the ground, curled and tilted. Two kinds, each with its own texture.",
+            Quality::Balanced,
+            fallen_leaves,
         ),
         p(
             "Tall Grass",
@@ -1212,15 +1654,16 @@ pub fn presets() -> Vec<NaturePreset> {
                 single_plant(
                     "blades",
                     &[
-                        ("count", 48.0),
-                        ("height", 0.9),
-                        ("width", 0.06),
+                        ("count", 70.0),
+                        ("height", 0.85),
+                        ("width", 0.013),
+                        ("dry", 0.2),
                         ("spread", 0.35),
                         ("bend", 0.8),
                         ("seed", 4.0),
                     ],
                     "blades",
-                    "Leaves · Willow (narrow)",
+                    "Leaves · Grass Blade",
                 )
             },
         ),
@@ -1229,7 +1672,7 @@ pub fn presets() -> Vec<NaturePreset> {
             "Plants",
             "A rosette of arching fronds.",
             Quality::Balanced,
-            || single_plant("fronds", &[], "fronds", "Leaves · Willow (narrow)"),
+            || single_plant("fronds", &[], "fronds", "Leaves · Fern Frond"),
         ),
         p(
             "Fern Patch",
@@ -1249,7 +1692,7 @@ pub fn presets() -> Vec<NaturePreset> {
                         ("seed", 3.0),
                     ],
                     "fronds",
-                    "Leaves · Willow (narrow)",
+                    "Leaves · Fern Frond",
                 )
             },
         ),

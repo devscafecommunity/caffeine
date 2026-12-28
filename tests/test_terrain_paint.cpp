@@ -546,3 +546,34 @@ TEST_CASE("Auto-layer - a region covers only its texels", "[terrain][paint]") {
     REQUIRE(record.region.minX == 10);
     REQUIRE(record.region.maxX == 30);
 }
+
+TEST_CASE("Terrain palette - a layer keeps its roughness picture", "[terrain][paint]") {
+    using namespace Caffeine::Terrain;
+    TerrainPalette palette;
+    std::string error;
+    REQUIRE(TerrainPalette::fromText("layer Mud\n  albedo a.png\n  normal a_n.png\n  orm a_orm.png\n", palette, &error));
+    REQUIRE(palette.find(0)->orm == "a_orm.png");
+    TerrainPalette again;
+    REQUIRE(TerrainPalette::fromText(palette.toText(), again, &error));
+    REQUIRE(*again.find(0) == *palette.find(0));
+    again.find(0)->orm.clear();
+    REQUIRE_FALSE(*again.find(0) == *palette.find(0));
+}
+
+TEST_CASE("Terrain palette - a layer keeps the depth of its relief", "[terrain][paint]") {
+    using namespace Caffeine::Terrain;
+    TerrainPalette palette;
+    std::string error;
+    REQUIRE(TerrainPalette::fromText("layer Leaves\n  normal a_n.png\n  depth 0.04\nlayer Dust\n", palette, &error));
+    REQUIRE(palette.find(0)->depthM == 0.04f);
+    REQUIRE(palette.find(1)->depthM == 0.0f);
+    TerrainPalette again;
+    REQUIRE(TerrainPalette::fromText(palette.toText(), again, &error));
+    REQUIRE(again == palette);
+    again.find(0)->depthM = 0.0f;
+    REQUIRE_FALSE(again == palette);
+    // A picture cannot stand in for real hills, and a negative depth is a mistake.
+    REQUIRE(TerrainPalette::fromText("layer A\n  depth 9\n", again, &error));
+    REQUIRE(again.find(0)->depthM == kMaxLayerDepthM);
+    REQUIRE_FALSE(TerrainPalette::fromText("layer A\n  depth -1\n", again, &error));
+}

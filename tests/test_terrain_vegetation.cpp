@@ -1,4 +1,5 @@
 #include "catch.hpp"
+#include "terrain/vegetation/CanopyMap.hpp"
 #include "terrain/vegetation/TerrainVegetation.hpp"
 #include "terrain/vegetation/VegetationSpecies.hpp"
 #include "terrain/vegetation/VegetationStroke.hpp"
@@ -832,4 +833,31 @@ TEST_CASE("Vegetation - a species keeps its slot materials and recipe hash throu
     REQUIRE(back.species()[0].recipeHash == 0x0123456789ABCDEFull);
     REQUIRE(back.species()[0].slotMaterials.size() == 2);
     REQUIRE(back.species()[0].adapt.size() == 1);
+}
+
+TEST_CASE("Canopy map - crowns hide the sky where they stand and nowhere else", "[terrain][vegetation][canopy]") {
+    using namespace Caffeine::Terrain;
+    CHECK(buildCanopyMap({}).empty());
+    CHECK(buildCanopyMap({{0.0f, 0.0f, 0.0f, 2.0f, 9.0f}}).empty());  // no leaves, no shade
+
+    const CanopyMap one = buildCanopyMap({{10.0f, -5.0f, 5.0f, 4.0f, 12.0f}});
+    const CanopyCell under = one.at(10.0f, -5.0f);
+    CHECK(under.cover > 0.4f);
+    CHECK(under.cover <= CanopyMap::kCrownOpacity);
+    CHECK(under.base == Approx(4.0f));
+    CHECK(under.top == Approx(12.0f));
+    CHECK(one.at(10.0f, 40.0f).cover == 0.0f);  // outside the map
+    CHECK(one.at(10.0f + 4.0f, -5.0f).cover < under.cover);
+
+    // A wood closes over what one tree leaves open, and never hides more than everything.
+    std::vector<CanopyCrown> wood;
+    for (int i = 0; i < 400; ++i) wood.push_back({static_cast<float>(i % 20) * 3.0f, static_cast<float>(i / 20) * 3.0f, 5.0f, 4.0f, 12.0f});
+    const CanopyMap closed = buildCanopyMap(wood);
+    CHECK(closed.at(30.0f, 30.0f).cover > 0.95f);
+    for (const CanopyCell& cell : closed.cells) CHECK((cell.cover >= 0.0f && cell.cover <= 1.0f));
+
+    // However wide the land, the map keeps its size.
+    const CanopyMap wide = buildCanopyMap({{-4000.0f, 0.0f, 6.0f, 3.0f, 10.0f}, {4000.0f, 0.0f, 6.0f, 3.0f, 10.0f}});
+    CHECK(wide.side <= CanopyMap::kMaxSide);
+    CHECK(wide.at(4000.0f, 0.0f).cover > 0.0f);
 }

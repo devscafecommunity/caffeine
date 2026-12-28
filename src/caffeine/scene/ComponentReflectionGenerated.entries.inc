@@ -123,7 +123,11 @@
             ref<T>("Enabled", [](T& c) -> auto& { return c.enabled; }),
             ref<T>("Preset Index", [](T& c) -> auto& { return c.presetIndex; }),
             ref<T>("Exposure", [](T& c) -> auto& { return c.exposure; }),
-            ref<T>("Custom Texture Path", [](T& c) -> auto& { return c.customTexturePath; })
+            ref<T>("Custom Texture Path", [](T& c) -> auto& { return c.customTexturePath; }),
+            ref<T>("Ground Bounce", [](T& c) -> auto& { return c.groundBounce; }),
+            ref<T>("Ground Color", [](T& c) -> auto& { return c.groundColor; }),
+            ref<T>("Canopy Shade", [](T& c) -> auto& { return c.canopyShade; }),
+            ref<T>("Canopy Color", [](T& c) -> auto& { return c.canopyColor; })
             });
         }(),
         [] {
@@ -190,7 +194,13 @@
             ref<T>("Lod Hysteresis", [](T& c) -> auto& { return c.lodHysteresis; }),
             ref<T>("Collision Sample Step", [](T& c) -> auto& { return c.collisionSampleStep; }),
             ref<T>("Build Collision Mesh", [](T& c) -> auto& { return c.buildCollisionMesh; }),
-            ref<T>("Terrain Data Path", [](T& c) -> auto& { return c.terrainDataPath; })
+            ref<T>("Terrain Data Path", [](T& c) -> auto& { return c.terrainDataPath; }),
+            ref<T>("Use Layers", [](T& c) -> auto& { return c.useLayers; }),
+            ref<T>("Palette Path", [](T& c) -> auto& { return c.palettePath; }),
+            ref<T>("Layer Map Path", [](T& c) -> auto& { return c.layerMapPath; }),
+            ref<T>("Layer Vram Budget Mb", [](T& c) -> auto& { return c.layerVramBudgetMb; }),
+            ref<T>("Use Vegetation", [](T& c) -> auto& { return c.useVegetation; }),
+            ref<T>("Vegetation Path", [](T& c) -> auto& { return c.vegetationPath; })
             });
         }(),
         [] {

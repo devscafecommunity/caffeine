@@ -67,6 +67,9 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uCloudShadowA;   // x strength (0 = off), y coverage, z density
     vec4 uCloudShadowB;   // xyz wind offset of the noise, w base altitude
     vec4 uCloudShadowC;   // xyz direction toward the sun, w top altitude
+    vec4 uGroundBounce;   // rgb light the ground sends up, w its share of the light from below
+    vec4 uCanopyMap;      // xz origin, cells per metre, cells a side
+    vec4 uCanopyShade;    // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
 } lights;
 
 layout(set = 3, binding = 1) uniform ShadowUBO {
@@ -421,18 +424,25 @@ vec3 iridescentWeight(Surface s, vec3 weight) {
     return mix(weight, film, s.iridescence);
 }
 
+// The colour of light that went through a leaf: it crossed the pigment, so it is more saturated and, as chlorophyll
+// lets green and yellow by, warmer than what the leaf reflects.
+vec3 transmittedColour(Surface s) {
+    float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+    vec3 saturated = max(mix(vec3(luma), s.albedo, 1.1), vec3(0.0));
+    return saturated * vec3(1.25, 1.05, 0.7);
+}
+
 // Direct light, returning diffuse and specular separately so blended surfaces can keep their
 // highlights at full strength.
 void shadeLight(Surface s, vec3 l, vec3 radiance, float occlusion, inout vec3 diffuseOut,
                 inout vec3 specularOut) {
     float NoLRaw = dot(s.n, l);
     if (s.translucency > 0.0) {
-        // Thin leaves pass light: the face turned away from the sun glows in the leaf colour
-        // (more so when the viewer looks toward the sun through it) instead of going black.
+        // Thin leaves pass light: the face turned away from the sun glows (more so when the viewer looks toward the sun
+        // through it) instead of going black.
         float through = max(-NoLRaw, 0.0);
-        float glow = pow(max(dot(s.v, -l), 0.0), 3.0);
-        vec3 tint = sqrt(max(s.albedo, vec3(0.0)));
-        diffuseOut += tint * s.albedo * s.translucency * (through * 0.55 + glow * 0.6) * radiance * occlusion;
+        float glow = pow(max(dot(s.v, -l), 0.0), 4.0);
+        diffuseOut += transmittedColour(s) * s.translucency * through * (1.2 + 1.2 * glow) * radiance * occlusion;
     }
     float NoL = max(NoLRaw, 0.0);
     if (NoL <= 0.0) return;
@@ -482,7 +492,46 @@ vec2 directionToEquirect(vec3 d) {
 vec3 sampleEnvironment(vec3 dir, float blur) {
     if (!environmentAvailable()) return lights.uIblColor.rgb;
     float lod = clamp(blur, 0.0, 1.0) * lights.uExtra.w;
-    return textureLod(uEnvironment, directionToEquirect(dir), lod).rgb * lights.uExtra.z;
+    vec2 uv = directionToEquirect(dir);
+    // The sampler repeats: without this, straight up blends with straight down in the small levels.
+    float halfRow = 0.5 / float(max(textureSize(uEnvironment, int(ceil(lod))).y, 1));
+    uv.y = clamp(uv.y, halfRow, 1.0 - halfRow);
+    return textureLod(uEnvironment, uv, lod).rgb * lights.uExtra.z;
+}
+
+// ---- The sky under trees: what the crowns over a point leave of its light, and in which colour.
+layout(std430, set = 2, binding = 16) readonly buffer CanopyCells {
+    vec4 cells[];  // share of the sky hidden, height the leaves begin at, height they end at
+} canopy;
+
+vec3 skyThroughCrowns(vec3 world) {
+    float strength = lights.uCanopyShade.w;
+    int side = int(lights.uCanopyMap.w);
+    if (strength <= 0.0 || side == 0) return vec3(1.0);
+    vec2 at = (world.xz - lights.uCanopyMap.xy) * lights.uCanopyMap.z - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 f = at - vec2(first);
+    vec3 sum = vec3(0.0);
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 off = ivec2(corner & 1, corner >> 1);
+        ivec2 p = first + off;
+        if (p.x < 0 || p.y < 0 || p.x >= side || p.y >= side) continue;
+        float w = (off.x == 1 ? f.x : 1.0 - f.x) * (off.y == 1 ? f.y : 1.0 - f.y);
+        vec3 cell = canopy.cells[p.y * side + p.x].xyz;
+        sum += w * vec3(cell.x, cell.x * cell.yz);
+    }
+    if (sum.x <= 0.001) return vec3(1.0);
+    vec2 leaves = sum.yz / sum.x;
+    // Inside the crowns the light comes back leaf by leaf; over them the sky is open.
+    float under = 1.0 - smoothstep(leaves.x, max(leaves.y, leaves.x + 0.1), world.y);
+    return mix(vec3(1.0), lights.uCanopyShade.rgb, strength * sum.x * under);
+}
+
+// Diffuse light from all round on a surface facing `n`. What faces down sees the ground, not the lower half of a sky picture.
+vec3 lightFromAround(vec3 n) {
+    vec3 sky = sampleEnvironment(n, 1.0);
+    float below = (0.5 - 0.5 * n.y) * clamp(lights.uGroundBounce.w, 0.0, 1.0);
+    return mix(sky, lights.uGroundBounce.rgb, below) * skyThroughCrowns(v_worldPos);
 }
 
 float interleavedGradientNoise(vec2 p) {
@@ -635,7 +684,7 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
 
     vec3 diffuse = vec3(0.0);
     if (diffuseIbl) {
-        vec3 irradiance = sampleEnvironment(s.n, 1.0);
+        vec3 irradiance = lightFromAround(s.n);
         diffuse = kd * irradiance * s.albedo * max(lights.uIblParams.x, 0.0) * s.ao;
         if (maxComponent(s.sheen) > 0.0) {
             diffuse += s.sheen * irradiance * s.ao * mix(0.08, 0.5, pow(1.0 - NoV, 3.0));
@@ -657,7 +706,8 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
         }
     }
     diffuseOut += diffuse;
-    specularOut += spec;
+    // What a surface under trees mirrors is leaves, not open sky.
+    specularOut += spec * skyThroughCrowns(v_worldPos);
 }
 
 // What shows through a transmissive surface: the opaque scene behind it, bent by refraction.
@@ -905,9 +955,14 @@ void main() {
     s.metallic = clamp(lights.uMetallic, 0.0, 1.0);
     s.roughness = clamp(lights.uRoughness, 0.0, 1.0);
     s.ao = 1.0;
+    // Where a translucent sheet lets light through: a leaf's veins are thicker than its blade.
+    float thinness = 1.0;
     if (lights.uFlags.w > 0.5) {
-        vec3 orm = texture(uOrm, uv).rgb;
+        vec4 orm = texture(uOrm, uv);
+        thinness = orm.a;
         s.ao = mix(1.0, clamp(orm.r, 0.0, 1.0), clamp(lights.uMaterialParams.y, 0.0, 1.0));
+        // The occlusion map and the height describe the same hollow: the darker one counts, not both, or cracks go black.
+        microAo = min(microAo / max(s.ao, 0.05), 1.0);
         s.roughness = clamp(orm.g, 0.0, 1.0);
         s.metallic = clamp(orm.b, 0.0, 1.0);
     }
@@ -954,7 +1009,17 @@ void main() {
     s.clearcoat = clamp(lights.uCoat.x, 0.0, 1.0);
     s.clearcoatRoughness = clamp(lights.uCoat.y, 0.0, 1.0);
     s.transmission = clamp(lights.uCoat.w, 0.0, 1.0) * (1.0 - s.metallic);
-    s.translucency = clamp(lights.uFoliage.x, 0.0, 1.0);
+    s.translucency = clamp(lights.uFoliage.x, 0.0, 1.0) * thinness;
+    if (lights.uFoliage.x > 0.0 && !gl_FrontFacing) {
+        // The underside of a leaf has no wax and is full of air: paler, greyer and dull.
+        float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+        s.albedo = mix(vec3(luma), s.albedo, 0.72) * 1.3;
+        s.roughness = max(s.roughness, 0.78);
+    }
+    // A leaf is one sheet seen from both sides: the side in view is the one to light. So is everything cut out of a
+    // picture, whether light gets through it or not: a dry leaf lit from its far side only mirrors the sky.
+    bool sheet = lights.uFoliage.x > 0.0 || int(lights.uMaterialFlags.x + 0.5) == 1;
+    if (sheet && dot(s.n, s.v) < 0.0) s.n = -s.n;
     s.transmission *= 1.0 - waterFoam;
     s.sheen = max(lights.uSheen.rgb, vec3(0.0));
     s.sheenRoughness = clamp(lights.uSheen.a, 0.0, 1.0);
@@ -982,13 +1047,15 @@ void main() {
 
     for (int i = 0; i < lights.uDirCount; ++i) {
         vec3 dir = normalize(-lights.uDirData[i].xyz);
+        // Light that comes through a leaf enters on its far side: biased the usual way, the leaf would shadow itself.
+        vec3 entry = s.translucency > 0.0 ? dir : shadowNormal;
         float pomShadow = parallaxSelfShadow(dir);
         float shadow = pomShadow;
         if (lights.uFlags.x > 0.5 && lights.uDirData[i].w > 0.0) {
             if (i == 0 && shadows.uDirShadowValid.x > 0.5) {
-                shadow = sampleDirShadow(uShadowMap0, 0, v_worldPos, shadowNormal) * pomShadow;
+                shadow = sampleDirShadow(uShadowMap0, 0, v_worldPos, entry) * pomShadow;
             } else if (i == 1 && shadows.uDirShadowValid.y > 0.5) {
-                shadow = sampleDirShadow(uShadowMap1, 1, v_worldPos, shadowNormal) * pomShadow;
+                shadow = sampleDirShadow(uShadowMap1, 1, v_worldPos, entry) * pomShadow;
             }
         }
         if (i == 0) shadow *= cloudShadow(v_worldPos);
@@ -1059,8 +1126,11 @@ void main() {
     diffuse = diffuseBeforeIbl + (diffuse - diffuseBeforeIbl) * microAo;
     specular = specularBeforeIbl + (specular - specularBeforeIbl) * microAo;
     if (s.translucency > 0.0) {
-        // Foliage scatters the sky's light: the shaded side of a crown reads dark green, not black.
-        diffuse += s.albedo * s.translucency * vec3(0.55, 0.65, 0.8) * s.ao * microAo;
+        // The sky lights a leaf from both sides: what falls on the far one comes through. It is the scene's own sky, so
+        // leaves keep the level of the ground and the bark next to them, and go dark at night.
+        vec3 sky = lights.uIblParams.y > 0.5 ? lightFromAround(-s.n) * max(lights.uIblParams.x, 0.0)
+                                             : lights.uAmbient.rgb * 8.0;
+        diffuse += transmittedColour(s) * s.translucency * sky * s.ao * microAo;
     }
 
     if (s.transmission > 0.0) {

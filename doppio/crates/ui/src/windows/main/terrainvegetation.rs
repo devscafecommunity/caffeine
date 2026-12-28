@@ -494,10 +494,11 @@ impl App {
                 );
             }
             Edit::AddRule(mask) => {
-                if !RULE_MASKS.contains(&mask.as_str()) {
-                    self.terrain_vegetation.status = Some(format!(
-                        "No mask called {mask}: use slope, height or curvature"
-                    ));
+                let known = RULE_MASKS.contains(&mask.as_str())
+                    || self.terrain_vegetation.masks.contains(&mask);
+                if !known {
+                    self.terrain_vegetation.status =
+                        Some(format!("The terrain has no mask called {mask}"));
                     return;
                 }
                 self.edit_selected_species("Add species rule", "rules", |s| {
@@ -505,7 +506,9 @@ impl App {
                         let (rise0, rise1, fall1, fall0) = match mask.as_str() {
                             "slope" => (0.0, 0.0, 0.3, 0.4),
                             "height" => (0.0, 0.0, 0.7, 0.8),
-                            _ => (0.4, 0.5, 1.0, 1.0),
+                            "curvature" => (0.4, 0.5, 1.0, 1.0),
+                            // A mask of the terrain's own marks a place (a path, a clearing) to keep off.
+                            _ => (0.0, 0.0, 0.2, 0.4),
                         };
                         s.rules.push(VegRule {
                             mask,
@@ -702,7 +705,21 @@ impl App {
                 .unwrap_or(relative)
         };
         let meshes: Vec<String> = baked.meshes.iter().map(|m| project_path(m)).collect();
-        let materials = self.nature_part_materials(&baked.model, &baked.parts);
+        // Materials come back relative to the assets root; the engine looks species files up from the project.
+        let materials: Vec<String> = self
+            .nature_part_materials(&baked.model, &baked.parts)
+            .into_iter()
+            .map(|material| {
+                if material.is_empty() {
+                    return material;
+                }
+                self.engine
+                    .as_ref()
+                    .and_then(|engine| engine.asset_project_path(&material).ok())
+                    .filter(|path| !path.is_empty())
+                    .unwrap_or(material)
+            })
+            .collect();
         let mut species_list = self.terrain_vegetation.species.clone();
         let target = species_list.get_mut(index).ok_or("the species is gone")?;
         let unchanged = target.meshes == meshes

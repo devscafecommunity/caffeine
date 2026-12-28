@@ -90,8 +90,14 @@ pub fn format_palette(layers: &[PaletteLayer]) -> String {
         if !layer.normal.trim().is_empty() {
             out.push_str(&format!("  normal {}\n", clean(&layer.normal)));
         }
+        if !layer.orm.trim().is_empty() {
+            out.push_str(&format!("  orm {}\n", clean(&layer.orm)));
+        }
         out.push_str(&format!("  tile {}\n", layer.tile_size_m));
         out.push_str(&format!("  rotation {}\n", layer.rotation_degrees));
+        if layer.depth_m > 0.0 {
+            out.push_str(&format!("  depth {}\n", layer.depth_m));
+        }
         out.push_str(&format!(
             "  tint {} {} {}\n",
             layer.tint[0], layer.tint[1], layer.tint[2]
@@ -132,6 +138,8 @@ fn new_layer(name: String) -> PaletteLayer {
         name,
         albedo: String::new(),
         normal: String::new(),
+        orm: String::new(),
+        depth_m: 0.0,
         tile_size_m: 8.0,
         rotation_degrees: 0.0,
         tint: [0.55, 0.55, 0.55],
@@ -307,6 +315,39 @@ impl App {
     }
 
     /// An edit of the selected layer.
+    /// The asset selected in the Assets panel, relative to the assets folder.
+    fn selected_asset_path(&self) -> Result<String, String> {
+        self.asset_selected
+            .and_then(|index| self.assets.get(index))
+            .map(|asset| asset.relative_path.clone())
+            .ok_or_else(|| "Select a material or a picture in the Assets panel first".to_owned())
+    }
+
+    /// Gives a layer the look of an asset: the colour, relief and roughness maps of a material, or a picture as it is.
+    fn dress_layer(&self, layer: &mut PaletteLayer, asset: &str) -> Result<(), String> {
+        let engine = self.engine.as_ref().ok_or("The engine is not available")?;
+        // The engine looks layer pictures up from the project, not from the assets folder.
+        let project_path = engine
+            .asset_project_path(asset)
+            .unwrap_or_else(|_| asset.to_owned());
+        (layer.albedo, layer.normal, layer.orm) = if asset.ends_with(".mat") {
+            let file = engine
+                .asset_path(asset)
+                .unwrap_or_else(|_| asset.to_owned());
+            let material = engine
+                .load_material(&file)
+                .map_err(|error| format!("{asset}: {error:?}"))?;
+            if material.albedo_map.is_empty() {
+                return Err(format!("{asset} has no colour picture: bake it first"));
+            }
+            (material.albedo_map, material.normal_map, material.orm_map)
+        } else {
+            (project_path, String::new(), String::new())
+        };
+        layer.tint = [1.0; 3];
+        Ok(())
+    }
+
     fn edit_selected_layer(
         &mut self,
         name: &str,
@@ -402,32 +443,55 @@ impl App {
                 }
             }
             Edit::AddLayerFromAsset => {
-                let picked = self
-                    .asset_selected
-                    .and_then(|index| self.assets.get(index))
-                    .map(|asset| (asset.name.clone(), asset.relative_path.clone()));
-                let Some((name, path)) = picked else {
-                    self.terrain_paint.status =
-                        Some("Select a picture in the Assets panel first".to_owned());
-                    return;
-                };
                 let mut layers = self.terrain_paint.palette.clone();
                 if layers.len() >= doppio_engine::PALETTE_MAX {
                     self.terrain_paint.status =
                         Some("A palette holds at most 64 layers".to_owned());
                     return;
                 }
-                let mut layer = new_layer(
-                    std::path::Path::new(&name)
-                        .file_stem()
-                        .map_or(name.clone(), |s| s.to_string_lossy().into_owned()),
-                );
-                layer.albedo = path;
-                layer.tint = [1.0, 1.0, 1.0];
-                layers.push(layer);
+                let picked = self.selected_asset_path().and_then(|path| {
+                    let mut layer = new_layer(
+                        std::path::Path::new(&path)
+                            .file_stem()
+                            .map_or(path.clone(), |s| s.to_string_lossy().into_owned()),
+                    );
+                    self.dress_layer(&mut layer, &path).map(|()| layer)
+                });
+                match picked {
+                    Ok(layer) => layers.push(layer),
+                    Err(error) => {
+                        self.terrain_paint.status = Some(error);
+                        return;
+                    }
+                }
                 if self.apply_palette(&layers, "Add terrain layer", None) {
                     self.terrain_paint.selected = layers.len() - 1;
                 }
+            }
+            Edit::LayerLookFromAsset => match self.selected_asset_path() {
+                Ok(path) => self.edit_terrain_paint(Edit::LayerLook(path)),
+                Err(error) => self.terrain_paint.status = Some(error),
+            },
+            Edit::LayerLook(path) => {
+                let index = self.terrain_paint.selected;
+                let Some(mut layer) = self.terrain_paint.palette.get(index).cloned() else {
+                    return;
+                };
+                match self.dress_layer(&mut layer, &path) {
+                    Ok(()) => {
+                        self.edit_selected_layer("Dress terrain layer", "look", |l| *l = layer)
+                    }
+                    Err(error) => {
+                        self.log(LogLevel::Error, format!("Terrain layer: {error}"));
+                        self.terrain_paint.status = Some(error);
+                    }
+                }
+            }
+            Edit::LayerNormal(path) => {
+                self.edit_selected_layer("Set terrain layer relief", "normal", |l| l.normal = path)
+            }
+            Edit::LayerOrm(path) => {
+                self.edit_selected_layer("Set terrain layer roughness", "orm", |l| l.orm = path)
             }
             Edit::RemoveLayer => {
                 let (Some(entity), index) =
@@ -510,15 +574,17 @@ impl App {
             Edit::Falloff(falloff) => self.terrain_paint.falloff = falloff,
             Edit::SharedShape(on) => self.terrain_paint.shared_shape = on,
             Edit::AddRule(mask) => {
-                if !RULE_MASKS.contains(&mask.as_str())
-                    || self.terrain_paint.rules.len() >= MAX_RULES
-                {
+                let known = RULE_MASKS.contains(&mask.as_str())
+                    || self.terrain_paint.masks.iter().any(|m| m.name == mask);
+                if !known || self.terrain_paint.rules.len() >= MAX_RULES {
                     return;
                 }
                 let corners = match mask.as_str() {
                     "slope" => [0.3, 0.4, 1.0, 1.0],
                     "height" => [0.6, 0.7, 1.0, 1.0],
-                    _ => [0.55, 0.6, 1.0, 1.0],
+                    "curvature" => [0.55, 0.6, 1.0, 1.0],
+                    // On the terrain's own mask, where it is painted.
+                    _ => [0.3, 0.7, 1.0, 1.0],
                 };
                 let layer = self.terrain_paint.selected;
                 self.terrain_paint.rules.push(AutoRule {
@@ -882,6 +948,8 @@ mod tests {
             name: name.to_owned(),
             albedo: "Textures/rock one.png".to_owned(),
             normal: String::new(),
+            orm: String::new(),
+            depth_m: 0.0,
             tile_size_m: 4.5,
             rotation_degrees: 30.0,
             tint: [0.5, 0.25, 1.0],

@@ -47,7 +47,8 @@ vec3 windOffset(vec3 world, vec3 origin, vec4 wind, float flutterMask) {
 }
 
 void main() {
-    mat4 model = mat4(aModel0, aModel1, aModel2, aModel3);
+    // The last row carries the instance's colour (see scene_instanced.vert), which a shadow does not need.
+    mat4 model = mat4(vec4(aModel0.xyz, 0.0), vec4(aModel1.xyz, 0.0), vec4(aModel2.xyz, 0.0), vec4(aModel3.xyz, 1.0));
     vec4 world = model * vec4(aPosition, 1.0);
     if (ubo.uWind.x > 0.0 || ubo.uWind.z > 0.0) {
         world.xyz += windOffset(world.xyz, model[3].xyz, ubo.uWind, aColor.a);

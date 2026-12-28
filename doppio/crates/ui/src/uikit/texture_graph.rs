@@ -387,6 +387,73 @@ pub fn atlas(name: &str) -> Option<(u32, u32, Vec<MaterialGraph>)> {
     Some((4, 2, cells))
 }
 
+/// The graph with its colours scaled until the picture reflects `light` (mean linear luminance), keeping `saturation` of
+/// its colour. The graph itself holds the result, so its owner sees and edits the very colours that are used.
+pub fn calibrated(mut graph: MaterialGraph, light: f32, saturation: f32) -> MaterialGraph {
+    use crate::uikit::nature::surface::{mean_luminance, relight};
+    let resolution = std::mem::replace(&mut graph.resolution, 128);
+    // Patterns mix colours, and mixing is not linear in light: a second and third look settle it.
+    for keep in [saturation, 1.0, 1.0] {
+        let Ok(baked) = graph.bake_texture_with(&Default::default(), None, None) else {
+            break;
+        };
+        let gain = light / mean_luminance(&baked.rgba8).max(1e-4);
+        for node in &mut graph.nodes {
+            if let NodeKind::Proc { colors, .. } = &mut node.kind {
+                for color in colors {
+                    let rgb = relight([color[0], color[1], color[2]], gain, keep);
+                    color[..3].copy_from_slice(&rgb);
+                }
+            }
+        }
+    }
+    graph.resolution = resolution;
+    graph
+}
+
+/// Where the normal and the occlusion / roughness / thickness maps of a picture lie: beside it.
+pub fn surface_paths(picture: &Path) -> [std::path::PathBuf; 2] {
+    let stem = picture.file_stem().unwrap_or_default().to_string_lossy();
+    ["n", "orm"].map(|map| picture.with_file_name(format!("{stem}_{map}.png")))
+}
+
+/// Writes the maps of a leaf graph beside its picture. Returns whether the graph has any.
+pub fn export_surface(graph: &MaterialGraph, picture: &Path) -> Result<bool, String> {
+    let Some(surface) = surface_of(graph.clone()) else {
+        return Ok(false);
+    };
+    let baked = surface.bake_texture_with(&Default::default(), None, None)?;
+    let res = baked.resolution;
+    let leaf = res as f32 * 0.9;
+    let (normal, orm) =
+        crate::uikit::nature::surface::blade_maps(&baked.rgba8, res as usize, res as usize, leaf);
+    for (path, pixels) in surface_paths(picture).iter().zip([normal, orm]) {
+        image::save_buffer(path, &pixels, res, res, image::ColorType::Rgba8)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(true)
+}
+
+/// The graph that bakes the surface of a leaf (red relief, green roughness, blue light let through, alpha the mask)
+/// pixel for pixel over its colour picture. `None` when the op that draws it has no Surface output.
+pub fn surface_of(mut graph: MaterialGraph) -> Option<MaterialGraph> {
+    let output = graph.texture_output_node()?;
+    let link = graph
+        .links
+        .iter()
+        .position(|l| l.to == output && l.input == 0)?;
+    let from = graph.links[link].from;
+    let NodeKind::Proc { op, .. } = &graph.nodes.iter().find(|n| n.id == from)?.kind else {
+        return None;
+    };
+    let surface =
+        op.0.outputs
+            .iter()
+            .position(|port| port.label == "Surface")?;
+    graph.links[link].output = surface;
+    Some(graph)
+}
+
 fn green_leaf() -> MaterialGraph {
     single("leaf", &[], &[])
 }
@@ -400,11 +467,53 @@ fn autumn_leaf() -> MaterialGraph {
             ("bend", -0.35),
             ("veins", 11.0),
             ("seed", 7.0),
+            ("blemish", 0.7),
         ],
         &[
             (0, [0.62, 0.18, 0.04, 1.0]),
             (1, [0.80, 0.42, 0.06, 1.0]),
             (2, [0.95, 0.75, 0.25, 1.0]),
+        ],
+    )
+}
+fn fallen_oak_leaf() -> MaterialGraph {
+    single(
+        "leaf",
+        &[
+            ("width", 0.3),
+            ("tip", 0.15),
+            ("base", 0.25),
+            ("lobes", 5.0),
+            ("lobe_depth", 0.5),
+            ("veins", 6.0),
+            ("bend", 0.2),
+            ("texture", 0.9),
+            ("blemish", 0.9),
+            ("seed", 12.0),
+        ],
+        &[
+            (0, [0.52, 0.40, 0.26, 1.0]),
+            (1, [0.38, 0.27, 0.18, 1.0]),
+            (2, [0.58, 0.47, 0.33, 1.0]),
+        ],
+    )
+}
+fn fallen_beech_leaf() -> MaterialGraph {
+    single(
+        "leaf",
+        &[
+            ("width", 0.29),
+            ("tip", 0.5),
+            ("veins", 9.0),
+            ("bend", -0.3),
+            ("texture", 0.9),
+            ("blemish", 0.8),
+            ("seed", 23.0),
+        ],
+        &[
+            (0, [0.56, 0.42, 0.25, 1.0]),
+            (1, [0.44, 0.31, 0.19, 1.0]),
+            (2, [0.62, 0.50, 0.34, 1.0]),
         ],
     )
 }
@@ -441,6 +550,7 @@ fn petal(edge: [f32; 4], body: [f32; 4], vein: [f32; 4]) -> MaterialGraph {
             ("bend", 0.0),
             ("texture", 0.25),
             ("seed", 2.0),
+            ("blemish", 0.0),
         ],
         &[(0, edge), (1, body), (2, vein)],
     )
@@ -629,6 +739,13 @@ fn packed_vfx_masks() -> MaterialGraph {
     graph
 }
 
+fn fern_frond() -> MaterialGraph {
+    single("fern_frond", &[], &[])
+}
+fn grass_blade() -> MaterialGraph {
+    single("grass_blade", &[], &[])
+}
+
 const PRESETS: &[TexturePreset] = &[
     TexturePreset {
         name: "Green Leaf",
@@ -643,10 +760,34 @@ const PRESETS: &[TexturePreset] = &[
         build: autumn_leaf,
     },
     TexturePreset {
+        name: "Fallen Oak Leaf",
+        category: "Foliage",
+        description: "A dry, lobed leaf from the forest floor.",
+        build: fallen_oak_leaf,
+    },
+    TexturePreset {
+        name: "Fallen Beech Leaf",
+        category: "Foliage",
+        description: "A dry, oval leaf from the forest floor.",
+        build: fallen_beech_leaf,
+    },
+    TexturePreset {
         name: "Willow Leaf",
         category: "Foliage",
         description: "Long narrow leaf with a sharp tip.",
         build: narrow_leaf,
+    },
+    TexturePreset {
+        name: "Fern Frond",
+        category: "Foliage",
+        description: "Lobed leaflets in alternate pairs along a rib; fills its card.",
+        build: fern_frond,
+    },
+    TexturePreset {
+        name: "Grass Blade",
+        category: "Foliage",
+        description: "Parallel veins, a keel, a pale base and a dry tip; fills its card.",
+        build: grass_blade,
     },
     TexturePreset {
         name: "Petal Pink",

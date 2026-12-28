@@ -391,35 +391,6 @@ fn nature_presets_dump_for_review() {
     };
     std::fs::create_dir_all(&dir).unwrap();
     // The twig atlases, as the baker composes them (before the leaf lift).
-    for name in [
-        super::sprigs::BROADLEAF_SPRIGS,
-        super::sprigs::AUTUMN_SPRIGS,
-    ] {
-        let (_, _, graphs) =
-            crate::uikit::texture_graph::atlas(super::sprigs::source_leaves(name).unwrap())
-                .unwrap();
-        let pictures: Vec<Vec<u8>> = graphs
-            .into_iter()
-            .map(|mut g| {
-                g.resolution = 128;
-                g.bake_texture_with(&crate::uikit::generators::TextureMap::new(), None, None)
-                    .unwrap()
-                    .rgba8
-            })
-            .collect();
-        let (pixels, w, h) = super::sprigs::sprig_atlas(name, &pictures, 128, 256);
-        image::RgbaImage::from_raw(w, h, pixels)
-            .unwrap()
-            .save(format!("{dir}/{}.png", slug(name)))
-            .unwrap();
-    }
-    for (long, file) in [(false, "conifer_sprays"), (true, "pine_needles")] {
-        let (pixels, w, h) = super::sprigs::needle_atlas(256, long);
-        image::RgbaImage::from_raw(w, h, pixels)
-            .unwrap()
-            .save(format!("{dir}/{file}.png"))
-            .unwrap();
-    }
     for preset in presets() {
         let model = preset.graph().build(preset.quality).unwrap();
         let pixels = preview::render(&model, 320, 320, preview::View::default());
@@ -609,6 +580,7 @@ fn leaf_atlas_gives_varied_folded_drooping_leaves() {
     };
     assert!(per(&detailed) > per(&model));
     let _ = tree::LeafCards {
+        hang: 0.0,
         density: 1.0,
         size: 1.0,
         inner_share: 0.5,
@@ -642,13 +614,19 @@ fn leaf_atlas_gives_varied_folded_drooping_leaves() {
 
 #[test]
 fn bark_sets_tile_are_distinct_and_carry_relief() {
-    use super::surface::{bark, BarkKind};
+    use crate::uikit::material_library::{presets, PresetParams};
     let res = 128;
-    let oak = bark(BarkKind::Oak, res, 1);
-    let birch = bark(BarkKind::Birch, res, 1);
+    let bark = |name: &str| {
+        let preset = presets().iter().find(|p| p.name == name).unwrap();
+        let mut graph = preset.build(&PresetParams::default());
+        graph.resolution = res as u32;
+        super::surface::material_maps(&graph.bake().unwrap())
+    };
+    let oak = bark("Oak Bark");
+    let birch = bark("Birch Bark");
     assert_eq!(oak.albedo.len(), res * res * 4);
     // Deterministic.
-    assert_eq!(oak.normal, bark(BarkKind::Oak, res, 1).normal);
+    assert_eq!(oak.normal, bark("Oak Bark").normal);
     // Different bark, different image; oak is darker than birch on average.
     let mean = |m: &super::surface::SurfaceMaps| {
         m.albedo.chunks(4).map(|p| p[0] as f32).sum::<f32>() / (res * res) as f32
@@ -675,10 +653,6 @@ fn bark_sets_tile_are_distinct_and_carry_relief() {
         .map(|y| (h(res / 2, y) - h(res / 2 - 1, y)).abs())
         .sum();
     assert!(seam < inside * 2.0 + 1.0, "seam {seam} vs {inside}");
-    // Library names map to a kind.
-    assert_eq!(BarkKind::from_name("Pine Bark"), Some(BarkKind::Pine));
-    assert_eq!(BarkKind::from_name("Birch Bark"), Some(BarkKind::Birch));
-    assert_eq!(BarkKind::from_name("Cliff Granite"), None);
 }
 
 #[test]
@@ -1664,6 +1638,7 @@ fn leaves_come_in_clusters_and_twig_cards_carry_whole_sprigs() {
     use super::tree::{leaf_cards, LeafCards};
     let s = skeleton_of("Oak", Quality::Balanced);
     let cards = |cluster: u32, twigs: bool| LeafCards {
+        hang: 0.0,
         density: 10.0,
         size: 0.3,
         inner_share: 0.5,
@@ -1797,4 +1772,448 @@ fn low_poly_crowns_are_solid_clumps_and_tiered_cones() {
     let mid = graph.build(Quality::Balanced).unwrap();
     let crown = mid.parts.iter().find(|p| p.name == "leaves").unwrap();
     assert!(matches!(crown.material, MaterialSpec::Project(..)));
+}
+
+/// A measurement, not a check: build time and size of every preset at every quality.
+/// Run with `cargo test -p doppio-ui --lib --release nature::tests::report_build_cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement: run it by hand"]
+fn report_build_cost() {
+    println!(
+        "{:<22}{:<10}{:>10}{:>10}{:>10}",
+        "preset", "quality", "ms", "tris", "parts"
+    );
+    let mut total = std::time::Duration::ZERO;
+    for preset in &presets() {
+        let graph = preset.graph();
+        for quality in Quality::ALL {
+            let start = std::time::Instant::now();
+            let model = graph.build(quality).expect("builds");
+            let took = start.elapsed();
+            total += took;
+            println!(
+                "{:<22}{:<10}{:>10.1}{:>10}{:>10}",
+                preset.name,
+                format!("{quality:?}"),
+                took.as_secs_f64() * 1000.0,
+                model.triangles(),
+                model.parts.len()
+            );
+        }
+    }
+    println!("total {:.0} ms", total.as_secs_f64() * 1000.0);
+}
+
+#[test]
+fn strata_and_fracture_carve_the_rock_and_stay_deterministic() {
+    let plain = preset("Boulder").graph().build(Quality::Balanced).unwrap();
+    for name in ["Layered Cliff", "Fractured Granite"] {
+        let graph = preset(name).graph();
+        let a = graph.build(Quality::Balanced).unwrap();
+        let b = graph.build(Quality::Balanced).unwrap();
+        check_model(name, &a);
+        assert_eq!(a.triangles(), b.triangles());
+        assert_eq!(
+            a.parts[0].positions, b.parts[0].positions,
+            "{name} is deterministic"
+        );
+        assert!(
+            a.triangles() >= plain.triangles() / 2,
+            "{name} keeps its detail"
+        );
+    }
+    // The bands and cracks really move the surface: the same rock with the node's depth at 0 differs from it.
+    for (flat, carved) in [
+        (
+            super::geological_rock(
+                [2.2, 1.7, 1.5],
+                Some((11.0, 0.0)),
+                None,
+                "Rock · Cliff Granite",
+                4.0,
+            ),
+            super::geological_rock(
+                [2.2, 1.7, 1.5],
+                Some((11.0, 0.5)),
+                None,
+                "Rock · Cliff Granite",
+                4.0,
+            ),
+        ),
+        (
+            super::geological_rock(
+                [1.9, 1.3, 1.6],
+                None,
+                Some((2.6, 0.0)),
+                "Rock · Cliff Granite",
+                11.0,
+            ),
+            super::geological_rock(
+                [1.9, 1.3, 1.6],
+                None,
+                Some((2.6, 0.55)),
+                "Rock · Cliff Granite",
+                11.0,
+            ),
+        ),
+    ] {
+        let (a, b) = (
+            carved.build(Quality::Balanced).unwrap(),
+            flat.build(Quality::Balanced).unwrap(),
+        );
+        let moved = a.parts[0]
+            .positions
+            .iter()
+            .zip(&b.parts[0].positions)
+            .filter(|(p, q)| (p[0] - q[0]).abs() + (p[1] - q[1]).abs() + (p[2] - q[2]).abs() > 1e-3)
+            .count();
+        assert!(
+            moved > a.parts[0].positions.len() / 4,
+            "moved {moved} of {}",
+            a.parts[0].positions.len()
+        );
+    }
+}
+
+#[test]
+fn colonized_trees_follow_the_growth_curve_and_leonardos_rule() {
+    use super::colonize::{grow, maturity, ColonyParams};
+    assert!(maturity(10.0) < maturity(40.0) && maturity(40.0) < maturity(120.0));
+    assert!((maturity(120.0) - 1.0).abs() < 1e-4);
+    let params = |age: f32| ColonyParams {
+        age,
+        ..ColonyParams::default()
+    };
+    let young = grow(&params(15.0));
+    let old = grow(&params(120.0));
+    assert!(
+        young.height < old.height,
+        "{} < {}",
+        young.height,
+        old.height
+    );
+    assert_eq!(old.branches[0].level, 0);
+    assert!(
+        old.branches.len() > 20,
+        "the crown forks: {}",
+        old.branches.len()
+    );
+    // Deterministic for the seed.
+    let again = grow(&params(120.0));
+    assert_eq!(old.branches.len(), again.branches.len());
+    assert_eq!(old.branches[3].points, again.branches[3].points);
+    // Leonardo: the trunk is thicker than any limb, and every radius is positive and never grows along a branch tip.
+    let trunk = old.branches[0].radii[0];
+    for b in &old.branches {
+        assert!(b.points.len() == b.radii.len() && b.radii.iter().all(|r| *r > 0.0));
+        assert!(b.radii.last().unwrap() <= &(trunk + 1e-4));
+    }
+    assert!(old.branches.iter().skip(1).all(|b| b.radii[0] < trunk));
+}
+
+#[test]
+fn wood_shoots_and_leaves_are_separate_parts_with_a_material_each() {
+    let graph = preset("Natural Oak").graph();
+    let before = graph.build(Quality::Balanced).unwrap();
+    let names: Vec<&str> = before.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["trunk", "branches", "leaves"]);
+    assert_eq!(before.parts[0].material, before.parts[1].material);
+    assert_ne!(before.parts[0].material, before.parts[2].material);
+    for part in &before.parts {
+        assert!(part.triangle_count() > 500, "{} is bare", part.name);
+    }
+    // A crown is one mesh: it must not become one scene entity per leaf.
+    assert!(before.parts[2].instances.is_none());
+
+    // Each stage can be changed alone.
+    let node = |g: &NatureGraph, op: &str| g.nodes.iter().find(|n| n.op == op).unwrap().id;
+    let changed = |op: &str, param: &str, value: f32| {
+        let mut g = graph.clone();
+        g.set(node(&g, op), param, value);
+        let after = g.build(Quality::Balanced).unwrap();
+        [0, 1, 2].map(|i| before.parts[i].positions != after.parts[i].positions)
+    };
+    assert_eq!(changed("leaf", "length", 0.3), [false, false, true]);
+    assert_eq!(changed("leaf_sites", "density", 6.0), [false, false, true]);
+    assert_eq!(changed("twigs", "length", 0.9), [false, true, true]);
+}
+
+#[test]
+fn leaves_grow_from_the_shoots_and_face_the_light() {
+    use super::colonize::{grow, ColonyParams};
+    use super::foliage::*;
+    let wood = grow(&ColonyParams::default());
+    let shoots = twigs(
+        &wood,
+        &TwigParams {
+            density: 5.0,
+            length: 0.5,
+            angle: 48.0,
+            max_parent: 0.25,
+            thickness: 0.008,
+            lift: 0.25,
+            budget: 900,
+            seed: 3,
+        },
+    );
+    assert!(shoots.branches.len() > 300 && shoots.branches.len() <= 900);
+    let params = SiteParams {
+        to_viewer: false,
+        arrangement: Phyllotaxis::Spiral,
+        density: 14.0,
+        angle: 58.0,
+        light: 1.0,
+        start: 0.15,
+        variation: 0.2,
+        budget: 4000,
+        seed: 3,
+    };
+    let sites = leaf_sites(&shoots, &params);
+    assert!(sites.len() > 1000 && sites.len() <= 4000, "{}", sites.len());
+    // Every leaf is attached: its stalk is on a shoot.
+    for site in sites.iter().step_by(37) {
+        let nearest = shoots
+            .branches
+            .iter()
+            .flat_map(|b| (0..=60).map(|k| b.at(k as f32 / 60.0).0))
+            .map(|q| length(sub(q, site.position)))
+            .fold(f32::MAX, f32::min);
+        assert!(nearest < 0.02, "a leaf floats {nearest} m off its shoot");
+    }
+    let one = leaf(&LeafParams {
+        outline: Outline::Ovate,
+        length: 0.14,
+        width: 0.6,
+        fold: 0.3,
+        droop: 0.3,
+        stalk: 0.1,
+        rows: 2,
+    });
+    assert_eq!(one.triangle_count(), 4);
+    let up = sites
+        .iter()
+        .filter(|s| {
+            let face = super::ops::rotate_y([0.0, 0.0, 1.0], s.yaw);
+            super::ops::rotate_up_to(face, s.normal)[1] > 0.0
+        })
+        .count();
+    assert!(up * 10 > sites.len() * 8, "{up} of {} face up", sites.len());
+    // A budget thins the whole crown: it still reaches as high and as wide.
+    let place_with = |budget| {
+        place(
+            &one,
+            &sites,
+            &PlaceParams {
+                round: 1.0,
+                variation: 0.4,
+                shade: 0.4,
+                budget,
+                atlas: (1, 1),
+                seed: 1,
+            },
+        )
+    };
+    let (full, thin) = (place_with(100_000), place_with(2_000));
+    assert_eq!(full.triangle_count(), sites.len() * 4);
+    assert!(thin.triangle_count() <= 2_000 && thin.triangle_count() > 1_800);
+    let (a, b) = (full.bounds(), thin.bounds());
+    assert!((a.1[1] - b.1[1]).abs() < 0.8 && (a.0[0] - b.0[0]).abs() < 0.8);
+}
+
+#[test]
+fn a_node_of_the_wood_never_piles_up_the_same_shoot() {
+    use super::colonize::{grow, ColonyParams};
+    for seed in 0..12 {
+        for age in [15.0, 80.0] {
+            let wood = grow(&ColonyParams {
+                seed,
+                age,
+                ..ColonyParams::default()
+            });
+            let mut forks = std::collections::HashMap::new();
+            for b in wood.branches.iter().filter(|b| b.level > 0) {
+                *forks.entry(b.points[0].map(f32::to_bits)).or_insert(0) += 1;
+            }
+            // The trunk or limb goes on with one child, so at most two others start at a node.
+            let most = forks.values().copied().max().unwrap_or(0);
+            assert!(
+                most <= 2,
+                "seed {seed} age {age}: {most} branches start at one node"
+            );
+        }
+    }
+}
+
+/// Every picture of a leaf has its stalk at the bottom (the last row): the end of the mesh that is attached must read it.
+#[test]
+fn leaves_hang_from_their_stalk_and_not_from_their_tip() {
+    use super::foliage::{leaf, LeafParams, Outline};
+    let single = leaf(&LeafParams {
+        outline: Outline::Card,
+        length: 1.0,
+        width: 0.8,
+        fold: 0.2,
+        droop: 0.2,
+        stalk: 0.0,
+        rows: 3,
+    });
+    let parts = [
+        single,
+        super::plant::blade_clump(1, 1.0, 0.1, 0.0, 0.3, 4, 1, 0.0),
+        super::plant::fronds(1, 1.0, 0.2, 0.0, 0.3, 6, 1),
+    ];
+    for part in parts {
+        let by_height =
+            |a: &usize, b: &usize| part.positions[*a][1].total_cmp(&part.positions[*b][1]);
+        let low = (0..part.positions.len()).min_by(by_height).unwrap();
+        let high = (0..part.positions.len()).max_by(by_height).unwrap();
+        assert!(
+            part.uvs[low][1] > 0.9,
+            "{}: the base reads the stalk",
+            part.name
+        );
+        assert!(
+            part.uvs[high][1] < 0.1,
+            "{}: the top reads the tip",
+            part.name
+        );
+    }
+}
+
+#[test]
+fn a_leaf_picture_comes_with_its_relief_roughness_and_thickness() {
+    use crate::uikit::generators::TextureMap;
+    use crate::uikit::texture_graph;
+    let preset = |name: &str| {
+        let preset = texture_graph::presets().iter().find(|p| p.name == name);
+        let mut graph = preset.unwrap().build();
+        graph.resolution = 256;
+        graph
+    };
+    let bake = |graph: &crate::uikit::generators::MaterialGraph| {
+        let baked = graph.bake_texture_with(&TextureMap::new(), None, None);
+        baked.unwrap().rgba8
+    };
+    let leaf = preset("Green Leaf");
+    let colour = bake(&leaf);
+    let data = bake(&texture_graph::surface_of(leaf).expect("a Leaf has surface data"));
+    // Cut out along the same line, or the maps would not lie over the picture.
+    let outline = |p: &[u8]| -> Vec<bool> { p.chunks_exact(4).map(|p| p[3] > 127).collect() };
+    assert_eq!(outline(&colour), outline(&data));
+
+    let (normal, orm) = super::surface::blade_maps(&data, 256, 256, 230.0);
+    // Across the leaf, half way up: the midrib lets the least light through and lies in a furrow.
+    let row: Vec<usize> = (0..256)
+        .map(|x| (128 * 256 + x) * 4)
+        .filter(|i| data[i + 3] > 250)
+        .collect();
+    let darkest = *row.iter().min_by_key(|i| orm[**i + 3]).unwrap();
+    let blade = row[row.len() / 4];
+    assert!(orm[darkest + 3] < 110, "{}", orm[darkest + 3]);
+    assert!(normal[darkest + 3] < normal[blade + 3]);
+    assert!(row.iter().all(|i| orm[i + 2] == 0), "a leaf is not a metal");
+    assert!(
+        row.iter().any(|i| normal[*i].abs_diff(128) > 12),
+        "it has relief"
+    );
+
+    assert!(texture_graph::surface_of(preset("Blue Feather")).is_none());
+    // A frond is cut out inside the outline its mesh has; a grass blade fills its card.
+    let frond = bake(&preset("Fern Frond"));
+    let covered = outline(&frond).iter().filter(|c| **c).count() as f32 / 65536.0;
+    assert!((0.25..0.7).contains(&covered), "{covered}");
+    let blade = outline(&bake(&preset("Grass Blade")));
+    assert!(blade.iter().filter(|c| **c).count() > 60_000);
+    for name in ["Fern Frond", "Grass Blade"] {
+        assert!(texture_graph::surface_of(preset(name)).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn fallen_leaves_lie_on_the_ground_and_meadow_grass_is_thin_and_dense() {
+    let build = |name: &str| {
+        let preset = presets().into_iter().find(|p| p.name == name).unwrap();
+        preset.graph().build(preset.quality).unwrap()
+    };
+    let leaves = build("Fallen Leaves");
+    assert_eq!(leaves.parts.len(), 2);
+    for part in &leaves.parts {
+        let ys = part.positions.iter().map(|p| p[1]);
+        let highest = ys.clone().fold(f32::MIN, f32::max);
+        let mean = ys.sum::<f32>() / part.positions.len() as f32;
+        assert!(
+            highest < 0.2 && mean < 0.06,
+            "{}: {highest} {mean}",
+            part.name
+        );
+    }
+    let meadow = build("Meadow Patch");
+    // Two rows of vertices to a segment, three segments: a blade has eight.
+    let blades = meadow.parts[0].positions.len() / 8;
+    assert!(blades >= 200, "{blades}");
+}
+
+#[test]
+fn leaf_masses_break_the_outline_of_a_crown() {
+    use super::colonize::{grow, ColonyParams};
+    // How much the reach of the crown differs from one side to the next, seen from above.
+    let ragged = |masses: u32, uneven: f32| {
+        let wood = grow(&ColonyParams {
+            masses,
+            uneven,
+            ..ColonyParams::default()
+        });
+        let mut reach = [0.0f32; 12];
+        for p in wood.branches.iter().flat_map(|b| &b.points) {
+            let side = (p[2].atan2(p[0]) / std::f32::consts::TAU + 0.5) * 12.0;
+            let side = (side as usize).min(11);
+            reach[side] = reach[side].max(p[0].hypot(p[2]));
+        }
+        let mean = reach.iter().sum::<f32>() / 12.0;
+        reach.iter().map(|r| (r - mean).abs()).sum::<f32>() / 12.0 / mean
+    };
+    let (smooth, broken) = (ragged(0, 0.0), ragged(8, 0.7));
+    assert!(broken > smooth * 1.5, "{smooth} {broken}");
+}
+
+#[test]
+fn a_birch_has_a_pale_trunk_and_dark_twigs() {
+    let birch = preset("Birch").graph().build(Quality::Balanced).unwrap();
+    let wood = birch.parts.iter().find(|p| p.name == "trunk").unwrap();
+    let colours = wood.painted_colors().expect("the wood is painted");
+    // The foot of the trunk keeps its bark; most of the thin wood does not.
+    let foot = wood
+        .positions
+        .iter()
+        .zip(colours)
+        .filter(|(p, _)| p[1] < 1.0);
+    assert!(foot.clone().count() > 0);
+    for (_, c) in foot {
+        assert!(c[0] > 0.95, "{c:?}");
+    }
+    assert!(colours.iter().any(|c| c[0] < 0.2));
+}
+
+#[test]
+fn a_leader_keeps_the_trunk_upright_inside_the_crown() {
+    use super::colonize::{grow, ColonyParams};
+    // How far from the axis the trunk's own branch strays below the middle of the crown.
+    let strays = |leader: f32, seed: u32| {
+        let p = ColonyParams {
+            height: 11.0,
+            age: 120.0,
+            masses: 8,
+            uneven: 0.7,
+            leader,
+            seed,
+            ..ColonyParams::default()
+        };
+        let wood = grow(&p);
+        let trunk = wood.branches.iter().find(|b| b.level == 0).unwrap();
+        let low = trunk.points.iter().filter(|q| q[1] < 6.0);
+        low.map(|q| q[0].hypot(q[2])).fold(0.0, f32::max)
+    };
+    let worst = |leader: f32| (1..7).map(|seed| strays(leader, seed)).fold(0.0, f32::max);
+    let (without, with) = (worst(0.0), worst(0.5));
+    assert!(with < 1.2 && with < without, "{without} {with}");
 }

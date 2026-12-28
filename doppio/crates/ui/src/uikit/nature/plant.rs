@@ -15,6 +15,14 @@ fn new_part(name: &str) -> Part {
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Strip {
+    /// Widest low down, narrowing to the tip; the picture is squeezed into it.
+    Blade,
+    /// Widest in the middle, folded along its rib; the picture is cut to its outline.
+    Frond,
+}
+
 /// A curved strip card: leans over by `bend`, narrows towards the tip. Normals lean upwards so the
 /// card is lit softly from both sides (the engine draws cards without culling).
 #[allow(clippy::too_many_arguments)]
@@ -26,21 +34,24 @@ fn strip(
     width: f32,
     bend: f32,
     segments: u32,
-    widest_at: f32,
+    kind: Strip,
+    tint: V3,
 ) {
     let side = normalize([-heading[2], 0.0, heading[0]]);
     let rows = segments.max(2) as usize;
     let first = part.positions.len() as u32;
+    let columns: &[f32] = match kind {
+        Strip::Blade => &[-1.0, 1.0],
+        Strip::Frond => &[-1.0, 0.0, 1.0],
+    };
     for i in 0..=rows {
         let t = i as f32 / rows as f32;
         let along = mul(heading, bend * height * t * t);
         let lift = [0.0, height * t * (1.0 - 0.2 * bend * t), 0.0];
         let center = add(base, add(along, lift));
-        // A blade is widest low down; a frond is widest in the middle.
-        let profile = if widest_at > 0.0 {
-            (std::f32::consts::PI * t.powf(0.8)).sin().max(0.05)
-        } else {
-            (1.0 - t).powf(0.8).max(0.04)
+        let profile = match kind {
+            Strip::Frond => (std::f32::consts::PI * t.powf(0.8)).sin().max(0.05),
+            Strip::Blade => (1.0 - t).powf(0.8).max(0.04),
         };
         let half = width * 0.5 * profile;
         let tangent = normalize(add(
@@ -49,17 +60,30 @@ fn strip(
         ));
         let face = normalize(cross(side, tangent));
         let normal = normalize(add(mul(face, 0.45), [0.0, 0.8, 0.0]));
-        let left = part.vertex(add(center, mul(side, -half)), normal, [0.0, t]);
-        let right = part.vertex(add(center, mul(side, half)), normal, [1.0, t]);
         // Painted: darker (occluded) and rigid at the root, lighter and fluttering at the tip.
         let shade = 0.55 + 0.45 * t.powf(0.7);
-        for v in [left, right] {
-            part.set_color(v, [shade, shade, shade, t.powf(1.3)]);
+        for column in columns {
+            let at = add(center, mul(side, half * column));
+            let (at, normal, u) = match kind {
+                Strip::Blade => (at, normal, 0.5 + 0.5 * column),
+                // The leaflets hang a little to both sides of the rib.
+                Strip::Frond => (
+                    add(at, mul(face, -0.3 * half * column.abs())),
+                    normalize(add(normal, mul(side, 0.35 * column))),
+                    0.5 + 0.5 * column * profile,
+                ),
+            };
+            let v = part.vertex(at, normal, [u, 1.0 - t]);
+            let c = mul(tint, shade);
+            part.set_color(v, [c[0], c[1], c[2], t.powf(1.3)]);
         }
     }
+    let stride = columns.len() as u32;
     for i in 0..rows as u32 {
-        let a = first + i * 2;
-        part.quad(a, a + 1, a + 3, a + 2);
+        for k in 0..stride - 1 {
+            let a = first + i * stride + k;
+            part.quad(a, a + 1, a + 1 + stride, a + stride);
+        }
     }
 }
 
@@ -132,7 +156,26 @@ fn heading_away(rng: &mut Rng, at: V3) -> V3 {
     [base[0] * c - base[2] * s, 0.0, base[0] * s + base[2] * c]
 }
 
+/// No two leaves of a plant are quite the same green: some are darker, some yellower.
+fn leaf_tint(rng: &mut Rng) -> V3 {
+    let light = rng.range(0.78, 1.0);
+    let yellow = rng.range(0.0, 0.2);
+    [light, light * (1.0 - 0.3 * yellow), light * (1.0 - yellow)]
+}
+
+/// Green like the leaves, or straw: the picture is green, so straw takes the blue and lets the red be.
+fn blade_tint(rng: &mut Rng, dry: f32) -> V3 {
+    let green = leaf_tint(rng);
+    let straw = [1.0, 0.72, 0.6];
+    if rng.next() < dry {
+        mul(straw, rng.range(0.85, 1.0))
+    } else {
+        [green[0] * 0.92, green[1] * 0.9, green[2] * 0.95]
+    }
+}
+
 /// A tuft of curved blades scattered over a disc.
+#[allow(clippy::too_many_arguments)]
 pub fn blade_clump(
     count: u32,
     height: f32,
@@ -141,8 +184,10 @@ pub fn blade_clump(
     bend: f32,
     segments: u32,
     seed: u32,
+    dry: f32,
 ) -> Part {
     let mut rng = Rng::new(seed);
+    let mut tints = Rng::new(seed ^ 0x5EED);
     let mut part = new_part("blades");
     for _ in 0..count.clamp(1, 600) {
         let base = disc_point(&mut rng, spread);
@@ -155,7 +200,8 @@ pub fn blade_clump(
             width * rng.range(0.8, 1.3),
             bend * rng.range(0.4, 1.2),
             segments,
-            0.0,
+            Strip::Blade,
+            blade_tint(&mut tints, dry),
         );
     }
     part
@@ -172,6 +218,7 @@ pub fn fronds(
     seed: u32,
 ) -> Part {
     let mut rng = Rng::new(seed);
+    let mut tints = Rng::new(seed ^ 0x5EED);
     let mut part = new_part("fronds");
     let count = count.clamp(1, 200);
     for i in 0..count {
@@ -186,7 +233,8 @@ pub fn fronds(
             width * rng.range(0.9, 1.2),
             (bend * 1.4).max(0.6) * rng.range(0.8, 1.1),
             segments.max(4),
-            1.0,
+            Strip::Frond,
+            leaf_tint(&mut tints),
         );
     }
     part
@@ -211,10 +259,10 @@ pub fn leaf_bush(count: u32, height: f32, width: f32, spread: f32, seed: u32) ->
         let normal = normalize(add(d, [0.0, 0.3, 0.0]));
         let (w, l) = (size * 0.5, size);
         let tip = add(at, mul(up, l));
-        let a = part.vertex(add(at, mul(side, -w * 0.2)), normal, [0.4, 0.02]);
-        let b = part.vertex(add(at, mul(side, w * 0.2)), normal, [0.6, 0.02]);
-        let c = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.98]);
-        let e = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.98]);
+        let a = part.vertex(add(at, mul(side, -w * 0.2)), normal, [0.4, 0.98]);
+        let b = part.vertex(add(at, mul(side, w * 0.2)), normal, [0.6, 0.98]);
+        let c = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.02]);
+        let e = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.02]);
         part.quad(a, b, c, e);
     }
     part
@@ -256,10 +304,10 @@ pub fn petals(count: u32, size: f32, cup: f32, height: f32, lean: f32, seed: u32
         let (w, l) = (petal_length * 0.34, petal_length);
         let base = add(top, mul(out, size * 0.12));
         let tip = add(base, mul(dir, l));
-        let a0 = part.vertex(add(base, mul(side, -w * 0.3)), normal, [0.4, 0.02]);
-        let a1 = part.vertex(add(base, mul(side, w * 0.3)), normal, [0.6, 0.02]);
-        let a2 = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.98]);
-        let a3 = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.98]);
+        let a0 = part.vertex(add(base, mul(side, -w * 0.3)), normal, [0.4, 0.98]);
+        let a1 = part.vertex(add(base, mul(side, w * 0.3)), normal, [0.6, 0.98]);
+        let a2 = part.vertex(add(tip, mul(side, w)), normal, [1.0, 0.02]);
+        let a3 = part.vertex(add(tip, mul(side, -w)), normal, [0.0, 0.02]);
         part.quad(a0, a1, a2, a3);
     }
     part

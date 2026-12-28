@@ -224,6 +224,17 @@ RHI::Texture* GpuTextureCache::buildTextureArray(RHI::RenderDevice* device, cons
         }
         if (pixels) stbi_image_free(pixels);
 
+        if (!slice.roughnessPath.empty()) {
+            const std::string file = resolvePath(slice.roughnessPath, projectRoot);
+            int w = 0, h = 0, n = 0;
+            if (u8* orm = stbi_load(file.c_str(), &w, &h, &n, 4)) {
+                const f32 plain[3] = {1.0f, 1.0f, 1.0f};
+                const std::vector<u8> scaled = resampleSquare(orm, static_cast<u32>(w), static_cast<u32>(h), size, plain);
+                for (size_t i = 0; i < rgba.size(); i += 4) rgba[i + 2] = scaled[i + 1];
+                stbi_image_free(orm);
+            }
+        }
+
         u32 levelW = size, levelH = size;
         for (u32 level = 0; level < mipLevels; ++level) {
             if (!device->uploadTextureLayer(texture, rgba.data(), levelW, levelH, layer, 4, level)) {

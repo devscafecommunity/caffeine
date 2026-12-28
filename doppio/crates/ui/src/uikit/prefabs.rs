@@ -39,6 +39,8 @@ pub enum Kind {
     DuplicateSelection,
     /// The scene's weather: clouds, fog and rain (one entity; a scene has one).
     Environment,
+    /// A sky picture that also lights the scene.
+    Sky,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -254,6 +256,14 @@ pub const PREFABS: &[Prefab] = &[
             primitive: "Plane",
             scale: [50.0, 0.1, 50.0],
         },
+    },
+    Prefab {
+        key: "sky",
+        label: "Sky",
+        description: "A sky that lights the scene: pick its picture in the Inspector.",
+        category: "world",
+        icon: Icon::Light,
+        kind: Kind::Sky,
     },
     Prefab {
         key: "environment",

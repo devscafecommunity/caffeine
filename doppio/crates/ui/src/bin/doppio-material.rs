@@ -347,7 +347,7 @@ fn preset_slug(name: &str) -> String {
 
 /// `<name>.mat` (parallax on) and `<name>_flat.mat` (same maps, parallax off).
 fn bake_preset(args: &[String]) -> Result<(), String> {
-    use doppio_ui::uikit::{generators, height_pack, material_library};
+    use doppio_ui::uikit::{generators, material_library};
     if args.iter().any(|argument| argument == "--slugs") {
         // Machine-readable: slug <TAB> category <TAB> name (used by the gallery script).
         for preset in material_library::presets() {
@@ -415,36 +415,8 @@ fn bake_preset(args: &[String]) -> Result<(), String> {
         engine
             .save_texture_rgba(&height, res, res, &gray)
             .map_err(|e| format!("{e:?}"))?;
-        let options = doppio_engine::TextureMapOptions {
-            strength: 1.0,
-            directx: false,
-            wrap: true,
-            min_value: 0.0,
-            max_value: 1.0,
-            invert: false,
-            radius: 8,
-        };
         engine
-            .generate_texture_map(
-                &height,
-                &normal,
-                doppio_engine::TextureMapKind::Normal,
-                options,
-            )
-            .map_err(|e| format!("{e:?}"))?;
-        let (nw, nh, mut pixels) = engine
-            .load_texture_rgba(&normal)
-            .map_err(|e| format!("{e:?}"))?;
-        height_pack::pack(
-            &mut pixels,
-            nw as usize,
-            nh as usize,
-            &gray,
-            res as usize,
-            res as usize,
-        );
-        engine
-            .save_texture_rgba(&normal, nw, nh, &pixels)
+            .save_texture_rgba(&normal, res, res, &baked.normal_rgba8(false))
             .map_err(|e| format!("{e:?}"))?;
         engine
             .save_texture_rgba(

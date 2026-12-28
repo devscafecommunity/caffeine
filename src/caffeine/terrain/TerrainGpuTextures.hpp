@@ -31,12 +31,15 @@ struct TerrainGpuTextures {
     RHI::Texture* indexMap = nullptr;
     RHI::Texture* weightMap = nullptr;
     RHI::Texture* layerArray = nullptr;
+    /// The relief of the same slices: normal in RGB, height in alpha. Null when no layer in use has a normal map.
+    RHI::Texture* reliefArray = nullptr;
     u32 uploadedLayerRevision = 0;
     u32 arraySize = 0;                    // pixels a side of every slice
     std::vector<u32> slotLayers;          // palette index of each array slice
     std::string arrayKey;                 // what the array was built from (paths, tints, size)
     f32 layerTile[64] = {};               // metres per repeat, by slice
     f32 layerRotation[64] = {};           // radians, by slice
+    f32 layerDepth[64] = {};              // metres of relief seen as volume, by slice
     u64 arrayBytes = 0;                   // VRAM the array takes
     std::string cachedLayerPaths[ECS::kTerrainSplatLayerCount];
     std::string cachedAlbedoPath;

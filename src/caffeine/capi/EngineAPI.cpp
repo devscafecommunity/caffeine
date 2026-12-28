@@ -4472,6 +4472,32 @@ CaffeineResult caffeine_session_terrain_palette_layer(const CaffeineSession* ses
     return CAFFEINE_OK;
 }
 
+CaffeineResult caffeine_session_terrain_palette_orm(const CaffeineSession* session, CaffeineEntity entityId, uint32_t index, char* out,
+                                                    size_t capacity) {
+    using namespace Caffeine;
+    if (!session || !out || capacity == 0) return CAFFEINE_INVALID_ARGUMENT;
+    ECS::Entity entity;
+    if (!terrainOf(const_cast<CaffeineSession&>(*session), entityId, entity)) return CAFFEINE_NOT_FOUND;
+    const auto* palette = Terrain::TerrainCache::instance().paletteFor(entity);
+    const Terrain::PaletteLayer* layer = palette ? palette->find(index) : nullptr;
+    if (!layer) return CAFFEINE_NOT_FOUND;
+    copyText(out, capacity, layer->orm.c_str());
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_palette_depth(const CaffeineSession* session, CaffeineEntity entityId, uint32_t index,
+                                                      float* out_metres) {
+    using namespace Caffeine;
+    if (!session || !out_metres) return CAFFEINE_INVALID_ARGUMENT;
+    ECS::Entity entity;
+    if (!terrainOf(const_cast<CaffeineSession&>(*session), entityId, entity)) return CAFFEINE_NOT_FOUND;
+    const auto* palette = Terrain::TerrainCache::instance().paletteFor(entity);
+    const Terrain::PaletteLayer* layer = palette ? palette->find(index) : nullptr;
+    if (!layer) return CAFFEINE_NOT_FOUND;
+    *out_metres = layer->depthM;
+    return CAFFEINE_OK;
+}
+
 CaffeineResult caffeine_session_terrain_palette_text(const CaffeineSession* session, CaffeineEntity entityId, char* out,
                                                      size_t capacity, size_t* needed) {
     using namespace Caffeine;

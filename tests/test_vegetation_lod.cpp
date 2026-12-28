@@ -1,3 +1,4 @@
+#include "render/TerrainVegetationGpu.hpp"
 #include "catch.hpp"
 
 #include "../src/caffeine/render/VegetationLod.hpp"
@@ -107,4 +108,16 @@ TEST_CASE("a mesh with nothing to simplify keeps one level, and the cache follow
     CHECK(vegetationLods(&mesh, 3).levels.size() == first);
     clearVegetationLods();
     CHECK(vegetationLodMeshes().empty());
+}
+
+TEST_CASE("A plant's colour travels in the unused row of its matrix", "[vegetation][render]") {
+    const f32 up[3] = {0.0f, 1.0f, 0.0f};
+    const Mat4 model = Render::TerrainVegetationGpu::instanceMatrix(3.0f, 4.0f, 5.0f, up, 0.7f, 2.0f);
+    const f32 tint[3] = {0.5f, 1.0f, 0.75f};
+    f32 data[16];
+    Render::TerrainVegetationGpu::writeInstance(data, model, tint);
+    CHECK(data[3] == -0.5f);
+    CHECK(data[7] == 0.0f);
+    CHECK(data[11] == -0.25f);
+    for (usize i : {0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u, 12u, 13u, 14u, 15u}) CHECK(data[i] == model.data()[i]);
 }

@@ -22,15 +22,22 @@ inline constexpr u32 kMaxPaletteLayers = 64;
 inline constexpr u32 kMinLayerResolution = 256;
 inline constexpr u32 kMaxLayerResolution = 4096;
 
+/// Deeper relief than this belongs in the height field, not in a picture.
+inline constexpr f32 kMaxLayerDepthM = 0.3f;
+
 struct PaletteLayer {
     std::string name = "Layer";
     /// Project paths (resolved by the texture cache); empty draws a flat colour from `tint`.
     std::string albedo;
     std::string normal;
+    /// Occlusion / roughness / metallic picture; the ground reads its roughness (green). Empty is a matt ground.
+    std::string orm;
     /// Metres one repeat of the picture covers.
     f32 tileSizeM = 8.0f;
     /// Turns the picture on the ground, degrees (breaks a visible grid between neighbouring layers).
     f32 rotationDegrees = 0.0f;
+    /// Metres between the highest and the lowest point of the relief, seen as volume near the camera; 0 is a flat picture.
+    f32 depthM = 0.0f;
     f32 tint[3] = {1.0f, 1.0f, 1.0f};
     /// Pixels a side in the GPU array: a power of two between 256 and 4096.
     u32 resolution = 1024;
