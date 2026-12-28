@@ -936,7 +936,13 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
                 };
             }
             let t = site_t;
-            let (at, tangent) = branch.at(t);
+            let (mut at, tangent) = branch.at(t);
+            // Where sprays hang, every third one lies on top of its limb: seen from above or the side the wood is covered.
+            let covers = skeleton.conifer && p.hang > 0.0 && branch.level > 0 && k % 3 == 2;
+            if covers {
+                let last = branch.radii.len() - 1;
+                at[1] += branch.radii[((t * last as f32) as usize).min(last)] * 0.8;
+            }
             let rel = [
                 (at[0] - center[0]) / radii[0],
                 (at[1] - center[1]) / radii[1],
@@ -966,7 +972,11 @@ pub fn leaf_cards(skeleton: &Skeleton, p: LeafCards, seed: u32) -> Part {
                     add(mul(tangent, a.cos()), mul(side, a.sin() * sign)),
                     [0.0, -0.12 - p.hang * rng_hang(k, seed), 0.0],
                 ));
-                if branch.level == 0 {
+                if covers {
+                    let aside = mul(side, 0.22 * sign);
+                    let along = normalize(add(add(tangent, aside), [0.0, 0.1, 0.0]));
+                    (along, [0.0, 1.0, 0.0])
+                } else if branch.level == 0 {
                     (spread(tangent, k as f32 * GOLDEN, 0.75), [0.0, 1.0, 0.0])
                 } else {
                     (blade, [0.0, 1.0, 0.0])

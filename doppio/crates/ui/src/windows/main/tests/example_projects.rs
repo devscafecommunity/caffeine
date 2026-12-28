@@ -160,6 +160,15 @@ fn examples_build_with_the_editor_tools() {
             for _ in 0..12 {
                 pixels = render_entity_view_sized(engine, 1920, 1080);
             }
+            let mut times: Vec<f32> = (0..15)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    pixels = render_entity_view_sized(engine, 1920, 1080);
+                    start.elapsed().as_secs_f32() * 1000.0
+                })
+                .collect();
+            times.sort_by(f32::total_cmp);
+            println!("FRAME {name}: {:.1} ms", times[times.len() / 2]);
             let slug = crate::uikit::nature::slug(&name);
             let file = out.join(format!("{}_{slug}.png", example.key));
             image::save_buffer(file, &pixels, 1920, 1080, image::ColorType::Rgba8).unwrap();

@@ -44,6 +44,8 @@ pub struct ColonyParams {
     pub masses: u32,
     /// How far the outline strays from the crown shape: sides of unequal width, a top that is not in the middle, 0..1.
     pub uneven: f32,
+    /// How far the trunk runs on into the crown before it dissolves into limbs, 0..1 of the crown's height.
+    pub leader: f32,
 }
 
 impl Default for ColonyParams {
@@ -68,6 +70,7 @@ impl Default for ColonyParams {
             max_nodes: 3500,
             masses: 0,
             uneven: 0.0,
+            leader: 0.0,
         }
     }
 }
@@ -130,7 +133,9 @@ pub fn grow(p: &ColonyParams) -> Skeleton {
         dir: [0.0, 1.0, 0.0],
     }];
     let phase = rng.range(0.0, 100.0);
-    while nodes.last().unwrap().pos[1] < top {
+    // Without a leader the first mass of leaves to one side bends the whole trunk over.
+    let trunk_top = top + crown_h * p.leader.clamp(0.0, 0.9);
+    while nodes.last().unwrap().pos[1] < trunk_top {
         let last = nodes.len() - 1;
         let y = nodes[last].pos[1];
         let sway = |axis: f32| (noise3([y * 0.45, axis, phase], p.seed) - 0.5) * p.gnarl * 0.9;

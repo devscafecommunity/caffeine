@@ -1233,7 +1233,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 8.0), ("uneven", 0.7), ("seed", 5.0)],
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 8.0), ("uneven", 0.7), ("leader", 0.5), ("seed", 5.0)],
                     twigs: &[("density", 6.0), ("budget", 1500.0), ("seed", 5.0)],
                     sites: &[("density", 9.0), ("budget", 6000.0), ("seed", 5.0)],
                     leaf: &[("outline", 0.0), ("length", 0.62), ("width", 0.8), ("fold", 0.15), ("stalk", 0.0)],
@@ -1249,7 +1249,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("masses", 7.0), ("uneven", 0.7), ("seed", 9.0)],
+                    grow: &[("height", 6.5), ("trunk_radius", 0.3), ("crown_base", 0.25), ("crown_width", 1.4), ("points", 700.0), ("shape", 3.0), ("gnarl", 0.7), ("gaps", 0.45), ("droop", 0.3), ("masses", 7.0), ("uneven", 0.7), ("leader", 0.25), ("seed", 9.0)],
                     twigs: &[("density", 7.0), ("length", 0.38), ("budget", 1500.0), ("seed", 9.0)],
                     sites: &[("density", 20.0), ("budget", 15000.0), ("seed", 9.0)],
                     leaf: &[("outline", 0.0), ("length", 0.18), ("width", 0.8)],
@@ -1265,7 +1265,7 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 staged_tree(StagedTree {
-                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 6.0), ("uneven", 0.6), ("seed", 5.0)],
+                    grow: &[("height", 11.0), ("trunk_radius", 0.3), ("age", 15.0), ("crown_base", 0.3), ("crown_width", 0.95), ("points", 700.0), ("masses", 6.0), ("uneven", 0.6), ("leader", 0.6), ("seed", 5.0)],
                     twigs: &[("length", 0.3), ("seed", 5.0)],
                     sites: &[("density", 18.0), ("budget", 15000.0), ("seed", 5.0)],
                     leaf: &[("length", 0.14)],

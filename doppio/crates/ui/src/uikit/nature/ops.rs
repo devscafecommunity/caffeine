@@ -987,6 +987,7 @@ const COLONY_P: &[crate::uikit::procedural::ParamSpec] = &[
     int("seed", "Seed", 0, 9999, 1),
     int("masses", "Leaf masses (0 = one smooth crown)", 0, 16, 0),
     float("uneven", "Uneven outline", 0.0, 1.0, 0.0, 0.01),
+    float("leader", "Trunk runs into the crown", 0.0, 0.9, 0.0, 0.01),
 ];
 
 /// A tree grown by space colonization: attraction points fill the crown, branches compete for them, the pipe model
@@ -1022,6 +1023,7 @@ fn eval_colony(a: &Args) -> Vec<Value> {
         seed: a.u(15).wrapping_add(a.salt),
         masses: a.u(16),
         uneven: a.f(17),
+        leader: a.f(18),
     };
     vec![Value::Skeleton(super::colonize::grow(&params))]
 }

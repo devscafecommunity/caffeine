@@ -2193,3 +2193,27 @@ fn a_birch_has_a_pale_trunk_and_dark_twigs() {
     }
     assert!(colours.iter().any(|c| c[0] < 0.2));
 }
+
+#[test]
+fn a_leader_keeps_the_trunk_upright_inside_the_crown() {
+    use super::colonize::{grow, ColonyParams};
+    // How far from the axis the trunk's own branch strays below the middle of the crown.
+    let strays = |leader: f32, seed: u32| {
+        let p = ColonyParams {
+            height: 11.0,
+            age: 120.0,
+            masses: 8,
+            uneven: 0.7,
+            leader,
+            seed,
+            ..ColonyParams::default()
+        };
+        let wood = grow(&p);
+        let trunk = wood.branches.iter().find(|b| b.level == 0).unwrap();
+        let low = trunk.points.iter().filter(|q| q[1] < 6.0);
+        low.map(|q| q[0].hypot(q[2])).fold(0.0, f32::max)
+    };
+    let worst = |leader: f32| (1..7).map(|seed| strays(leader, seed)).fold(0.0, f32::max);
+    let (without, with) = (worst(0.0), worst(0.5));
+    assert!(with < 1.2 && with < without, "{without} {with}");
+}
