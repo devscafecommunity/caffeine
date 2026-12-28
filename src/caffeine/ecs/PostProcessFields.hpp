@@ -81,6 +81,19 @@ inline std::span<const PostProcessField> postProcessFields() {
         CF_PP_FIELD(vignette, enabled, Bool, 0, 1),
         CF_PP_FIELD(vignette, intensity, Float, 0, 1),
         CF_PP_FIELD(vignette, smoothness, Float, 0, 1),
+        CF_PP_FIELD(colorTones, shadowsR, Float, 0, 1),
+        CF_PP_FIELD(colorTones, shadowsG, Float, 0, 1),
+        CF_PP_FIELD(colorTones, shadowsB, Float, 0, 1),
+        CF_PP_FIELD(colorTones, shadowsGain, Float, 0, 4),
+        CF_PP_FIELD(colorTones, midtonesR, Float, 0, 1),
+        CF_PP_FIELD(colorTones, midtonesG, Float, 0, 1),
+        CF_PP_FIELD(colorTones, midtonesB, Float, 0, 1),
+        CF_PP_FIELD(colorTones, midtonesGain, Float, 0, 4),
+        CF_PP_FIELD(colorTones, highlightsR, Float, 0, 1),
+        CF_PP_FIELD(colorTones, highlightsG, Float, 0, 1),
+        CF_PP_FIELD(colorTones, highlightsB, Float, 0, 1),
+        CF_PP_FIELD(colorTones, highlightsGain, Float, 0, 4),
+        CF_PP_FIELD(colorLut, strength, Float, 0, 1),
     };
     return kFields;
 }

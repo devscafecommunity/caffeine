@@ -175,6 +175,7 @@ target_compile_definitions(caffeine-core PUBLIC
     CAFFEINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_sources(caffeine-core PRIVATE
     src/caffeine/assets/MaterialCache.cpp
+    src/caffeine/assets/CubeLut.cpp
     src/caffeine/assets/MaterialFile.cpp
     src/caffeine/assets/TextureMapGenerator.cpp
     src/caffeine/assets/MeshMaterialExport.cpp)

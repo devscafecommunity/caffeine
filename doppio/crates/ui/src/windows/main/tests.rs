@@ -1068,8 +1068,8 @@ fn layout_presets_keep_every_page() {
         assert_eq!(state.len(), 4);
         let pages: usize = state.iter().map(|(_, group)| group.pages.len()).sum();
         assert_eq!(
-            pages, 26,
-            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation and Terrain Path tabs joined the workspace"
+            pages, 27,
+            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation, Terrain Path and Color Grading tabs joined the workspace"
         );
     }
     let mut harness = Harness::with_entities();
@@ -1092,6 +1092,7 @@ fn layouts_keep_the_right_column_for_inspector_profiler_photon_and_environment()
                 PaneKind::Inspector,
                 PaneKind::Profiler,
                 PaneKind::Performance,
+                PaneKind::Grading,
                 PaneKind::TerrainBrush,
                 PaneKind::TerrainPaint,
                 PaneKind::TerrainVegetation,

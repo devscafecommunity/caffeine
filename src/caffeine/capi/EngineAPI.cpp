@@ -1614,8 +1614,8 @@ static bool renderFrame(CaffeineSession& session, uint32_t width, uint32_t heigh
 
     // A scene view looks through a Camera 3D of the scene instead of the editor's orbit camera.
     const bool sceneView = session.activeView >= 0;
+    Caffeine::ECS::Entity sceneCamera = Caffeine::ECS::Entity::INVALID;
     if (sceneView) {
-        Caffeine::ECS::Entity sceneCamera;
         if (!findSceneCamera(session, session.activeView, sceneCamera) ||
             !buildSceneCamera(session, sceneCamera, aspect, camera)) {
             return false;
@@ -1644,12 +1644,15 @@ static bool renderFrame(CaffeineSession& session, uint32_t width, uint32_t heigh
     options.viewId = session.activeView == -1 ? 1u : 2u + static_cast<uint32_t>(session.activeView);
     options.resolveFeaturesFromScene = true;
     options.resolveEnvironmentFromScene = true;
-    options.resolvePostProcessFromScene = false;
+    // The scene's Post Process, as the game draws it; without one, the defaults. The anti-aliasing is the viewport's own.
+    options.resolvePostProcessFromScene = true;
+    options.postProcessCamera = sceneCamera;
     options.postProcess = Caffeine::Render::PostProcessStack::defaults();
-    options.postProcess.antiAliasing.enabled = session.viewportSettings.anti_aliasing > 0;
-    options.postProcess.antiAliasing.mode =
+    options.overrideAntiAliasing = true;
+    options.antiAliasingOverride.enabled = session.viewportSettings.anti_aliasing > 0;
+    options.antiAliasingOverride.mode =
         session.viewportSettings.anti_aliasing == 2 ? 1u : 0u;
-    options.postProcess.antiAliasing.sharpness = 0.5f;
+    options.antiAliasingOverride.sharpness = 0.5f;
 
     if (session.viewportSettings.show_grid && !sceneView) {
         float spacing = 1.0f;

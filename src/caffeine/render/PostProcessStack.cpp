@@ -1,5 +1,8 @@
 #include "render/PostProcessStack.hpp"
 
+#include "assets/CubeLut.hpp"
+
+#include "debug/LogSystem.hpp"
 #include "debug/Profiler.hpp"
 #include "render/GpuProfile.hpp"
 #include "render/ShaderBytecode.hpp"
@@ -9,6 +12,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace Caffeine::Render {
 namespace {
@@ -114,7 +121,26 @@ struct CompositeUBO {
     Vec4f rainWind;
     Vec4f flash;
     Vec4f shafts;
+    Vec4f shadows;
+    Vec4f midtones;
+    Vec4f highlights;
+    Vec4f lut;
 };
+
+/// The multiplier of one tone: its colour without its brightness, times its gain.
+Vec4f toneOf(f32 r, f32 g, f32 b, f32 gain) {
+    const f32 luma = std::max(0.2126f * r + 0.7152f * g + 0.0722f * b, 0.01f);
+    const f32 scale = std::max(gain, 0.0f) / luma;
+    return {r * scale, g * scale, b * scale, 0.0f};
+}
+
+u16 halfOf(f32 value) {  // for 0..1: no sign, no infinity
+    if (value < 6.1035156e-5f) return static_cast<u16>(std::lround(value * 16777216.0f));
+    int exponent = 0;
+    const f32 mantissa = std::frexp(value, &exponent);
+    const int bits = static_cast<int>(std::lround((mantissa * 2.0f - 1.0f) * 1024.0f));
+    return static_cast<u16>(((exponent + 14) << 10) + bits);
+}
 
 struct FxaaUBO {
     Vec4f texel;
@@ -208,7 +234,7 @@ bool PostProcessStack::init(RHI::RenderDevice* device) {
     m_photon = createPass(frag(BuiltinShader::PostPhotonFragment, 4), kHdr, false);
     m_photonResolve =
         createPass(frag(BuiltinShader::PostPhotonResolveFragment, 6), kHdr, false, kHdr);
-    m_composite = createPass(frag(BuiltinShader::PostCompositeFragment, 6), kLdr, false);
+    m_composite = createPass(frag(BuiltinShader::PostCompositeFragment, 7), kLdr, false);
     m_fxaa = createPass(frag(BuiltinShader::PostFxaaFragment, 1), kLdr, false);
 
     RHI::SamplerDesc linear;
@@ -220,7 +246,14 @@ bool PostProcessStack::init(RHI::RenderDevice* device) {
     point.clampToEdge = true;
     m_point = device->createSampler(point);
 
-    m_ready = m_composite && m_linear && m_point;
+    std::vector<f32> neutral;
+    for (u32 i = 0; i < 8; ++i) {
+        neutral.insert(neutral.end(), {static_cast<f32>(i & 1u), static_cast<f32>((i >> 1u) & 1u),
+                                       static_cast<f32>((i >> 2u) & 1u), 1.0f});
+    }
+    m_neutralLut = createLutTexture(neutral.data(), 2);
+
+    m_ready = m_composite && m_linear && m_point && m_neutralLut;
     return m_ready;
 }
 
@@ -234,12 +267,18 @@ void PostProcessStack::shutdown() {
             if (p) m_device->destroyPipeline(p);
         }
         for (RHI::Shader* s : m_shaders) m_device->destroyShader(s);
+        for (Lut& lut : m_luts) {
+            if (lut.texture) m_device->destroyTexture(lut.texture);
+        }
+        if (m_neutralLut) m_device->destroyTexture(m_neutralLut);
         if (m_vertex) m_device->destroyShader(m_vertex);
         if (m_linear) m_device->destroySampler(m_linear);
         if (m_point) m_device->destroySampler(m_point);
     }
     m_views.clear();
     m_shaders.clear();
+    m_luts.clear();
+    m_neutralLut = nullptr;
     m_vertex = nullptr;
     m_luminance = m_adapt = m_bloomPrefilter = m_bloomDown = m_bloomUp = nullptr;
     m_ssao = m_ssaoBlur = m_dof = m_motionBlur = m_taa = m_composite = m_fxaa = nullptr;
@@ -330,6 +369,49 @@ PostProcessStack::ViewResources* PostProcessStack::acquireView(const PostProcess
     view.lastUsed = m_frameCounter;
     m_views.push_back(view);
     return &m_views.back();
+}
+
+RHI::Texture* PostProcessStack::createLutTexture(const f32* rgba, u32 size) {
+    std::vector<u16> texels(static_cast<usize>(size) * size * size * 4);
+    std::transform(rgba, rgba + texels.size(), texels.begin(), halfOf);
+    RHI::TextureDesc desc;
+    desc.width = desc.height = desc.depth = size;
+    desc.format = RHI::TextureFormat::R16G16B16A16_FLOAT;
+    desc.type = RHI::TextureType::Texture3D;
+    RHI::Texture* texture = m_device->createTexture(desc);
+    if (texture && !m_device->uploadTexture3D(texture, texels.data(), size, size, size, 8)) {
+        m_device->destroyTexture(texture);
+        return nullptr;
+    }
+    return texture;
+}
+
+const PostProcessStack::Lut* PostProcessStack::acquireLut(const std::string& file) {
+    if (file.empty()) return nullptr;
+    std::error_code missing;
+    const auto written = std::filesystem::last_write_time(file, missing);
+    const i64 stamp = missing ? -1 : static_cast<i64>(written.time_since_epoch().count());
+    auto found = std::find_if(m_luts.begin(), m_luts.end(), [&](const Lut& lut) { return lut.file == file; });
+    if (found == m_luts.end()) {
+        m_luts.push_back({file, 0, nullptr, 0});
+        found = m_luts.end() - 1;
+    }
+    if (found->stamp != stamp) {
+        found->stamp = stamp;
+        if (found->texture) m_device->destroyTexture(found->texture);
+        found->texture = nullptr;
+        std::ifstream in(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string error;
+        const Assets::CubeLut lut = Assets::parseCubeLut(text, error);
+        if (lut.valid()) {
+            found->texture = createLutTexture(lut.colors.data(), lut.size);
+            found->size = lut.size;
+        } else {
+            CF_WARN("Render", "Colour LUT %s: %s", file.c_str(), error.c_str());
+        }
+    }
+    return found->texture ? &*found : nullptr;
 }
 
 void PostProcessStack::runPass(RHI::CommandBuffer* cmd, RHI::Pipeline* pipeline,
@@ -650,6 +732,12 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
                              0.0f};
         ubo.grading = {in.colorGrading.contrast, in.colorGrading.saturation,
                        in.colorGrading.temperature, in.colorGrading.tint};
+        const ECS::PostProcessColorTones& tones = in.colorTones;
+        ubo.shadows = toneOf(tones.shadowsR, tones.shadowsG, tones.shadowsB, tones.shadowsGain);
+        ubo.midtones = toneOf(tones.midtonesR, tones.midtonesG, tones.midtonesB, tones.midtonesGain);
+        ubo.highlights = toneOf(tones.highlightsR, tones.highlightsG, tones.highlightsB, tones.highlightsGain);
+        const Lut* lut = grading ? acquireLut(inputs.lutFile) : nullptr;
+        if (lut) ubo.lut = {std::clamp(in.colorLut.strength, 0.0f, 1.0f), static_cast<f32>(lut->size), 0.0f, 0.0f};
         ubo.bloom = {bloomTexture ? in.bloom.intensity : 0.0f, 0.0f, 0.0f, 0.0f};
         const bool fog = on && in.deferredFog.enabled;
         ubo.fog = {std::max(in.deferredFog.density, 0.0f), std::max(in.deferredFog.start, 0.0f),
@@ -690,13 +778,14 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
         if (wx.shafts > 0.0f && wx.sunAhead) ubo.shafts = {wx.shaftSun.x, wx.shaftSun.y, wx.shafts, 1.0f};
 
         const bool weatherEnv = wx.fog && wx.environment && wx.environmentExposure > 0.0f;
-        const PassTexture tex[6] = {{source, false},
+        const PassTexture tex[7] = {{source, false},
                                     {bloomTexture ? bloomTexture : source, false},
                                     {inputs.sceneDepth, true},
                                     {aoTexture ? aoTexture : source, false},
                                     {adaptedTexture ? adaptedTexture : source, true},
-                                    {weatherEnv ? wx.environment : source, false}};
-        runPass(cmd, m_composite, compositeTarget, inputs.outputWidth, inputs.outputHeight, tex, 6,
+                                    {weatherEnv ? wx.environment : source, false},
+                                    {lut ? lut->texture : m_neutralLut, false}};
+        runPass(cmd, m_composite, compositeTarget, inputs.outputWidth, inputs.outputHeight, tex, 7,
                 &ubo, sizeof(ubo));
     }
 

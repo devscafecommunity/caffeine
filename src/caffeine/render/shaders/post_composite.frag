@@ -33,6 +33,10 @@ layout(set = 3, binding = 0) uniform CompositeUBO {
     vec4 uRainWind;   // xyz wind velocity in world space (m/s, gusts included)
     vec4 uFlash;      // rgb colour of a lightning flash, a its strength (0 = none)
     vec4 uShafts;     // xy sun position on screen (uv), z strength (0 = off), w sun in front of the camera
+    vec4 uShadows;    // rgb multipliers of the dark, middle and bright part of the picture
+    vec4 uMidtones;
+    vec4 uHighlights;
+    vec4 uLut;        // x strength (0 = off), y entries a side
 } post;
 
 layout(set = 2, binding = 0) uniform sampler2D uScene;
@@ -41,6 +45,7 @@ layout(set = 2, binding = 2) uniform sampler2D uDepth;
 layout(set = 2, binding = 3) uniform sampler2D uAoTex;
 layout(set = 2, binding = 4) uniform sampler2D uAdapted;
 layout(set = 2, binding = 5) uniform sampler2D uEnvironment;
+layout(set = 2, binding = 6) uniform sampler3D uLut;
 
 // ACES fitted (Stephen Hill): sRGB -> AP1, RRT + ODT fit, AP1 -> sRGB.
 const mat3 kAcesInput = mat3(
@@ -336,9 +341,18 @@ void main() {
         vec3 logC = log2(max(color, vec3(1e-5)) / 0.18);
         color = 0.18 * exp2(logC * post.uGrading.x);
         color = max(mix(vec3(luma(color)), color, post.uGrading.y), vec3(0.0));
+        // Shadows, midtones and highlights by stops from mid grey; the three weights always add up to one.
+        float stops = log2(max(luma(color), 1e-5) / 0.18);
+        float dark = 1.0 - smoothstep(-4.0, -0.5, stops);
+        float bright = smoothstep(0.0, 3.0, stops);
+        color *= dark * post.uShadows.rgb + (1.0 - dark - bright) * post.uMidtones.rgb + bright * post.uHighlights.rgb;
     }
 
     vec3 display = linearToSrgb(acesFitted(color));
+    if (post.uLut.x > 0.0) {
+        vec3 at = display * (post.uLut.y - 1.0) / post.uLut.y + 0.5 / post.uLut.y;
+        display = mix(display, textureLod(uLut, at, 0.0).rgb, post.uLut.x);
+    }
 
     if (post.uLens.z > 0.0) {
         vec2 d = (v_uv - 0.5) * vec2(post.uTexel.w / post.uTexel.z, 1.0);

@@ -284,6 +284,22 @@ pub const PANE_CAMERA_PREVIEW: UiId = UiId::fixed("editor.pane.camera_preview");
 pub const PANE_TAB_CAMERA_PREVIEW: UiId = UiId::fixed("editor.pane.tab.camera_preview");
 pub const SHOW_CAMERA_PREVIEW: UiId = UiId::fixed("editor.menu.view.camera_preview");
 pub const CAMERA_PREVIEW_VIEW: UiId = UiId::fixed("camerapreview.view.surface");
+pub const PANE_GRADING: UiId = UiId::fixed("editor.pane.grading");
+pub const PANE_TAB_GRADING: UiId = UiId::fixed("editor.pane.tab.grading");
+pub const SHOW_GRADING: UiId = UiId::fixed("editor.menu.view.grading");
+pub const GRADING_ADD: UiId = UiId::fixed("grading.setup.add");
+pub const GRADING_ENABLED: UiId = UiId::fixed("grading.setup.enabled");
+pub const GRADING_PRESET: UiId = UiId::fixed("grading.setup.preset");
+pub const GRADING_EXPOSURE: UiId = UiId::fixed("grading.picture.exposure");
+pub const GRADING_CONTRAST: UiId = UiId::fixed("grading.picture.contrast");
+pub const GRADING_SATURATION: UiId = UiId::fixed("grading.picture.saturation");
+pub const GRADING_TEMPERATURE: UiId = UiId::fixed("grading.picture.temperature");
+pub const GRADING_TINT: UiId = UiId::fixed("grading.picture.tint");
+pub const GRADING_SHADOWS_GAIN: UiId = UiId::fixed("grading.shadows.gain");
+pub const GRADING_MIDTONES_GAIN: UiId = UiId::fixed("grading.midtones.gain");
+pub const GRADING_HIGHLIGHTS_GAIN: UiId = UiId::fixed("grading.highlights.gain");
+pub const GRADING_LUT: UiId = UiId::fixed("grading.lut.file");
+pub const GRADING_LUT_STRENGTH: UiId = UiId::fixed("grading.lut.strength");
 pub const PERF_ENABLED: UiId = UiId::fixed("performance.features.enabled");
 pub const PERF_INSTANCING: UiId = UiId::fixed("performance.features.instancing");
 pub const PERF_OCCLUSION: UiId = UiId::fixed("performance.features.occlusion");
@@ -1655,6 +1671,101 @@ pub const CATALOG: &[UiMeta] = &[
         id: CAMERA_PREVIEW_VIEW,
         description: "The Camera preview picture.",
         kind: "image",
+    },
+    UiMeta {
+        id: PANE_GRADING,
+        description: "Color Grading: the look of the whole picture, of its shadows, midtones and highlights, and a .cube lookup table.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_GRADING,
+        description: "Tab of the Color Grading panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_GRADING,
+        description: "Brings the Color Grading tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: GRADING_ADD,
+        description: "Color Grading: adds the Post Process component to the scene.",
+        kind: "button",
+    },
+    UiMeta {
+        id: GRADING_ENABLED,
+        description: "Color Grading: turns the grading on or off.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: GRADING_PRESET,
+        description: "Color Grading: a ready look; keeps the exposure and the lookup table.",
+        kind: "pick_list",
+    },
+    UiMeta {
+        id: GRADING_EXPOSURE,
+        description: "Color Grading: exposure of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_CONTRAST,
+        description: "Color Grading: contrast of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_SATURATION,
+        description: "Color Grading: saturation of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_TEMPERATURE,
+        description: "Color Grading: temperature of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_TINT,
+        description: "Color Grading: tint of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_SHADOWS_GAIN,
+        description: "Color Grading: brightness of the shadows.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_MIDTONES_GAIN,
+        description: "Color Grading: brightness of the midtones.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_HIGHLIGHTS_GAIN,
+        description: "Color Grading: brightness of the highlights.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_LUT,
+        description: "Color Grading: the project's .cube lookup table.",
+        kind: "pick_list",
+    },
+    UiMeta {
+        id: GRADING_LUT_STRENGTH,
+        description: "Color Grading: how much of the lookup table shows.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.shadows.color"),
+        description: "Color Grading: colour of the shadows; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.midtones.color"),
+        description: "Color Grading: colour of the midtones; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.highlights.color"),
+        description: "Color Grading: colour of the highlights; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
     },
     UiMeta {
         id: PERF_ENABLED,

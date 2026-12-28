@@ -470,6 +470,7 @@ enum PaneKind {
     Environment,
     Audio,
     Performance,
+    Grading,
     TerrainBrush,
     TerrainPaint,
     TerrainVegetation,
@@ -707,6 +708,8 @@ enum Message {
     ShowAudio,
     Performance(crate::uikit::panels::performance::Edit),
     ShowPerformance,
+    Grading(crate::uikit::panels::grading::Edit),
+    ShowGrading,
     /// An edit of the Terrain Brush panel (library, brush settings, the tool's switch).
     TerrainBrush(crate::uikit::panels::terrain_brush::Edit),
     ShowTerrainBrush,
@@ -1039,6 +1042,7 @@ struct App {
     environment: environment::EnvironmentState,
     audio: audio::AudioState,
     performance: performance::PerformanceState,
+    grading: grading::GradingState,
     animation: phaseshift::AnimationPanes,
     asset_pick: assetpick::AssetPickState,
     /// Detached tabs (windows of their own) and the window requests waiting to become tasks.
@@ -1092,6 +1096,7 @@ impl PaneKind {
             PaneKind::Environment => "Environment",
             PaneKind::Audio => "Audio",
             PaneKind::Performance => "Performance",
+            PaneKind::Grading => "Color Grading",
             PaneKind::TerrainBrush => "Terrain Brush",
             PaneKind::TerrainPaint => "Terrain Paint",
             PaneKind::TerrainVegetation => "Terrain Vegetation",
@@ -1125,6 +1130,7 @@ impl PaneKind {
             PaneKind::Environment => id::PANE_TAB_ENVIRONMENT,
             PaneKind::Audio => id::PANE_TAB_AUDIO,
             PaneKind::Performance => id::PANE_TAB_PERFORMANCE,
+            PaneKind::Grading => id::PANE_TAB_GRADING,
             PaneKind::TerrainBrush => id::PANE_TAB_TERRAIN_BRUSH,
             PaneKind::TerrainPaint => id::PANE_TAB_TERRAIN_PAINT,
             PaneKind::TerrainVegetation => id::PANE_TAB_TERRAIN_VEGETATION,
@@ -1184,6 +1190,7 @@ impl App {
                         PaneKind::Inspector,
                         PaneKind::Profiler,
                         PaneKind::Performance,
+                        PaneKind::Grading,
                         PaneKind::TerrainBrush,
                         PaneKind::TerrainPaint,
                         PaneKind::TerrainVegetation,
@@ -1460,6 +1467,7 @@ impl App {
             environment: environment::EnvironmentState::default(),
             audio: audio::AudioState::default(),
             performance: performance::PerformanceState::default(),
+            grading: grading::GradingState::default(),
             animation: phaseshift::AnimationPanes::default(),
             asset_pick: assetpick::AssetPickState::default(),
             detach: detach::DetachState::default(),
@@ -1525,6 +1533,7 @@ impl App {
         self.refresh_environment();
         self.refresh_audio();
         self.refresh_performance();
+        self.refresh_grading();
         let selected = self.entities.get(self.selected).map(|entity| entity.id);
         self.components = match (self.engine.as_ref(), selected) {
             (Some(engine), Some(id)) => engine.entity_component_data(id),
@@ -7850,6 +7859,8 @@ impl App {
             Message::ShowAudio => self.show_audio_pane(),
             Message::Performance(edit) => self.edit_performance(edit),
             Message::ShowPerformance => self.show_performance_pane(),
+            Message::Grading(edit) => self.edit_grading(edit),
+            Message::ShowGrading => self.show_grading_pane(),
             Message::TerrainBrush(edit) => self.edit_terrain_brush(edit),
             Message::ShowTerrainBrush => self.show_terrain_brush_pane(),
             Message::TerrainPaint(edit) => self.edit_terrain_paint(edit),
@@ -8634,6 +8645,12 @@ impl App {
                         label: "Camera (Preview a Camera)",
                         shortcut: None,
                         message: Message::ShowCameraPreview,
+                    },
+                    menu::Item {
+                        id: id::SHOW_GRADING,
+                        label: "Color Grading (Look of the Picture)",
+                        shortcut: None,
+                        message: Message::ShowGrading,
                     },
                     menu::Item {
                         id: id::SHOW_PERFORMANCE,
@@ -10209,6 +10226,19 @@ impl App {
                     )
                 },
             ),
+            PaneKind::Grading => (
+                id::PANE_GRADING,
+                "Color Grading",
+                Some(panels::grading::summary(self.grading.settings.as_ref())),
+                panels::grading::view(
+                    panels::grading::View {
+                        settings: self.grading.settings.as_ref(),
+                        status: self.grading.status.as_deref(),
+                        luts: self.grading_luts(),
+                    },
+                    Message::Grading,
+                ),
+            ),
             PaneKind::Performance => (
                 id::PANE_PERFORMANCE,
                 "Performance",
@@ -11089,6 +11119,7 @@ mod detach;
 mod environment;
 mod examples;
 mod filebrowser;
+mod grading;
 mod naturegen;
 mod panelpalette;
 mod performance;

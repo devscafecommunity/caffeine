@@ -927,3 +927,103 @@ fn planted_trees_shade_the_sky_below_them() {
     );
     std::fs::remove_dir_all(root).ok();
 }
+
+/// The grading reaches the picture of the editor, undoes in one step and comes back with the scene.
+#[test]
+fn the_color_grading_panel_changes_the_picture_of_the_light_room() {
+    use crate::uikit::panels::grading::{presets, Amount, Edit, Tone};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("grading");
+    open_tab(&mut harness, &root);
+    harness.click(id::project_example_build(position_of_example("light_room")));
+    while harness.app.example_run.is_some() {
+        harness.app.pump_example();
+    }
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    let floor = |harness: &mut Harness| patch(&look_at_the_coloured_room(harness, false), 250, 330);
+    let plain = floor(&mut harness);
+
+    harness.dispatch(Message::ShowGrading);
+    harness.click(id::GRADING_ADD);
+    let grade = |harness: &mut Harness, edit| harness.dispatch(Message::Grading(edit));
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2.0);
+    let added = floor(&mut harness);
+    assert!(near(added, plain), "neutral: {plain:?} {added:?}");
+
+    let mono = presets()
+        .iter()
+        .position(|p| p.name == "Black and white")
+        .unwrap();
+    let before = harness.app.grading.settings.clone();
+    grade(&mut harness, Edit::Preset(mono));
+    assert_ne!(harness.app.grading.settings, before);
+    harness.dispatch(Message::Undo);
+    assert_eq!(harness.app.grading.settings, before, "one step back");
+    grade(&mut harness, Edit::Preset(mono));
+    let wall = patch(&look_at_the_coloured_room(&mut harness, true), 235, 30);
+    assert!((wall[0] - wall[1]).abs() < 2.0, "no colour left: {wall:?}");
+    grade(&mut harness, Edit::Preset(0));
+
+    grade(&mut harness, Edit::Amount(Amount::Exposure, 1.6));
+    for tone in Tone::ALL {
+        grade(&mut harness, Edit::Tone(tone, 2, 0.5));
+    }
+    let graded = floor(&mut harness);
+    assert!(graded[0] > plain[0] + 10.0, "{plain:?} {graded:?}");
+    assert!(graded[2] / graded[0] < plain[2] / plain[0] - 0.1);
+
+    // A table that swaps every colour for its opposite.
+    let mut cube = "LUT_3D_SIZE 2\n".to_owned();
+    for i in 0..8 {
+        cube += &format!("{} {} {}\n", 1 - (i & 1), 1 - ((i >> 1) & 1), 1 - (i >> 2));
+    }
+    std::fs::write(project.join("Assets/Raw/negative.cube"), cube).unwrap();
+    harness.app.refresh_assets();
+    assert_eq!(harness.app.grading_luts(), ["negative.cube"]);
+    grade(&mut harness, Edit::Lut("negative.cube".to_owned()));
+    let negative = floor(&mut harness);
+    for (a, b) in negative.iter().zip(graded) {
+        assert!((a - (255.0 - b)).abs() < 3.0, "{negative:?} {graded:?}");
+    }
+
+    harness.dispatch(Message::SaveScene);
+    let saved = harness.app.grading.settings.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+    assert_eq!(harness.app.grading.settings, saved);
+    assert!(near(floor(&mut harness), negative));
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn every_grading_preset_is_recognised_and_keeps_the_scene() {
+    use crate::uikit::panels::grading::{current_preset, presets, Amount, Settings};
+    let mut scene = Settings::default();
+    scene.amounts[Amount::Exposure as usize] = 2.0;
+    scene.lut = "look.cube".to_owned();
+    for preset in presets() {
+        let look = preset.settings.clone().keep_scene_of(&scene);
+        assert_eq!(current_preset(&look), Some(preset.name));
+        assert_eq!(look.lut, "look.cube");
+    }
+}
+
+#[cfg(feature = "agent")]
+#[test]
+fn agents_reach_every_grading_value() {
+    use crate::uikit::panels::grading::{Amount, Edit, Tone};
+    let edit = |field: &str, value| super::super::agent::grading_edit(field, &value);
+    for amount in Amount::ALL {
+        let found = edit(amount.spec().key, serde_json::json!(0.5));
+        assert!(matches!(found, Ok(Edit::Amount(a, _)) if a == *amount));
+    }
+    assert!(matches!(
+        edit("midtones_g", serde_json::json!(0.5)),
+        Ok(Edit::Tone(Tone::Midtones, 1, _))
+    ));
+    assert!(edit("preset", serde_json::json!("film")).is_ok());
+    assert!(edit("nothing", serde_json::json!(1)).is_err());
+}

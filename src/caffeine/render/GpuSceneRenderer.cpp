@@ -4948,6 +4948,9 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         in.photonS = photonSH ? view->sBuffer[view->sIndex ^ 1] : nullptr;
         in.photonSPrev = photonSH ? feedbackPrev : nullptr;
         in.photonTemporalWeight = giTemporalWeight;
+        if (post.colorLut.path[0] != '\0') {
+            in.lutFile = Assets::MeshCache::resolveTexturePath(post.colorLut.path, projectRoot);
+        }
         m_post.execute(cmd, post, in);
     }
     if (photonSH) {

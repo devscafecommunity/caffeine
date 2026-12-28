@@ -367,7 +367,21 @@
             ref<T>("Vignette: Enabled", [](T& c) -> auto& { return c.vignette.enabled; }),
             ref<T>("Vignette: Intensity", [](T& c) -> auto& { return c.vignette.intensity; }),
             ref<T>("Vignette: Smoothness", [](T& c) -> auto& { return c.vignette.smoothness; }),
-            ref<T>("Custom Effect Script", [](T& c) -> auto& { return c.customEffectScript; })
+            ref<T>("Custom Effect Script", [](T& c) -> auto& { return c.customEffectScript; }),
+            ref<T>("Color Tones: Shadows R", [](T& c) -> auto& { return c.colorTones.shadowsR; }),
+            ref<T>("Color Tones: Shadows G", [](T& c) -> auto& { return c.colorTones.shadowsG; }),
+            ref<T>("Color Tones: Shadows B", [](T& c) -> auto& { return c.colorTones.shadowsB; }),
+            ref<T>("Color Tones: Shadows Gain", [](T& c) -> auto& { return c.colorTones.shadowsGain; }),
+            ref<T>("Color Tones: Midtones R", [](T& c) -> auto& { return c.colorTones.midtonesR; }),
+            ref<T>("Color Tones: Midtones G", [](T& c) -> auto& { return c.colorTones.midtonesG; }),
+            ref<T>("Color Tones: Midtones B", [](T& c) -> auto& { return c.colorTones.midtonesB; }),
+            ref<T>("Color Tones: Midtones Gain", [](T& c) -> auto& { return c.colorTones.midtonesGain; }),
+            ref<T>("Color Tones: Highlights R", [](T& c) -> auto& { return c.colorTones.highlightsR; }),
+            ref<T>("Color Tones: Highlights G", [](T& c) -> auto& { return c.colorTones.highlightsG; }),
+            ref<T>("Color Tones: Highlights B", [](T& c) -> auto& { return c.colorTones.highlightsB; }),
+            ref<T>("Color Tones: Highlights Gain", [](T& c) -> auto& { return c.colorTones.highlightsGain; }),
+            ref<T>("Color Lut: Path", [](T& c) -> auto& { return c.colorLut.path; }),
+            ref<T>("Color Lut: Strength", [](T& c) -> auto& { return c.colorLut.strength; })
             });
         }(),
         [] {

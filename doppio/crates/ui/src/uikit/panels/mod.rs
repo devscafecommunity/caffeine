@@ -6,6 +6,7 @@ pub mod dryad_nodes;
 pub mod environment;
 pub mod example_build;
 pub mod file_browser;
+pub mod grading;
 pub mod hierarchy;
 pub mod inspector;
 pub mod material;

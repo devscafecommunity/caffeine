@@ -223,6 +223,9 @@ std::vector<std::string> MeshCache::buildCandidatePaths(const std::string& path,
             appendUnique(candidates, root / "assets" / input);
             appendUnique(candidates, root / "assets/raw" / input.filename());
             appendUnique(candidates, root / "assets/raw" / input);
+            // The editor's projects name these folders "Assets/Raw", and most Linux file systems tell them apart.
+            appendUnique(candidates, root / "Assets/Raw" / input);
+            appendUnique(candidates, root / "Assets" / input);
             // Packaged game layout (build output): data/assets/raw/...
             appendUnique(candidates, root / "data" / input);
             appendUnique(candidates, root / "data/assets/raw" / input.filename());

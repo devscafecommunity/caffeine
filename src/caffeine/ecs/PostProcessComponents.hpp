@@ -100,6 +100,29 @@ struct PostProcessVignette {
     f32 smoothness = 0.5f;
 };
 
+/// A colour and a gain for the dark, the middle and the bright part of the picture. White and 1 change nothing; a colour
+/// tints without changing the brightness. Part of the colour grading: off when that is.
+struct PostProcessColorTones {
+    f32 shadowsR = 1.0f;
+    f32 shadowsG = 1.0f;
+    f32 shadowsB = 1.0f;
+    f32 shadowsGain = 1.0f;
+    f32 midtonesR = 1.0f;
+    f32 midtonesG = 1.0f;
+    f32 midtonesB = 1.0f;
+    f32 midtonesGain = 1.0f;
+    f32 highlightsR = 1.0f;
+    f32 highlightsG = 1.0f;
+    f32 highlightsB = 1.0f;
+    f32 highlightsGain = 1.0f;
+};
+
+/// A `.cube` lookup table laid over the finished picture (display colours). Part of the colour grading.
+struct PostProcessColorLut {
+    char path[256] = {};
+    f32 strength = 1.0f;
+};
+
 struct PostProcessComponent {
     bool enabled = true;
 
@@ -119,6 +142,10 @@ struct PostProcessComponent {
 
     /// Optional Lua module: onPostProcess(entityId, dt, api) for custom stacks / effect logic.
     char customEffectScript[256] = {};
+
+    // Scenes store this struct as bytes: new members go at the end, so older scenes still load.
+    PostProcessColorTones colorTones;
+    PostProcessColorLut colorLut;
 
     // Legacy flat accessors (sync with modular fields for older code paths).
     f32 exposure() const { return colorGrading.exposure; }

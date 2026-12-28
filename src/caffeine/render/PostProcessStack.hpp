@@ -7,6 +7,7 @@
 #include "math/Vec2.hpp"
 #include "math/Vec3.hpp"
 
+#include <string>
 #include <vector>
 
 namespace Caffeine::RHI {
@@ -80,6 +81,7 @@ struct PostProcessInputs {
     Vec2 jitterPixels;                   ///< TAA sub-pixel offset applied to `proj`
     u64 viewId = 0;                      ///< separates TAA / eye-adaptation history per view
     PostWeather weather;                 ///< fog and rain (off by default)
+    std::string lutFile;                 ///< the grading's `.cube` file on disk (empty = none)
     /// Multiplies the sky radiance the screen-space Photon fallback uses (weather: overcast, fog).
     Vec3 photonSkyTint{1.0f, 1.0f, 1.0f};
     ECS::PhotonGIComponent photon;       ///< Photon v0.1 GI settings for this view
@@ -177,6 +179,19 @@ private:
     u64 m_frameCounter = 0;
 
     RHI::Shader* m_vertex = nullptr;
+    /// A `.cube` table on the GPU; `texture` stays null while its file cannot be read.
+    struct Lut {
+        std::string file;
+        i64 stamp = 0;
+        RHI::Texture* texture = nullptr;
+        u32 size = 0;
+    };
+    /// The table of `file`, read again when the file changes. Null when there is none.
+    const Lut* acquireLut(const std::string& file);
+    RHI::Texture* createLutTexture(const f32* rgba, u32 size);
+
+    std::vector<Lut> m_luts;
+    RHI::Texture* m_neutralLut = nullptr;
     std::vector<RHI::Shader*> m_shaders;
     RHI::Pipeline* m_luminance = nullptr;
     RHI::Pipeline* m_adapt = nullptr;
