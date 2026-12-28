@@ -266,29 +266,29 @@ Mesh3D* MeshCache::getMesh(const std::string& path, const std::string& projectRo
         return nullptr;
     }
 
-    for (const std::string& candidate : buildCandidatePaths(path, projectRoot)) {
-        auto it = m_cache.find(candidate);
-        if (it != m_cache.end()) {
-            m_lastResolvedPath = candidate;
-            const std::string ext = extensionLower(candidate);
-            if (ext == ".gltf" || ext == ".glb") {
-                it->second->flipTextureV = false;
-            } else if (ext == ".obj") {
-                it->second->flipTextureV = true;
-            }
-            return it->second;
+    auto found = [&](const std::string& key, Mesh3D* mesh) {
+        m_lastResolvedPath = key;
+        const std::string ext = extensionLower(key);
+        if (ext == ".gltf" || ext == ".glb") {
+            mesh->flipTextureV = false;
+        } else if (ext == ".obj") {
+            mesh->flipTextureV = true;
         }
+        return mesh;
+    };
 
-        Mesh3D* mesh = loadFromResolvedPath(candidate);
-        if (mesh) {
-            m_lastResolvedPath = candidate;
-            const std::string ext = extensionLower(candidate);
-            if (ext == ".gltf" || ext == ".glb") {
-                mesh->flipTextureV = false;
-            } else if (ext == ".obj") {
-                mesh->flipTextureV = true;
-            }
-            return mesh;
+    std::string request = path;
+    request.push_back('\0');
+    request.append(projectRoot);
+    // A mesh removed from the cache is searched for again.
+    if (const auto known = m_resolved.find(request); known != m_resolved.end()) {
+        if (const auto it = m_cache.find(known->second); it != m_cache.end()) return found(it->first, it->second);
+    }
+
+    for (const std::string& candidate : buildCandidatePaths(path, projectRoot)) {
+        if (Mesh3D* mesh = loadFromResolvedPath(candidate)) {
+            m_resolved[request] = candidate;
+            return found(candidate, mesh);
         }
     }
 
@@ -349,6 +349,7 @@ void MeshCache::clear() {
         delete pair.second;
     }
     m_cache.clear();
+    m_resolved.clear();
 }
 
 void MeshCache::remove(const std::string& path) {

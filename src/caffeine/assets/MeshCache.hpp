@@ -41,6 +41,9 @@ private:
     Mesh3D* loadFromResolvedPath(const std::string& path);
 
     std::unordered_map<std::string, Mesh3D*> m_cache;
+    /// Path and project root -> the key in `m_cache` it led to. The renderer asks for every mesh several times a frame,
+    /// and the search tries a dozen files on the disk.
+    std::unordered_map<std::string, std::string> m_resolved;
     std::string m_lastError;
     std::string m_lastResolvedPath;
 };
