@@ -349,8 +349,12 @@ fn a_terrain_layer_wears_a_material_with_its_relief() {
     image::RgbaImage::from_pixel(64, 64, image::Rgba([120, 120, 120, 255]))
         .save(assets.join("ridges.png"))
         .unwrap();
+    image::RgbaImage::from_pixel(64, 64, image::Rgba([255, 60, 0, 255]))
+        .save(assets.join("ridges_orm.png"))
+        .unwrap();
     let mut material = engine.new_material().unwrap();
     material.albedo_map = engine.asset_project_path("ridges.png").unwrap();
+    material.orm_map = engine.asset_project_path("ridges_orm.png").unwrap();
     material.normal_map = engine.asset_project_path("ridges_n.png").unwrap();
     let file = assets.join("Ridges.mat");
     engine
@@ -370,6 +374,7 @@ fn a_terrain_layer_wears_a_material_with_its_relief() {
         let layer = &harness.app.terrain_paint.palette[index];
         assert_eq!(layer.albedo, material.albedo_map);
         assert_eq!(layer.normal, material.normal_map);
+        assert_eq!(layer.orm, material.orm_map);
     }
     // A low sun and a close look: without a light the relief has nothing to catch.
     create_prefab_labelled(&mut harness, "Directional Light");
@@ -396,7 +401,18 @@ fn a_terrain_layer_wears_a_material_with_its_relief() {
             render_entity_view_sized(engine, 320, 200)
         })
     };
+    let glossy = shot(&mut harness);
+    // Two pictures of one view are never quite equal: what they differ by is the yardstick.
+    let again = shot(&mut harness);
+    for index in 0..4 {
+        harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
+        harness.dispatch(Message::TerrainPaint(Paint::LayerOrm(String::new())));
+    }
     let with = shot(&mut harness);
+    // The same ground, polished: the roughness picture alone changes how it answers the light.
+    let moved = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 3).count();
+    let (noise, shine) = (moved(&glossy, &again), moved(&glossy, &with));
+    assert!(shine > 1000 && shine > noise * 3, "{shine} against {noise}");
     for index in 0..4 {
         harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
         harness.dispatch(Message::TerrainPaint(Paint::LayerNormal(String::new())));

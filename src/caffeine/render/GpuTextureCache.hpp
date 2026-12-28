@@ -44,6 +44,9 @@ public:
     struct ArraySlice {
         std::string path;
         f32 tint[3] = {1.0f, 1.0f, 1.0f};
+        /// An occlusion / roughness / metallic picture whose roughness replaces the blue channel (a relief slice: the
+        /// shader works out the z of the normal from x and y).
+        std::string roughnessPath;
     };
     /// A 2D array texture with one slice per entry, every picture resampled to `size` x `size` (bilinear) with a full
     /// box-filtered mip chain, so a layer of any resolution fits one array. The caller owns the texture

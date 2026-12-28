@@ -32,7 +32,7 @@ const char* const kLegacyNames[ECS::kTerrainSplatLayerCount] = {"Grass", "Rock",
 }  // namespace
 
 bool PaletteLayer::operator==(const PaletteLayer& other) const {
-    return name == other.name && albedo == other.albedo && normal == other.normal && tileSizeM == other.tileSizeM &&
+    return name == other.name && albedo == other.albedo && normal == other.normal && orm == other.orm && tileSizeM == other.tileSizeM &&
            rotationDegrees == other.rotationDegrees && tint[0] == other.tint[0] && tint[1] == other.tint[1] &&
            tint[2] == other.tint[2] && resolution == other.resolution && locked == other.locked;
 }
@@ -85,6 +85,7 @@ std::string TerrainPalette::toText() const {
         out << "layer " << layer.name << "\n";
         if (!layer.albedo.empty()) out << "  albedo " << layer.albedo << "\n";
         if (!layer.normal.empty()) out << "  normal " << layer.normal << "\n";
+        if (!layer.orm.empty()) out << "  orm " << layer.orm << "\n";
         out << "  tile " << num(layer.tileSizeM) << "\n";
         out << "  rotation " << num(layer.rotationDegrees) << "\n";
         out << "  tint " << num(layer.tint[0]) << " " << num(layer.tint[1]) << " " << num(layer.tint[2]) << "\n";
@@ -128,6 +129,8 @@ bool TerrainPalette::fromText(const std::string& text, TerrainPalette& out, std:
             layer.albedo = rest;
         } else if (key == "normal") {
             layer.normal = rest;
+        } else if (key == "orm") {
+            layer.orm = rest;
         } else if (key == "tile") {
             f32 value = 0.0f;
             if (!(words >> value) || value <= 0.0f) return fail("`tile` needs a positive number of metres");

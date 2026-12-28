@@ -546,3 +546,16 @@ TEST_CASE("Auto-layer - a region covers only its texels", "[terrain][paint]") {
     REQUIRE(record.region.minX == 10);
     REQUIRE(record.region.maxX == 30);
 }
+
+TEST_CASE("Terrain palette - a layer keeps its roughness picture", "[terrain][paint]") {
+    using namespace Caffeine::Terrain;
+    TerrainPalette palette;
+    std::string error;
+    REQUIRE(TerrainPalette::fromText("layer Mud\n  albedo a.png\n  normal a_n.png\n  orm a_orm.png\n", palette, &error));
+    REQUIRE(palette.find(0)->orm == "a_orm.png");
+    TerrainPalette again;
+    REQUIRE(TerrainPalette::fromText(palette.toText(), again, &error));
+    REQUIRE(*again.find(0) == *palette.find(0));
+    again.find(0)->orm.clear();
+    REQUIRE_FALSE(*again.find(0) == *palette.find(0));
+}

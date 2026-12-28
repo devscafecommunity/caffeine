@@ -234,6 +234,8 @@ pub enum Edit {
     LayerName(String),
     LayerAlbedo(String),
     LayerNormal(String),
+    /// The occlusion / roughness / metallic picture of the selected layer.
+    LayerOrm(String),
     /// Dresses the selected layer with this asset: a material (colour and relief) or a picture.
     LayerLook(String),
     /// The same with the asset selected in the Assets panel.
@@ -632,6 +634,7 @@ pub fn view<'a, Message: Clone + 'a>(
         let look_emit = emit.clone();
         let res_emit = emit.clone();
         let locked_emit = emit.clone();
+        let orm_emit = emit.clone();
         let up_emit = emit.clone();
         let down_emit = emit.clone();
         let remove_emit = emit.clone();
@@ -642,17 +645,20 @@ pub fn view<'a, Message: Clone + 'a>(
             text_field::property(id::TP_NAME, "Name", &layer.name, move |t| name_emit(
                 Edit::LayerName(t)
             )),
+            button::compact(
+                id::TP_USE_ASSET,
+                "Use selected material or picture",
+                look_emit(Edit::LayerLookFromAsset),
+            ),
             text_field::property(id::TP_ALBEDO, "Picture", &layer.albedo, move |t| {
                 albedo_emit(Edit::LayerAlbedo(t))
             }),
             text_field::property(id::TP_NORMAL, "Relief", &layer.normal, move |t| {
                 normal_emit(Edit::LayerNormal(t))
             }),
-            button::compact(
-                id::TP_USE_ASSET,
-                "Use selected material or picture",
-                look_emit(Edit::LayerLookFromAsset),
-            ),
+            text_field::property(id::TP_ORM, "Roughness (ORM)", &layer.orm, move |t| {
+                orm_emit(Edit::LayerOrm(t))
+            }),
         ]
         .spacing(4);
         for number in LayerNumber::ALL {
@@ -807,6 +813,7 @@ mod tests {
             name: "Rock".to_owned(),
             albedo: String::new(),
             normal: String::new(),
+            orm: String::new(),
             tile_size_m: 8.0,
             rotation_degrees: 0.0,
             tint: [1.0, 1.0, 1.0],

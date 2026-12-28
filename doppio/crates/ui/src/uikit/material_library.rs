@@ -1844,9 +1844,9 @@ const FINISHES: &[(&str, Finish)] = &[
     ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
     ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 1.5, depth: 0.035 }),
     ("Lichen Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.20, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
-    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.48, 0.96), occlusion: 1.5, depth: 0.020 }),
-    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.55, 0.96), occlusion: 1.5, depth: 0.012 }),
-    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.60, 0.97), occlusion: 1.3, depth: 0.012 }),
+    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.66, 0.98), occlusion: 1.5, depth: 0.020 }),
+    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.70, 0.98), occlusion: 1.5, depth: 0.012 }),
+    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.74, 0.98), occlusion: 1.3, depth: 0.012 }),
 ];
 
 /// Wires a finish between the raw colour and height and the output. Returns the nodes that carry colour, roughness, height

@@ -101,7 +101,7 @@ bool TerrainGpuTextureCache::syncLayers(RHI::RenderDevice* device, TerrainGpuTex
     }
     const bool relief = std::any_of(wanted.begin(), wanted.end(), [&](u32 layer) {
         const PaletteLayer* l = palette.find(layer);
-        return l && !l->normal.empty();
+        return l && (!l->normal.empty() || !l->orm.empty());
     });
     const u32 arrays = relief ? 2 : 1;
     const u64 budget = static_cast<u64>(std::max(terrain.layerVramBudgetMb, 16u)) * 1024ull * 1024ull;
@@ -111,7 +111,7 @@ bool TerrainGpuTextureCache::syncLayers(RHI::RenderDevice* device, TerrainGpuTex
     for (u32 layer : wanted) {
         const PaletteLayer* l = palette.find(layer);
         if (!l) continue;
-        key += std::to_string(layer) + ":" + l->albedo + ":" + l->normal + ":" + std::to_string(l->tint[0]) + "," + std::to_string(l->tint[1]) + "," +
+        key += std::to_string(layer) + ":" + l->albedo + ":" + l->normal + ":" + l->orm + ":" + std::to_string(l->tint[0]) + "," + std::to_string(l->tint[1]) + "," +
                std::to_string(l->tint[2]) + ";";
     }
     bool slotsChanged = false;
@@ -123,6 +123,7 @@ bool TerrainGpuTextureCache::syncLayers(RHI::RenderDevice* device, TerrainGpuTex
                 slice.path = l->albedo;
                 std::copy(l->tint, l->tint + 3, slice.tint);
                 bump.path = l->normal;
+                bump.roughnessPath = l->orm;
             }
             if (bump.path.empty()) {
                 // A flat slice: the normal that points straight out.

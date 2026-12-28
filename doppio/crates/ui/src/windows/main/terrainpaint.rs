@@ -90,6 +90,9 @@ pub fn format_palette(layers: &[PaletteLayer]) -> String {
         if !layer.normal.trim().is_empty() {
             out.push_str(&format!("  normal {}\n", clean(&layer.normal)));
         }
+        if !layer.orm.trim().is_empty() {
+            out.push_str(&format!("  orm {}\n", clean(&layer.orm)));
+        }
         out.push_str(&format!("  tile {}\n", layer.tile_size_m));
         out.push_str(&format!("  rotation {}\n", layer.rotation_degrees));
         out.push_str(&format!(
@@ -132,6 +135,7 @@ fn new_layer(name: String) -> PaletteLayer {
         name,
         albedo: String::new(),
         normal: String::new(),
+        orm: String::new(),
         tile_size_m: 8.0,
         rotation_degrees: 0.0,
         tint: [0.55, 0.55, 0.55],
@@ -315,14 +319,14 @@ impl App {
             .ok_or_else(|| "Select a material or a picture in the Assets panel first".to_owned())
     }
 
-    /// Gives a layer the look of an asset: the colour and relief maps of a material, or a picture as it is.
+    /// Gives a layer the look of an asset: the colour, relief and roughness maps of a material, or a picture as it is.
     fn dress_layer(&self, layer: &mut PaletteLayer, asset: &str) -> Result<(), String> {
         let engine = self.engine.as_ref().ok_or("The engine is not available")?;
         // The engine looks layer pictures up from the project, not from the assets folder.
         let project_path = engine
             .asset_project_path(asset)
             .unwrap_or_else(|_| asset.to_owned());
-        (layer.albedo, layer.normal) = if asset.ends_with(".mat") {
+        (layer.albedo, layer.normal, layer.orm) = if asset.ends_with(".mat") {
             let file = engine
                 .asset_path(asset)
                 .unwrap_or_else(|_| asset.to_owned());
@@ -332,9 +336,9 @@ impl App {
             if material.albedo_map.is_empty() {
                 return Err(format!("{asset} has no colour picture: bake it first"));
             }
-            (material.albedo_map, material.normal_map)
+            (material.albedo_map, material.normal_map, material.orm_map)
         } else {
-            (project_path, String::new())
+            (project_path, String::new(), String::new())
         };
         layer.tint = [1.0; 3];
         Ok(())
@@ -481,6 +485,9 @@ impl App {
             }
             Edit::LayerNormal(path) => {
                 self.edit_selected_layer("Set terrain layer relief", "normal", |l| l.normal = path)
+            }
+            Edit::LayerOrm(path) => {
+                self.edit_selected_layer("Set terrain layer roughness", "orm", |l| l.orm = path)
             }
             Edit::RemoveLayer => {
                 let (Some(entity), index) =
@@ -937,6 +944,7 @@ mod tests {
             name: name.to_owned(),
             albedo: "Textures/rock one.png".to_owned(),
             normal: String::new(),
+            orm: String::new(),
             tile_size_m: 4.5,
             rotation_degrees: 30.0,
             tint: [0.5, 0.25, 1.0],

@@ -354,6 +354,7 @@ pub const TP_DOWN: UiId = UiId::fixed("terrain_paint.layer.down");
 pub const TP_NAME: UiId = UiId::fixed("terrain_paint.layer.name");
 pub const TP_ALBEDO: UiId = UiId::fixed("terrain_paint.layer.albedo");
 pub const TP_NORMAL: UiId = UiId::fixed("terrain_paint.layer.normal");
+pub const TP_ORM: UiId = UiId::fixed("terrain_paint.layer.orm");
 pub const TP_USE_ASSET: UiId = UiId::fixed("terrain_paint.layer.use_asset");
 pub const TP_RESOLUTION: UiId = UiId::fixed("terrain_paint.layer.resolution");
 pub const TP_LOCKED: UiId = UiId::fixed("terrain_paint.layer.locked");
@@ -2007,6 +2008,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: TP_NORMAL,
         description: "Terrain Paint: The normal map of the selected layer; its alpha channel is the height.",
+        kind: "text_field",
+    },
+    UiMeta {
+        id: TP_ORM,
+        description: "Terrain Paint: The occlusion/roughness/metallic map of the selected layer; the ground takes its roughness from the green channel.",
         kind: "text_field",
     },
     UiMeta {

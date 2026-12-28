@@ -27,6 +27,8 @@ struct PaletteLayer {
     /// Project paths (resolved by the texture cache); empty draws a flat colour from `tint`.
     std::string albedo;
     std::string normal;
+    /// Occlusion / roughness / metallic picture; the ground reads its roughness (green). Empty is a matt ground.
+    std::string orm;
     /// Metres one repeat of the picture covers.
     f32 tileSizeM = 8.0f;
     /// Turns the picture on the ground, degrees (breaks a visible grid between neighbouring layers).

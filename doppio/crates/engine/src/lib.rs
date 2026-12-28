@@ -1782,6 +1782,8 @@ pub struct PaletteLayer {
     pub name: String,
     pub albedo: String,
     pub normal: String,
+    /// Occlusion / roughness / metallic picture: the ground takes its roughness from it (C ABI 36).
+    pub orm: String,
     pub tile_size_m: f32,
     pub rotation_degrees: f32,
     pub tint: [f32; 3],
@@ -2132,6 +2134,7 @@ type VegInstancesFn = unsafe extern "C" fn(
 type LayersEnableFn = unsafe extern "C" fn(*mut c_void, u32, i32) -> i32;
 type LayersInfoFn = unsafe extern "C" fn(*const c_void, u32, *mut RawTerrainLayers) -> i32;
 type PaletteLayerFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut RawPaletteLayer) -> i32;
+type PaletteOrmFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut c_char, usize) -> i32;
 type PaletteTextFn =
     unsafe extern "C" fn(*const c_void, u32, *mut c_char, usize, *mut usize) -> i32;
 type PaletteApplyFn =
@@ -2460,6 +2463,7 @@ struct Functions {
     layers_enable: Option<LayersEnableFn>,
     layers_info: Option<LayersInfoFn>,
     palette_layer: Option<PaletteLayerFn>,
+    palette_orm: Option<PaletteOrmFn>,
     palette_text: Option<PaletteTextFn>,
     palette_apply: Option<PaletteApplyFn>,
     palette_remove: Option<PaletteRemoveFn>,
@@ -2751,6 +2755,7 @@ impl Engine {
             palette_layer: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_palette_layer\0")
             },
+            palette_orm: unsafe { load_symbol(library, b"caffeine_session_terrain_palette_orm\0") },
             palette_text: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_palette_text\0")
             },
@@ -3878,6 +3883,18 @@ impl Engine {
         let Some(layer) = self.functions.palette_layer else {
             return Vec::new();
         };
+        let orm_of = |index: u32| {
+            let mut path = [0 as c_char; 256];
+            let read = self.functions.palette_orm.is_some_and(|orm| {
+                // SAFETY: the engine writes at most `path.len()` bytes, the ending zero among them.
+                (unsafe { orm(self.session, entity, index, path.as_mut_ptr(), path.len()) }) == 0
+            });
+            if read {
+                c_char_array(&path)
+            } else {
+                String::new()
+            }
+        };
         (0..PALETTE_MAX as u32)
             .map_while(|index| {
                 // SAFETY: plain data, every field a number or a byte array.
@@ -3887,6 +3904,7 @@ impl Engine {
                         name: c_char_array(&raw.name),
                         albedo: c_char_array(&raw.albedo),
                         normal: c_char_array(&raw.normal),
+                        orm: orm_of(index),
                         tile_size_m: raw.tile_size_m,
                         rotation_degrees: raw.rotation_degrees,
                         tint: raw.tint,

@@ -215,6 +215,7 @@ struct Ground {
     vec3 albedo;
     vec3 slope;    // what the relief adds to the normal, in terrain space
     float height;  // 0..1 within the relief
+    float roughness;
 };
 
 mat2 layerTurn(int slice) {
@@ -240,8 +241,9 @@ vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
     return mix(fine, broad, 0.55 * away);
 }
 
-// The relief of a layer: xyz the slope it adds, w its height. A picture without an alpha channel has no height.
-vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend) {
+// The relief of a layer: xyz the slope it adds, w its height. A picture without an alpha channel has no height. The blue
+// channel is the roughness: a plain normal map has its z there, close to 1, which is a matt ground.
+vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend, out float roughness) {
     vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
     mat2 turn = layerTurn(slice);
     float s = float(slice);
@@ -254,6 +256,7 @@ vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend) {
     vec2 gz = (pz.xy * 2.0 - 1.0) * turn;
     vec3 slope = vec3(0.0, gx) * blend.x + vec3(gy.x, 0.0, gy.y) * blend.y + vec3(gz, 0.0) * blend.z;
     float h = px.a * blend.x + py.a * blend.y + pz.a * blend.z;
+    roughness = px.b * blend.x + py.b * blend.y + pz.b * blend.z;
     return vec4(slope, h > 0.999 ? 0.5 : h);
 }
 
@@ -286,25 +289,28 @@ Ground sampleLayers(vec3 local, vec3 blend) {
     float total = acc.x + acc.y + acc.z + acc.w;
     acc = total < 1e-4 ? vec4(1.0, 0.0, 0.0, 0.0) : acc / total;
 
-    Ground ground = Ground(vec3(0.0), vec3(0.0), 0.5);
+    Ground ground = Ground(vec3(0.0), vec3(0.0), 0.5, 1.0);
     vec4 relief[4];
+    float rough[4];
     if (terrainMat.uFlags.w > 0.5) {
         // Where two layers meet, the higher one of each spot shows: leaves lie between stones instead of fading into them.
         const float kSoft = 0.2;
         vec4 level = vec4(-1.0);
         for (int k = 0; k < 4; ++k) {
             if (acc[k] <= 0.0) continue;
-            relief[k] = triplanarRelief(int(own[k]), local, blend);
+            relief[k] = triplanarRelief(int(own[k]), local, blend, rough[k]);
             level[k] = acc[k] + relief[k].w * min(acc[k] * 4.0, 1.0);
         }
         float top = max(max(level.x, level.y), max(level.z, level.w));
         acc = max(level - (top - kSoft), vec4(0.0));
         acc /= acc.x + acc.y + acc.z + acc.w;
         ground.height = 0.0;
+        ground.roughness = 0.0;
         for (int k = 0; k < 4; ++k) {
             if (acc[k] <= 0.0) continue;
             ground.slope += relief[k].xyz * acc[k];
             ground.height += relief[k].w * acc[k];
+            ground.roughness += rough[k] * acc[k];
         }
     }
     for (int k = 0; k < 4; ++k) {
@@ -405,11 +411,37 @@ float cloudShadow(vec3 world) {
     return mix(1.0, transmittance, clamp(strength, 0.0, 1.0));
 }
 
+// How a point of the ground mirrors light: stone and soil are dielectrics (F0 0.04), the terms are those of scene_lit.
+float groundSpecular(vec3 n, vec3 v, vec3 l, float roughness) {
+    vec3 h = normalize(v + l);
+    float NoL = max(dot(n, l), 0.0);
+    float NoV = max(dot(n, v), 1e-4);
+    float NoH = max(dot(n, h), 0.0);
+    float a = max(roughness * roughness, 0.002);
+    float a2 = a * a;
+    float d = (NoH * a2 - NoH) * NoH + 1.0;
+    float D = a2 / max(3.14159265 * d * d, 1e-7);
+    float gv = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+    float gl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+    float V = 0.5 / max(gv + gl, 1e-5);
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    return D * V * F;
+}
+
+// The share of the sky a rough dielectric sends back (split sum, as in scene_lit).
+float groundSkyShare(float roughness, float NoV) {
+    vec4 r = roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    vec2 AB = vec2(-1.04, 1.04) * a004 + r.zw;
+    return 0.04 * AB.x + AB.y;
+}
+
 void main() {
     vec3 n = sampleTerrainNormal(v_normal);
     vec3 shadowNormal = normalize(v_normal);
     vec3 surfaceAlbedo;
     float hollow = 1.0;
+    float roughness = 1.0;
     if (terrainMat.uFlags.z > 0.5) {
         vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
         vec3 blend = projectionWeights(n);
@@ -419,6 +451,7 @@ void main() {
         n = normalize(n + transpose(mat3(terrainMat.uModelInv)) * ground.slope);
         // Less of the sky reaches the bottom of the relief.
         hollow = mix(0.55, 1.0, smoothstep(0.0, 0.55, ground.height));
+        roughness = clamp(ground.roughness, 0.05, 1.0);
     } else {
         surfaceAlbedo = sampleTerrainAlbedo(n) * lights.uAlbedo.rgb;
     }
@@ -426,6 +459,16 @@ void main() {
     vec3 ambient = lights.uIblParams.y > 0.5 ? lights.uIblColor.rgb * max(lights.uIblParams.x, 0.0)
                                              : lights.uAmbient.rgb;
     vec3 color = ambient * hollow * surfaceAlbedo;
+    // A ground without a roughness picture stays matt.
+    const bool shines = roughness < 0.99;
+    vec3 view = normalize(lights.uCameraPos.xyz - v_worldPos);
+    vec3 mirrored = vec3(0.0);
+    if (shines) {
+        // Seen at a low angle the ground mirrors what stands on the horizon, not open sky: its own bumps, plants, hills.
+        float up = max(reflect(-view, normalize(v_normal)).y, 0.0);
+        float open = hollow * hollow * smoothstep(0.1, 0.9, up);
+        mirrored = ambient * open * groundSkyShare(roughness, max(dot(n, view), 1e-4));
+    }
     // The same as every other surface (scene_lit): ground and rock under one sun must match.
     const float kDiffuseScale = 1.0;
 
@@ -443,6 +486,7 @@ void main() {
             }
         }
         color += diffuse * surfaceAlbedo * shadow;
+        if (shines) mirrored += diffuse * groundSpecular(n, view, dir, roughness) * shadow * hollow;
     }
 
     for (int i = 0; i < lights.uPointCount; ++i) {
@@ -467,6 +511,7 @@ void main() {
             }
         }
         color += diffuse * surfaceAlbedo * shadow;
+        if (shines) mirrored += diffuse * groundSpecular(n, view, ldir, roughness) * shadow * hollow;
     }
 
     for (int i = 0; i < lights.uSpotCount; ++i) {
@@ -494,13 +539,14 @@ void main() {
             }
         }
         color += diffuse * surfaceAlbedo * shadow;
+        if (shines) mirrored += diffuse * groundSpecular(n, view, ldir, roughness) * shadow * hollow;
     }
 
     color += vec3(0.0) * (lights.uReflectVP[0][0] + lights.uExtra.x + lights.uEmission.x);
     // Terrain is a rough dielectric: no metalness, use the layer-blended normal.
     // D_t excludes the ambient/IBL term accumulated at the start.
     gAlbedo = vec4(max(surfaceAlbedo, vec3(0.0)), 1.0);
-    gNormalMaterial = vec4(octEncode(n), 1.0, 0.0);
+    gNormalMaterial = vec4(octEncode(n), roughness, 0.0);
     gDirect = vec4(max(color - ambient * surfaceAlbedo, vec3(0.0)), 1.0);
-    outColor = vec4(max(color, vec3(0.0)), 1.0);
+    outColor = vec4(max(color + mirrored, vec3(0.0)), 1.0);
 }
