@@ -1721,6 +1721,54 @@ u32 GpuSceneRenderer::pollThunder(Scene::ThunderEvent* out, u32 capacity) {
     return std::min(found, capacity);
 }
 
+PostFogLight GpuSceneRenderer::buildFogLight(ECS::World& world) const {
+    PostFogLight fog;
+    if (!m_weather.fog || m_weather.fogLight <= 0.0f) return fog;
+    fog.strength = m_weather.fogLight;
+    fog.distance = m_weather.fogLightDistance;
+    fog.forward = m_weather.fogLightForward;
+    fog.sunColor = m_weatherSunColor * m_weatherSunIntensity;
+    if (m_directionalShadows.valid(0)) {
+        fog.sunShadow = m_directionalShadows.texture(0);
+        fog.cascades = m_directionalShadows.cascadeCount(0);
+        const f32* splits = m_directionalShadows.cascadeSplits(0);
+        for (u32 i = 0; i < 3; ++i) fog.cascadeEnds[i] = splits[i + 1];
+        for (u32 i = 0; i < fog.cascades; ++i) fog.sunVP[i] = m_directionalShadows.cascadeVP(0, i);
+    }
+    for (u32 slot = 0; slot < GpuSpotShadowMap::kMaxSpotShadowLights; ++slot) {
+        if (!m_spotShadows.valid(slot)) continue;
+        fog.lampShadow[slot] = m_spotShadows.texture(slot);
+        fog.lampVP[slot] = m_spotShadows.lightVP(slot);
+    }
+
+    Scene::LightingData lights;
+    Scene::collectSceneLights(world, lights);
+    const SpotShadowSlots slots(lights);
+    auto mapOf = [&](i32 slot) { return slot >= 0 && fog.lampShadow[slot] ? static_cast<f32>(slot) : -1.0f; };
+    auto radiance = [](const Vec4& color, f32 intensity) {
+        return srgbToLinear(Vec3(color.x, color.y, color.z)) * intensity;
+    };
+    fog.spotCount = static_cast<u32>(std::min<usize>(lights.spots.size(), PostFogLight::kMaxLamps));
+    for (u32 i = 0; i < fog.spotCount; ++i) {
+        const auto& spot = lights.spots[i];
+        const f32 halfAngle = std::clamp(spot.angle * kPi / 180.0f * 0.5f, 0.01f, 1.5533f);
+        const Vec3 c = radiance(spot.color, spot.intensity);
+        fog.spotPosition[i] = Vec4(spot.position.x, spot.position.y, spot.position.z, spot.radius);
+        fog.spotDirection[i] = Vec4(spot.direction.x, spot.direction.y, spot.direction.z, std::cos(halfAngle));
+        fog.spotColor[i] = Vec4(c.x, c.y, c.z, mapOf(slots.spots[i]));
+    }
+    fog.areaCount = static_cast<u32>(std::min<usize>(lights.areas.size(), PostFogLight::kMaxLamps));
+    for (u32 i = 0; i < fog.areaCount; ++i) {
+        const auto& area = lights.areas[i];
+        const Vec3 c = radiance(area.color, area.intensity);
+        fog.areaCentre[i] = Vec4(area.position.x, area.position.y, area.position.z, mapOf(slots.areas[i]));
+        fog.areaRight[i] = Vec4(area.right.x, area.right.y, area.right.z, 0.0f);
+        fog.areaUp[i] = Vec4(area.up.x, area.up.y, area.up.z, 0.0f);
+        fog.areaColor[i] = Vec4(c.x, c.y, c.z, 0.0f);
+    }
+    return fog;
+}
+
 PostWeather GpuSceneRenderer::buildPostWeather(const GpuSceneCamera& camera, u32 width,
                                                u32 height) const {
     (void)width;
@@ -4937,6 +4985,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         in.viewId = viewId;
         in.photon = photon;
         in.weather = buildPostWeather(camera, width, height);
+        in.fogLight = buildFogLight(world);
         in.photonSkyTint = m_weather.skyTint;
         in.gbufferAlbedo = view->gbuffer.albedo;
         in.gbufferNormalMaterial = view->gbuffer.normalMaterial;
@@ -4967,6 +5016,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                                   m_weather.fogStart, m_weather.fogMaxOpacity, m_weather.fogColor.x,
                                   m_weather.fogColor.y, m_weather.fogColor.z, m_weather.fogSkyBlend,
                                   m_weather.fogSunScatter, m_weather.rainIntensity, m_weather.wetness,
+                                  m_weather.fogLight, m_weather.fogLightDistance, m_weather.fogLightForward,
                                   m_weather.sunScale, m_weather.skyScale, m_weather.cloudCoverage,
                                   m_weather.cloudDensity, m_weather.cloudDarkness};
         for (f32 value : weatherKey) {

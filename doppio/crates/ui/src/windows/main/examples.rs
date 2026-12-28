@@ -4,7 +4,9 @@
 //! either: fix the tool instead of reaching for the engine here. One step runs per viewport tick, so the scene grows in
 //! front of the user, and the first step that fails stops the build and says why.
 
+mod blocks;
 mod light_room;
+mod sun_hall;
 
 use super::{App, LogLevel, Message};
 use crate::uikit::example_projects::{self, ExampleInfo};
@@ -165,6 +167,7 @@ impl App {
         let steps = match example.key {
             "forest" => forest(),
             "light_room" => light_room::steps(),
+            "sun_hall" => sun_hall::steps(),
             other => unreachable!("no steps for the example {other}"),
         };
         self.example_run = Some(Run {

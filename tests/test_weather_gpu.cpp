@@ -37,6 +37,7 @@ struct Gpu {
     Texture* depthSplit = nullptr; // left half 5 m, right half 300 m
     Texture* depthSky = nullptr;   // the sky
     Texture* output = nullptr;
+    Caffeine::Render::PostFogLight fogLight;  // off until a test sets it
     Mat4 proj;
     bool ok = false;
 
@@ -118,6 +119,7 @@ struct Gpu {
         in.viewId = 1;
         in.weather = weather;
         in.lutFile = lutFile;
+        in.fogLight = fogLight;
         CommandBuffer* cmd = device.beginOffscreen();
         post.execute(cmd, settings, in);
         device.endOffscreen(cmd);
@@ -444,4 +446,52 @@ TEST_CASE("Grading: a cube table is laid over the picture, by its strength", "[g
     CHECK(same(gpu.run(gpu.depthNear, {}, settings, "/nowhere/missing.cube"), plain));
     std::filesystem::remove(identity);
     std::filesystem::remove(inverted);
+}
+
+TEST_CASE("Fog light: the fog glows where the sun reaches it and stays dark in the shadow", "[weather][gpu][foglight]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    PostWeather air = fog(0.05f);
+    air.sunDirection = Vec3(0.0f, 1.0f, 0.0f);
+    const std::vector<u8> dark = gpu.run(gpu.depthSky, air);
+
+    gpu.fogLight.strength = 1.0f;
+    gpu.fogLight.sunColor = Vec3(2.0f, 2.0f, 2.0f);
+    const std::vector<u8> lit = gpu.run(gpu.depthSky, air);
+    CHECK(mean(lit, 0, kSize) > mean(dark, 0, kSize) + 20.0f);
+
+    // A map over 40 m of ground whose left half (x < 0) is roofed: nothing below it sees the sun.
+    Texture* roof = gpu.depthTexture([](u32 x, u32) { return x < kSize / 2 ? 0.0f : 1.0f; });
+    REQUIRE(roof);
+    Mat4 down = Mat4::identity();
+    down(0, 0) = 1.0f / 100.0f;
+    down(1, 1) = 0.0f;
+    down(1, 2) = 1.0f / 200.0f;
+    down(2, 2) = 0.0f;
+    down(2, 1) = -0.001f;
+    down(2, 3) = 0.5f;
+    gpu.fogLight.sunShadow = roof;
+    gpu.fogLight.cascades = 1;
+    gpu.fogLight.sunVP[0] = down;
+    const std::vector<u8> halved = gpu.run(gpu.depthNear, air);
+    gpu.fogLight.sunShadow = nullptr;
+    const std::vector<u8> open = gpu.run(gpu.depthNear, air);
+    gpu.fogLight.strength = 0.0f;
+    const std::vector<u8> none = gpu.run(gpu.depthNear, air);
+    CHECK(mean(halved, 40, kSize) == Approx(mean(open, 40, kSize)).margin(1.5));
+    CHECK(mean(halved, 0, 24) == Approx(mean(none, 0, 24)).margin(1.5));
+    CHECK(mean(open, 0, 24) > mean(none, 0, 24) + 5.0f);
+}
+
+TEST_CASE("Fog light: a spot light draws its cone in the air", "[weather][gpu][foglight]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    const PostWeather air = fog(0.05f);
+    gpu.fogLight.strength = 1.0f;
+    gpu.fogLight.spotCount = 1;
+    gpu.fogLight.spotPosition[0] = Vec4(0.0f, 5.0f, -10.0f, 20.0f);
+    gpu.fogLight.spotDirection[0] = Vec4(0.0f, -1.0f, 0.0f, 0.97f);
+    gpu.fogLight.spotColor[0] = Vec4(40.0f, 40.0f, 40.0f, -1.0f);
+    const std::vector<u8> picture = gpu.run(gpu.depthSky, air);
+    CHECK(mean(picture, 28, 36) > mean(picture, 0, 8) + 20.0f);
 }

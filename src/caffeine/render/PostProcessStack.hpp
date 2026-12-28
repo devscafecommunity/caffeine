@@ -6,6 +6,7 @@
 #include "math/Mat4.hpp"
 #include "math/Vec2.hpp"
 #include "math/Vec3.hpp"
+#include "math/Vec4.hpp"
 
 #include <string>
 #include <vector>
@@ -60,6 +61,32 @@ struct PostWeather {
     Vec3 rainColor{0.5f, 0.55f, 0.65f};  ///< linear, what a streak adds
 };
 
+/// The lights the fog catches, with their shadow maps. Same lights and units as the forward pass.
+struct PostFogLight {
+    static constexpr u32 kMaxLamps = 4;
+
+    f32 strength = 0.0f;  ///< 0 = the pass does not run
+    f32 distance = 80.0f;
+    f32 forward = 0.6f;
+    Vec3 sunColor{0.0f, 0.0f, 0.0f};  ///< linear, times its intensity
+    /// The sun's shadow atlas (nullptr = nothing blocks the sun).
+    RHI::Texture* sunShadow = nullptr;
+    u32 cascades = 0;
+    f32 cascadeEnds[3] = {};
+    Mat4 sunVP[4];
+    RHI::Texture* lampShadow[2] = {};
+    Mat4 lampVP[2];
+    u32 spotCount = 0;
+    u32 areaCount = 0;
+    Vec4 spotPosition[kMaxLamps];   ///< w range
+    Vec4 spotDirection[kMaxLamps];  ///< w cosine of the half angle
+    Vec4 spotColor[kMaxLamps];      ///< w index into `lampShadow` (-1 = none)
+    Vec4 areaCentre[kMaxLamps];     ///< w index into `lampShadow` (-1 = none)
+    Vec4 areaRight[kMaxLamps];
+    Vec4 areaUp[kMaxLamps];
+    Vec4 areaColor[kMaxLamps];
+};
+
 /// What the scene pass produced for one view, plus where the display image goes.
 struct PostProcessInputs {
     RHI::Texture* sceneColor = nullptr;  ///< RGBA16F linear HDR
@@ -81,6 +108,7 @@ struct PostProcessInputs {
     Vec2 jitterPixels;                   ///< TAA sub-pixel offset applied to `proj`
     u64 viewId = 0;                      ///< separates TAA / eye-adaptation history per view
     PostWeather weather;                 ///< fog and rain (off by default)
+    PostFogLight fogLight;               ///< light caught by the weather's fog (off by default)
     std::string lutFile;                 ///< the grading's `.cube` file on disk (empty = none)
     /// Multiplies the sky radiance the screen-space Photon fallback uses (weather: overcast, fog).
     Vec3 photonSkyTint{1.0f, 1.0f, 1.0f};
@@ -148,6 +176,7 @@ private:
         RHI::Texture* temp[2] = {nullptr, nullptr};
         RHI::Texture* ao = nullptr;
         RHI::Texture* aoBlur = nullptr;
+        RHI::Texture* fogLight = nullptr;
         RHI::Texture* luminance = nullptr;
         u32 luminanceMips = 0;
         RHI::Texture* adapted[2] = {nullptr, nullptr};
@@ -200,6 +229,7 @@ private:
     RHI::Pipeline* m_bloomUp = nullptr;
     RHI::Pipeline* m_ssao = nullptr;
     RHI::Pipeline* m_ssaoBlur = nullptr;
+    RHI::Pipeline* m_fogLight = nullptr;
     RHI::Pipeline* m_dof = nullptr;
     RHI::Pipeline* m_motionBlur = nullptr;
     RHI::Pipeline* m_taa = nullptr;

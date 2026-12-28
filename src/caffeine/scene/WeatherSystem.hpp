@@ -30,6 +30,9 @@ struct WeatherResolved {
     f32 fogSkyBlend = 0.0f;
     f32 fogSunScatter = 0.0f;
     f32 fogSunExponent = 1.0f;
+    f32 fogLight = 0.0f;
+    f32 fogLightDistance = 0.0f;
+    f32 fogLightForward = 0.0f;
 
     bool rain = false;
     f32 rainIntensity = 0.0f;
@@ -281,6 +284,9 @@ inline WeatherResolved resolveWeather(const ECS::WeatherComponent* weather,
         r.fogSkyBlend = std::clamp(weather->fogSkyBlend, 0.0f, 1.0f);
         r.fogSunScatter = std::max(weather->fogSunScatter, 0.0f);
         r.fogSunExponent = std::clamp(weather->fogSunExponent, 1.0f, 64.0f);
+        r.fogLight = std::clamp(weather->fogLight, 0.0f, 10.0f);
+        r.fogLightDistance = std::clamp(weather->fogLightDistance, 1.0f, 1000.0f);
+        r.fogLightForward = std::clamp(weather->fogLightForward, 0.0f, 0.95f);
     }
 
     // ---- Rain.

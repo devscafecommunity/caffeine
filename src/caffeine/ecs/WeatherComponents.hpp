@@ -63,6 +63,13 @@ struct WeatherComponent {
     bool audioEnabled = false;
     u8 _pad2[3] = {};
     f32 audioVolume = 0.8f;        ///< 0..1, the master volume of the weather's sound
+
+    // ---- Appended with the light in the fog.
+    /// How much light of the sun, the spot and the area lights the fog catches, shadows included: rays through leaves
+    /// and windows, cones under lamps. 0 = off; 1 = as much as the fog's density gives. Replaces `fogSunScatter`.
+    f32 fogLight = 0.0f;
+    f32 fogLightDistance = 80.0f;  ///< metres from the camera over which the shadows cut the light
+    f32 fogLightForward = 0.6f;    ///< 0 = the same from every side, towards 1 = strongest looking at the light
 };
 
 }  // namespace Caffeine::ECS

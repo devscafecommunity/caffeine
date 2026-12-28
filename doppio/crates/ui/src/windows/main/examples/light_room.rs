@@ -4,8 +4,9 @@
 //! There is no sun and no sky: whatever reaches a corner came from the panel or bounced off a wall, so a change in the
 //! lighting shows here before anywhere else.
 
+use super::blocks::{block, build, new_material, transform, Block, Paint};
 use super::{field, prefab, rename, rotate, send, step, Act, Message, Step};
-use crate::uikit::panels::{inspector, material, performance, photon};
+use crate::uikit::panels::{performance, photon};
 use doppio_engine::{Camera, FieldValue};
 
 /// Inner size of a room, metres.
@@ -33,29 +34,6 @@ const PANEL: Paint = Paint {
     rgb: [1.0, 1.0, 1.0],
     glow: 12.0,
 };
-
-#[derive(Clone, Copy)]
-struct Paint {
-    name: &'static str,
-    rgb: [f32; 3],
-    glow: f32,
-}
-
-struct Block {
-    name: &'static str,
-    at: [f32; 3],
-    size: [f32; 3],
-    turn: f32,
-}
-
-const fn block(name: &'static str, at: [f32; 3], size: [f32; 3], turn: f32) -> Block {
-    Block {
-        name,
-        at,
-        size,
-        turn,
-    }
-}
 
 const OUT: f32 = SIDE * 0.5 + WALL * 0.5;
 const FULL: f32 = SIDE + WALL * 2.0;
@@ -97,52 +75,6 @@ const LAMP: Block = block(
     [1.4, 0.06, 1.4],
     0.0,
 );
-
-fn mix(edit: material::Edit) -> Act {
-    send(Message::Material(edit))
-}
-
-/// Makes a material in the Material panel; it stays open, ready to be applied.
-fn new_material(paint: Paint) -> Vec<Act> {
-    use material::Edit;
-    let mut acts = vec![mix(Edit::New), mix(Edit::Name(paint.name.to_owned()))];
-    acts.extend((0..3).map(|k| mix(Edit::Albedo(k, paint.rgb[k]))));
-    acts.extend([
-        mix(Edit::Metallic(0.0)),
-        mix(Edit::Roughness(1.0)),
-        mix(Edit::Reflectance(0.0)),
-    ]);
-    if paint.glow > 0.0 {
-        acts.extend((0..3).map(|k| mix(Edit::Emission(k, paint.rgb[k]))));
-        acts.push(mix(Edit::EmissionStrength(paint.glow)));
-    }
-    acts.push(mix(Edit::Save));
-    acts
-}
-
-fn transform(kind: usize, values: [f32; 3]) -> impl Iterator<Item = Act> {
-    values.into_iter().enumerate().map(move |(axis, value)| {
-        send(Message::Inspector(inspector::Edit::TransformText {
-            kind,
-            axis,
-            value: value.to_string(),
-        }))
-    })
-}
-
-/// A cube of the palette, sized in the Inspector, with the open material.
-fn build(room: (&str, f32), block: &Block) -> Vec<Act> {
-    let mut acts = vec![
-        prefab("Cube"),
-        rename(&format!("{} · {}", room.0, block.name)),
-    ];
-    let [x, y, z] = block.at;
-    acts.extend(transform(0, [x + room.1, y, z]));
-    acts.extend(transform(2, block.size));
-    acts.extend(rotate([0.0, block.turn, 0.0]));
-    acts.push(mix(material::Edit::Apply));
-    acts
-}
 
 pub(super) fn steps() -> Vec<Step> {
     let [white, colour] = ROOMS;

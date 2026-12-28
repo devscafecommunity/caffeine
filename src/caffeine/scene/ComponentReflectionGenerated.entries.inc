@@ -511,7 +511,10 @@
             ref<T>("Lightning Distance Max", [](T& c) -> auto& { return c.lightningDistanceMax; }),
             ref<T>("Lightning Seed", [](T& c) -> auto& { return c.lightningSeed; }),
             ref<T>("Audio Enabled", [](T& c) -> auto& { return c.audioEnabled; }),
-            ref<T>("Audio Volume", [](T& c) -> auto& { return c.audioVolume; })
+            ref<T>("Audio Volume", [](T& c) -> auto& { return c.audioVolume; }),
+            ref<T>("Fog Light", [](T& c) -> auto& { return c.fogLight; }),
+            ref<T>("Fog Light Distance", [](T& c) -> auto& { return c.fogLightDistance; }),
+            ref<T>("Fog Light Forward", [](T& c) -> auto& { return c.fogLightForward; })
             });
         }(),
         [] {

@@ -434,6 +434,8 @@ private:
     /// Works out the lightning and the gust for this frame from the weather and the clock.
     void updateWeatherDynamics();
     /// The fog and rain the composite pass draws this frame.
+    /// The sun and the lamps with their shadow maps, for the light in the fog.
+    PostFogLight buildFogLight(ECS::World& world) const;
     PostWeather buildPostWeather(const GpuSceneCamera& camera, u32 width, u32 height) const;
     void drawGrid(RHI::CommandBuffer* cmd, const GpuSceneCamera& camera, const GpuGridOverlay& grid);
     /// Scene into an HDR target: gather, shadows, opaque, sky, grid, translucent.

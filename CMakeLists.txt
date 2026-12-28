@@ -259,6 +259,7 @@ else()
                 "post_bloom_up_frag|fragment|post_bloom_up.frag"
                 "post_ssao_frag|fragment|post_ssao.frag"
                 "post_ssao_blur_frag|fragment|post_ssao_blur.frag"
+                "post_fog_light_frag|fragment|post_fog_light.frag"
                 "post_dof_frag|fragment|post_dof.frag"
                 "post_motion_blur_frag|fragment|post_motion_blur.frag"
                 "post_composite_frag|fragment|post_composite.frag"

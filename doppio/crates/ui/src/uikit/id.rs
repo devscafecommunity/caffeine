@@ -524,6 +524,9 @@ pub const ENV_FOG_MAX_OPACITY: UiId = UiId::fixed("environment.fog.max_opacity")
 pub const ENV_FOG_SKY_BLEND: UiId = UiId::fixed("environment.fog.sky_blend");
 pub const ENV_FOG_SUN_SCATTER: UiId = UiId::fixed("environment.fog.sun_scatter");
 pub const ENV_FOG_SUN_EXPONENT: UiId = UiId::fixed("environment.fog.sun_exponent");
+pub const ENV_FOG_LIGHT: UiId = UiId::fixed("environment.fog.light");
+pub const ENV_FOG_LIGHT_DISTANCE: UiId = UiId::fixed("environment.fog.light_distance");
+pub const ENV_FOG_LIGHT_FORWARD: UiId = UiId::fixed("environment.fog.light_forward");
 pub const ENV_FOG_COLOR_R: UiId = UiId::fixed("environment.fog.color_r");
 pub const ENV_FOG_COLOR_G: UiId = UiId::fixed("environment.fog.color_g");
 pub const ENV_FOG_COLOR_B: UiId = UiId::fixed("environment.fog.color_b");
@@ -2940,6 +2943,21 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: ENV_FOG_SUN_SCATTER,
         description: "Glow of the fog towards the sun.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT,
+        description: "Light the fog catches from the sun, spot and area lights, cut by their shadows; 0 is off.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT_DISTANCE,
+        description: "Metres from the camera over which shadows cut the light in the fog.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT_FORWARD,
+        description: "How much stronger the light in the fog is when looking towards the light.",
         kind: "slider",
     },
     UiMeta {

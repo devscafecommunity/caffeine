@@ -167,6 +167,9 @@ amounts! {
     FogSkyBlend => (Weather, "Fog Sky Blend", "fog_sky_blend", "Sky blend", 0.0, 1.0, 0.01, 0.5, id::ENV_FOG_SKY_BLEND),
     FogSunScatter => (Weather, "Fog Sun Scatter", "fog_sun_scatter", "Sun glow", 0.0, 4.0, 0.05, 0.35, id::ENV_FOG_SUN_SCATTER),
     FogSunExponent => (Weather, "Fog Sun Exponent", "fog_sun_exponent", "Glow tight", 1.0, 64.0, 0.5, 6.0, id::ENV_FOG_SUN_EXPONENT),
+    FogLight => (Weather, "Fog Light", "fog_light", "Light rays", 0.0, 4.0, 0.05, 0.0, id::ENV_FOG_LIGHT),
+    FogLightDistance => (Weather, "Fog Light Distance", "fog_light_distance", "Ray distance", 5.0, 500.0, 5.0, 80.0, id::ENV_FOG_LIGHT_DISTANCE),
+    FogLightForward => (Weather, "Fog Light Forward", "fog_light_forward", "Towards light", 0.0, 0.95, 0.01, 0.6, id::ENV_FOG_LIGHT_FORWARD),
     RainIntensity => (Weather, "Rain Intensity", "rain_intensity", "Intensity", 0.0, 1.0, 0.01, 0.5, id::ENV_RAIN_INTENSITY),
     RainWindSpeed => (Weather, "Rain Wind Speed", "rain_wind_speed", "Wind speed", 0.0, 40.0, 0.5, 4.0, id::ENV_RAIN_WIND_SPEED),
     RainWindDirection => (Weather, "Rain Wind Direction", "rain_wind_direction", "Wind dir", 0.0, 360.0, 1.0, 35.0, id::ENV_RAIN_WIND_DIRECTION),
@@ -643,6 +646,12 @@ pub fn view<'a, Message: Clone + 'a>(
             amount(Amount::FogSunScatter),
             amount(Amount::FogSunExponent),
             tint(Tint::Fog),
+            amount(Amount::FogLight),
+            amount(Amount::FogLightDistance),
+            amount(Amount::FogLightForward),
+            text("Light rays: the fog catches the sun, the spot and the area lights, and their shadows cut it. They need shadows on (Performance) and replace the sun glow.")
+                .size(9)
+                .color(theme::TEXT_MUTED),
         ]
         .spacing(4)
         .into(),

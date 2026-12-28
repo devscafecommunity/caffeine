@@ -1027,3 +1027,59 @@ fn agents_reach_every_grading_value() {
     assert!(edit("preset", serde_json::json!("film")).is_ok());
     assert!(edit("nothing", serde_json::json!(1)).is_err());
 }
+
+/// The Sun Hall: the air shows the lamp's cone and the sun's beams, and the sky stays outside.
+#[test]
+fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
+    use crate::uikit::panels::environment::{Amount, Edit, Flag};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("sun-hall");
+    open_tab(&mut harness, &root);
+    // Its card is further down the list than the test window shows.
+    harness.dispatch(Message::Project(project_manager::Edit::ExampleBuild(
+        position_of_example("sun_hall"),
+    )));
+    while let Some(run) = &harness.app.example_run {
+        assert_eq!(run.error, None);
+        harness.app.pump_example();
+    }
+    let look = |harness: &mut Harness, camera: &str| {
+        select_named(harness, camera);
+        harness.dispatch(Message::ViewFromSelection);
+        let engine = harness.app.engine.as_mut().unwrap();
+        (0..40).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 640, 360)
+        })
+    };
+    let air = |harness: &mut Harness, edit| harness.dispatch(Message::Environment(edit));
+
+    // The end wall behind the lamp's cone, and beside it.
+    let along = "Camera · Along the Hall";
+    let cone = |image: &[u8]| patch(image, 287, 180)[2] - patch(image, 325, 150)[2];
+    let rays = look(&mut harness, along);
+    air(&mut harness, Edit::Amount(Amount::FogLight, 0.0));
+    let still = look(&mut harness, along);
+    assert!(
+        cone(&rays) > cone(&still) + 10.0,
+        "{} {}",
+        cone(&rays),
+        cone(&still)
+    );
+    air(&mut harness, Edit::Amount(Amount::FogLight, 2.0));
+
+    // Without the fog, the wall beside the camera is lit by what bounces alone: no patch of sky with an edge.
+    air(&mut harness, Edit::Flag(Flag::FogEnabled, false));
+    let wall = look(&mut harness, "Camera · From the Dark End");
+    let at = |x: usize, y: usize| i32::from(wall[(y * 640 + x) * 4 + 2]);
+    for y in 60..330 {
+        for x in 70..225 {
+            let step = (at(x, y) - at(x + 1, y))
+                .abs()
+                .max((at(x, y) - at(x, y + 1)).abs());
+            assert!(step <= 2, "a step of {step} at {x} {y}");
+        }
+    }
+    std::fs::remove_dir_all(root).ok();
+}
