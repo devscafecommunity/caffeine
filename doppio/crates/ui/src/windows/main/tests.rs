@@ -9429,7 +9429,7 @@ fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
         .map(|e| e.path())
         .find(|p| {
             let name = p.to_string_lossy();
-            name.contains("spray") && name.ends_with("_foliage.png")
+            name.contains("spray") && name.ends_with("_card.png")
         })
         .unwrap_or_else(|| panic!("no baked spray picture for {path}"));
     let image = image::open(&picture).unwrap().to_rgba8();
