@@ -6477,6 +6477,47 @@ mod tests {
             (bare_shaded - bare_lit).abs() < bare_lit * 0.02,
             "{bare_shaded} against {bare_lit}"
         );
+
+        // The far cascades are kept from frame to frame, and what the first frame after a change shows is right already.
+        hidden[0].visible = true;
+        engine.veg_species_apply(entity, &hidden, 0).unwrap();
+        settings.shadows = true;
+        engine.set_viewport_settings(settings).unwrap();
+        let view = |yaw: f32| Camera {
+            yaw,
+            pitch: 0.35,
+            distance: 30.0,
+            focus: [0.0, 27.0, 0.0],
+        };
+        let mut step = view(3.0);
+        step.focus[0] += 0.3;
+        // Every view once: plants that come into sight for the first time are a change of the scene.
+        for camera in [step, view(3.0), view(0.0)] {
+            engine.set_camera(camera).unwrap();
+            render(&mut engine);
+        }
+        let kept = engine.render_stats().unwrap().shadow_draws;
+        let mut settles_at_once = |engine: &mut Engine, what: &str| {
+            let first = engine.render(320, 240).expect("a frame");
+            let draws = engine.render_stats().unwrap().shadow_draws;
+            let settled = render(engine);
+            let off = first
+                .iter()
+                .zip(&settled)
+                .filter(|(a, b)| a.abs_diff(**b) > 12)
+                .count();
+            eprintln!("{what}: {draws} shadow draws, {kept} when kept, {off} values off");
+            assert!(off < first.len() / 500, "{what}: {off} values are off");
+            draws
+        };
+        engine.set_rotation(sun, [-35.0, 120.0, 0.0]).unwrap();
+        let all = settles_at_once(&mut engine, "the sun turned");
+        assert!(kept < all, "{kept} against {all}");
+        engine.set_camera(view(3.0)).unwrap();
+        settles_at_once(&mut engine, "the camera turned round");
+        engine.set_camera(step).unwrap();
+        let few = settles_at_once(&mut engine, "the camera took a step");
+        assert!(few * 4 <= all * 3, "{few} against {all}");
         std::fs::remove_dir_all(&root).ok();
     }
 

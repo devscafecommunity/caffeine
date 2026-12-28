@@ -121,6 +121,9 @@ public:
     /// Reads back what the camera's last culling kept (waits for the GPU); false when nothing was culled yet.
     bool readStats(RHI::RenderDevice* device, ECS::Entity entity, VegetationGpuStats& out);
 
+    /// Moves whenever a chunk of plants is built or dropped.
+    u64 changes() const { return m_changes; }
+
     /// The GPU memory the entity's instance buffers take.
     u64 bytesFor(ECS::Entity entity) const;
     void removeEntity(ECS::Entity entity, RHI::RenderDevice* device);
@@ -138,6 +141,7 @@ public:
     static constexpr u32 kViewSlots = 5;
 
 private:
+    u64 m_changes = 0;
     /// A species variant's instances of one chunk, contiguous in pages of a pool block.
     struct Run {
         u32 species = 0;

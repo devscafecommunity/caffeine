@@ -380,6 +380,23 @@ void buildDirectionalCascadeVPs(const GpuSceneCamera& camera, const Vec3& lightD
     }
 }
 
+/// True when a cascade drawn for an earlier camera still holds the whole slice of the view it shades now.
+bool cascadeCovers(const Mat4& cascadeVP, const GpuSceneCamera& camera, f32 nearDistance, f32 farDistance) {
+    const f32 tanX = 1.0f / std::max(std::abs(camera.proj(0, 0)), 1e-4f);
+    const f32 tanY = 1.0f / std::max(std::abs(camera.proj(1, 1)), 1e-4f);
+    const Vec3 right(camera.view(0, 0), camera.view(0, 1), camera.view(0, 2));
+    const Vec3 up(camera.view(1, 0), camera.view(1, 1), camera.view(1, 2));
+    const Vec3 forward = (camera.focus - camera.position).normalized();
+    for (int corner = 0; corner < 8; ++corner) {
+        const f32 away = (corner & 4) ? farDistance : nearDistance;
+        const Vec3 p = camera.position + (forward + right * ((corner & 1) ? tanX : -tanX) + up * ((corner & 2) ? tanY : -tanY)) * away;
+        const Vec3 at = cascadeVP.transformPoint(p);
+        // The filter reads a little round the point.
+        if (std::abs(at.x) > 0.99f || std::abs(at.y) > 0.99f || at.z < 0.0f || at.z > 1.0f) return false;
+    }
+    return true;
+}
+
 Mat4 buildSpotLightVP(const Vec3& position, const Vec3& direction, f32 radius, f32 angleDegrees) {
     Vec3 lightDir = direction;
     const f32 len = lightDir.length();
@@ -750,6 +767,8 @@ void GpuSceneRenderer::shutdown() {
             if (m_plantLitPipelines[i]) m_device->destroyPipeline(m_plantLitPipelines[i]);
         }
         if (m_plantDepthFrag) m_device->destroyShader(m_plantDepthFrag);
+        if (m_shadowClearPipeline) m_device->destroyPipeline(m_shadowClearPipeline);
+        if (m_shadowClearFrag) m_device->destroyShader(m_shadowClearFrag);
         if (m_shadowFoliageVert) m_device->destroyShader(m_shadowFoliageVert);
         if (m_shadowInstancedVert) m_device->destroyShader(m_shadowInstancedVert);
         if (m_shadowFoliageInstancedVert) m_device->destroyShader(m_shadowFoliageInstancedVert);
@@ -814,6 +833,8 @@ void GpuSceneRenderer::shutdown() {
     m_foliageInstancedVert = nullptr;
     m_foliageInstancedPipeline = nullptr;
     m_plantDepthFrag = nullptr;
+    m_shadowClearFrag = nullptr;
+    m_shadowClearPipeline = nullptr;
     for (int i = 0; i < 2; ++i) m_plantDepthPipelines[i] = m_plantLitPipelines[i] = nullptr;
     m_shadowFoliageVert = nullptr;
     m_shadowInstancedVert = nullptr;
@@ -935,6 +956,15 @@ bool GpuSceneRenderer::createPipelines() {
                                                RHI::ShaderStage::Vertex, 1, 1);
     if (m_displaceVert) {
         m_displacePipeline = m_device->createGraphicsPipeline(m_displaceVert, m_sceneFrag, sceneDesc);
+    }
+
+    m_shadowClearFrag = createBuiltinShader(m_device, BuiltinShader::ShadowClearFragment, RHI::ShaderStage::Fragment, 0, 0);
+    if (m_fullscreenVert && m_shadowClearFrag) {
+        RHI::GraphicsPipelineDesc clearDesc{};
+        clearDesc.colorFormat = RHI::TextureFormat::R16_FLOAT;
+        clearDesc.depthTest = false;
+        clearDesc.depthWrite = false;
+        m_shadowClearPipeline = m_device->createGraphicsPipeline(m_fullscreenVert, m_shadowClearFrag, clearDesc);
     }
 
     if (m_fullscreenVert && m_skyFrag) {
@@ -1397,6 +1427,60 @@ bool GpuSceneRenderer::ensureMeshUploaded(Assets::Mesh3D* mesh) {
     return true;
 }
 
+u64 GpuSceneRenderer::sunShadowSceneKey(ECS::World& world, const std::vector<MeshDraw>& draws, const GpuSceneCamera& camera,
+                                        const Vec3& direction, f32 distance, u32 cascades) const {
+    u64 key = 1469598103934665603ull;
+    const auto mix = [&key](const void* data, usize size) {
+        const u8* bytes = static_cast<const u8*>(data);
+        for (usize i = 0; i < size; ++i) key = (key ^ bytes[i]) * 1099511628211ull;
+    };
+    const auto add = [&](auto value) { mix(&value, sizeof(value)); };
+    add(m_shadowViewId);
+    add(direction.x);
+    add(direction.y);
+    add(direction.z);
+    add(distance);
+    add(cascades);
+    add(camera.fovRad);
+    add(camera.nearClip);
+    add(camera.farClip);
+    add(m_vegetationShadows);
+    add(m_vegetationLodThreshold);
+    add(m_shadowTextureQuality);
+    add(Assets::MaterialCache::instance().revision());
+    add(TerrainVegetationGpu::instance().changes());
+    for (const MeshDraw& draw : draws) {
+        if (!draw.castShadows || !draw.mesh) continue;
+        mix(draw.worldMatrix.data(), sizeof(f32) * 16);
+        add(draw.mesh);
+        add(draw.mesh->geometryRevision);
+        add(draw.onlySubMesh);
+        add(draw.alphaMode);
+        add(draw.alphaCutoff);
+        add(draw.windStrength);
+        add(draw.displacementScale);
+        mix(draw.customTexturePath.data(), draw.customTexturePath.size());
+        // A character or waves move with the time.
+        if (draw.skinnedVertices || draw.gpuWater) add(m_simTime);
+    }
+    ECS::ComponentQuery plants;
+    plants.with<ECS::TerrainComponent>();
+    world.forEach<ECS::TerrainComponent>(plants, [&](ECS::Entity entity, ECS::TerrainComponent& terrain) {
+        add(terrain.vegetationRevision);
+        add(terrain.useVegetation && !Scene::isEffectivelyDisabled(world, entity));
+        const Terrain::TerrainVegetation* veg = Terrain::TerrainCache::instance().vegetationFor(entity);
+        if (!veg) return;
+        for (const Terrain::VegetationSpecies& species : veg->species()) {
+            add(species.visible);
+            add(species.maxDistance);
+            mix(species.material.data(), species.material.size());
+            for (const std::string& mesh : species.meshes) mix(mesh.data(), mesh.size());
+            for (const std::string& material : species.slotMaterials) mix(material.data(), material.size());
+        }
+    });
+    return key;
+}
+
 void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::World& world,
                                                 const Scene::SceneLighting& lighting,
                                                 const std::vector<MeshDraw>& draws,
@@ -1423,6 +1507,23 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         f32 splits[GpuDirectionalShadowMap::kMaxCascades + 1]{};
         buildDirectionalCascadeVPs(camera, dir.direction, dir.shadowDistance, cascadeCount,
                                  cascadeVPs, splits);
+        bool drawn[GpuDirectionalShadowMap::kMaxCascades] = {true, true, true, true};
+        bool anyKept = false;
+        if (shadowSlot == 0) {
+            const u64 scene = sunShadowSceneKey(world, draws, camera, dir.direction, dir.shadowDistance, cascadeCount);
+            const bool sameScene = m_directionalShadows.valid(0) && scene == m_sunKeep.scene && m_shadowClearPipeline;
+            m_sunKeep.scene = scene;
+            m_sunKeep.turn = sameScene ? m_sunKeep.turn + 1 : 0;
+            constexpr u32 kTurns[4] = {2, 1, 3, 1};  // nearer cascades more often
+            for (u32 cascade = 1; sameScene && cascade < cascadeCount; ++cascade) {
+                if (kTurns[m_sunKeep.turn % 4] == cascade) continue;
+                if (!cascadeCovers(m_sunKeep.vp[cascade], camera, splits[cascade], splits[cascade + 1])) continue;
+                drawn[cascade] = false;
+                anyKept = true;
+                cascadeVPs[cascade] = m_sunKeep.vp[cascade];
+            }
+            std::copy_n(cascadeVPs, cascadeCount, m_sunKeep.vp);
+        }
         m_directionalShadows.setCascadeData(shadowSlot, cascadeCount, cascadeVPs, splits, true);
 
         // Micromesh objects cast their own coarser cut into each cascade: a compute pass per cascade, before
@@ -1431,6 +1532,7 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         for (u32 cascade = 0; cascade < GpuDirectionalShadowMap::kMaxCascades; ++cascade) microViews[cascade] = ~0u;
         if (!m_micromeshDraws.empty() && m_shadowMicromeshPipeline) {
             for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+                if (!drawn[cascade]) continue;
                 const Mat4& vp = cascadeVPs[cascade];
                 const f32 scaleX = Vec3(vp(0, 0), vp(0, 1), vp(0, 2)).length();
                 const f32 texels = cascadeCount > 1 ? cascadeSize : atlasSize;
@@ -1449,6 +1551,7 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         std::vector<MeshDraw> vegetationShadows[GpuDirectionalShadowMap::kMaxCascades];
         if (m_vegetationShadows && !m_inReflectionPass) {
             for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+                if (!drawn[cascade]) continue;
                 std::array<Vec4, 6> sides = planesFromViewProj(cascadeVPs[cascade]);
                 // Only the sides: a caster toward the light, outside the box's depth range, still shades what is inside it.
                 sides[4] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -1464,14 +1567,20 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         pass.clearColor[1] = 1.0f;
         pass.clearColor[2] = 1.0f;
         pass.clearColor[3] = 1.0f;
+        pass.loadColor = anyKept;
         cmd->beginRenderPass(pass);
 
         for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+            if (!drawn[cascade]) continue;
             const f32 offsetX = (cascade % 2) * cascadeSize;
             const f32 offsetY = (cascade / 2) * cascadeSize;
             const f32 viewportW = cascadeCount > 1 ? cascadeSize : atlasSize;
             const f32 viewportH = cascadeCount > 1 ? cascadeSize : atlasSize;
             cmd->setViewport(offsetX, offsetY, viewportW, viewportH);
+            if (anyKept) {
+                cmd->bindPipeline(m_shadowClearPipeline);
+                cmd->draw(3);
+            }
 
             // A cascade is a box round one slice of the view: what lies outside its sides is not drawn into it
             // (a caster in the far cascade's range used to be submitted to all four).
@@ -4753,6 +4862,7 @@ u32 GpuSceneRenderer::renderSceneHdr(RHI::CommandBuffer* cmd, ECS::World& world,
 
     m_activeCascadeCount = opts.directionalCascadeCount;
     m_shadowProjectRoot = projectRoot;
+    m_shadowViewId = opts.viewId;
     m_shadowTextureQuality = opts.textureQuality;
     if (!opts.wireframeMeshes && opts.enableShadows && !draws.empty()) {
         CF_GPU_SCOPE(cmd, "GpuSceneRenderer::shadows");

@@ -241,6 +241,7 @@ else()
                 "shadow_displace_vert|vertex|shadow_displace.vert"
                 "shadow_depth_frag|fragment|shadow_depth.frag"
                 "shadow_cutout_frag|fragment|shadow_cutout.frag"
+                "shadow_clear_frag|fragment|shadow_clear.frag"
                 "plant_depth_frag|fragment|plant_depth.frag"
                 "scene_foliage_vert|vertex|scene_foliage.vert"
                 "scene_foliage_instanced_vert|vertex|scene_foliage_instanced.vert"

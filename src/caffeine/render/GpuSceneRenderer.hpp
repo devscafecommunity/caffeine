@@ -571,6 +571,20 @@ private:
     RHI::Pipeline* m_plantDepthPipelines[2] = {};
     RHI::Pipeline* m_plantLitPipelines[2] = {};
     bool m_plantDepthDrawn = false;
+
+    /// What the sun's cascades hold from earlier frames. While only the camera moves, the nearest is drawn every frame
+    /// and the others take turns; `scene` is a hash of everything else that shapes the shadows.
+    struct SunShadowKeep {
+        u64 scene = 0;
+        u32 turn = 0;
+        Mat4 vp[4];
+    };
+    SunShadowKeep m_sunKeep;
+    u64 m_shadowViewId = 0;
+    RHI::Shader*   m_shadowClearFrag = nullptr;
+    RHI::Pipeline* m_shadowClearPipeline = nullptr;
+    u64 sunShadowSceneKey(ECS::World& world, const std::vector<MeshDraw>& draws, const GpuSceneCamera& camera, const Vec3& direction,
+                          f32 distance, u32 cascades) const;
     void drawPlantDepth(RHI::CommandBuffer* cmd, const std::vector<const MeshDraw*>& draws, const std::string& projectRoot,
                         const GpuSceneRenderOptions& options, const ScenePassContext& pass);
     RHI::Pipeline* m_shadowFoliageCutoutPipeline = nullptr;

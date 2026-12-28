@@ -38,6 +38,7 @@ enum class BuiltinShader : u8 {
     PostSsaoBlurFragment,
     PostFogLightFragment,
     PlantDepthFragment,
+    ShadowClearFragment,
     PostReflectFragment,
     PostReflectApplyFragment,
     PostDofFragment,
