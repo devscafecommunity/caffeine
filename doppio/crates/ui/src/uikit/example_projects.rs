@@ -28,8 +28,8 @@ pub const EXAMPLES: &[ExampleInfo] = &[
     description: "The forest benchmark, built in front of you: hills, a footpath, a clearing, eleven species and four \
                   cameras.",
     systems: "Terrain Generator · Material Generator · Terrain Paint · Terrain Path · Nature Generator · Terrain Vegetation · Sky · Lights · \
-              Cameras",
-    version: 22,
+              Performance · Color Grading · Cameras",
+    version: 23,
     },
     ExampleInfo {
         key: "light_room",

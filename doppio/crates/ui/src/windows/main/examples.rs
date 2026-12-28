@@ -11,8 +11,8 @@ mod sun_hall;
 use super::{App, LogLevel, Message};
 use crate::uikit::example_projects::{self, ExampleInfo};
 use crate::uikit::panels::{
-    inspector, nature_generator, project_manager, terrain_generator, terrain_paint, terrain_path,
-    terrain_vegetation,
+    grading, inspector, nature_generator, performance, project_manager, terrain_generator,
+    terrain_paint, terrain_path, terrain_vegetation,
 };
 use crate::uikit::{prefabs, recipe};
 use doppio_engine::{Camera, FieldValue};
@@ -995,7 +995,7 @@ fn forest() -> Vec<Step> {
     steps.push(step("light the scene", {
         let mut acts = vec![prefab("Directional Light"), rename("Sun")];
         acts.extend(rotate([-42.0, -60.0, 0.0]));
-        acts.push(field("Light", "Intensity", FieldValue::F32(4.5)));
+        acts.push(field("Light", "Intensity", FieldValue::F32(8.0)));
         acts.push(field(
             "Light",
             "Color",
@@ -1016,9 +1016,20 @@ fn forest() -> Vec<Step> {
                 "Custom Texture Path",
                 FieldValue::String(format!("Assets/Raw/{SKY_FILE}")),
             ),
-            field("Skybox", "Exposure", FieldValue::F32(2.0)),
+            field("Skybox", "Exposure", FieldValue::F32(3.0)),
             field("Skybox", "Ground Bounce", FieldValue::F32(1.0)),
-            field("Skybox", "Canopy Shade", FieldValue::F32(0.5)),
+            field("Skybox", "Canopy Shade", FieldValue::F32(0.25)),
+        ],
+    ));
+    steps.push(step(
+        "turn on shadows in the Performance panel",
+        vec![send(Message::Performance(performance::Edit::Shadows(true)))],
+    ));
+    steps.push(step(
+        "grade the picture in the Color Grading tab",
+        vec![
+            send(Message::Grading(grading::Edit::Add)),
+            send(Message::Grading(grading::Edit::Preset(1))),
         ],
     ));
     steps.push(camera("Camera · Canopy", -70.0, -100.0, 34.0, 0.55, 0.28));
