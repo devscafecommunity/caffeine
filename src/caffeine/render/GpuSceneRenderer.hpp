@@ -645,6 +645,15 @@ private:
     f32 m_environmentExposure = 1.0f;
     /// Light the ground sends back up: linear colour of the ground, and its share of the light from below.
     Vec4 m_groundBounce{0.0f, 0.0f, 0.0f, 0.0f};
+    /// Shade of the terrain vegetation's crowns: linear colour of what gets through and strength (w), and the map of them.
+    Vec4 m_canopyShade{0.0f, 0.0f, 0.0f, 0.0f};
+    Vec4 m_canopyMap{0.0f, 0.0f, 0.0f, 0.0f};  ///< origin x, z, cells per metre, cells a side
+    RHI::Buffer* m_canopyBuffer = nullptr;     ///< `CanopyMap::kMaxSide` squared cells, always bound
+    u64 m_canopyKey = 0;
+    f64 m_canopyBuiltAt = 0.0;
+    f64 m_canopyCost = 0.0;                    ///< seconds the last build took
+    /// Brings the crown map up to date with the trees that stand now.
+    void updateCanopy(ECS::World& world, const std::string& projectRoot);
     RHI::Sampler* m_sampler = nullptr;
     RHI::Sampler* m_repeatSampler = nullptr;
     RHI::Sampler* m_pointSampler = nullptr;

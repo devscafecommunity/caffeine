@@ -55,6 +55,10 @@ struct SkyboxComponent {
     f32  groundBounce = 0.0f;
     /// The mean colour of the ground, sRGB.
     Vec3 groundColor{0.36f, 0.31f, 0.24f};
+    /// How much the trees of a terrain's vegetation shade the sky's light below them, 0..1 (0: as if they were not there).
+    f32  canopyShade = 0.0f;
+    /// What is left of the sky's light under closed crowns, sRGB: little, and the colour of leaves.
+    Vec3 canopyColor{0.40f, 0.46f, 0.30f};
 };
 
 }  // namespace Caffeine::ECS

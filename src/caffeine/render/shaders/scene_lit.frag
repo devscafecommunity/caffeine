@@ -68,6 +68,8 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uCloudShadowB;   // xyz wind offset of the noise, w base altitude
     vec4 uCloudShadowC;   // xyz direction toward the sun, w top altitude
     vec4 uGroundBounce;   // rgb light the ground sends up, w its share of the light from below
+    vec4 uCanopyMap;      // xz origin, cells per metre, cells a side
+    vec4 uCanopyShade;    // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
 } lights;
 
 layout(set = 3, binding = 1) uniform ShadowUBO {
@@ -497,11 +499,39 @@ vec3 sampleEnvironment(vec3 dir, float blur) {
     return textureLod(uEnvironment, uv, lod).rgb * lights.uExtra.z;
 }
 
+// ---- The sky under trees: what the crowns over a point leave of its light, and in which colour.
+layout(std430, set = 2, binding = 16) readonly buffer CanopyCells {
+    vec4 cells[];  // share of the sky hidden, height the leaves begin at, height they end at
+} canopy;
+
+vec3 skyThroughCrowns(vec3 world) {
+    float strength = lights.uCanopyShade.w;
+    int side = int(lights.uCanopyMap.w);
+    if (strength <= 0.0 || side == 0) return vec3(1.0);
+    vec2 at = (world.xz - lights.uCanopyMap.xy) * lights.uCanopyMap.z - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 f = at - vec2(first);
+    vec3 sum = vec3(0.0);
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 off = ivec2(corner & 1, corner >> 1);
+        ivec2 p = first + off;
+        if (p.x < 0 || p.y < 0 || p.x >= side || p.y >= side) continue;
+        float w = (off.x == 1 ? f.x : 1.0 - f.x) * (off.y == 1 ? f.y : 1.0 - f.y);
+        vec3 cell = canopy.cells[p.y * side + p.x].xyz;
+        sum += w * vec3(cell.x, cell.x * cell.yz);
+    }
+    if (sum.x <= 0.001) return vec3(1.0);
+    vec2 leaves = sum.yz / sum.x;
+    // Inside the crowns the light comes back leaf by leaf; over them the sky is open.
+    float under = 1.0 - smoothstep(leaves.x, max(leaves.y, leaves.x + 0.1), world.y);
+    return mix(vec3(1.0), lights.uCanopyShade.rgb, strength * sum.x * under);
+}
+
 // Diffuse light from all round on a surface facing `n`. What faces down sees the ground, not the lower half of a sky picture.
 vec3 lightFromAround(vec3 n) {
     vec3 sky = sampleEnvironment(n, 1.0);
     float below = (0.5 - 0.5 * n.y) * clamp(lights.uGroundBounce.w, 0.0, 1.0);
-    return mix(sky, lights.uGroundBounce.rgb, below);
+    return mix(sky, lights.uGroundBounce.rgb, below) * skyThroughCrowns(v_worldPos);
 }
 
 float interleavedGradientNoise(vec2 p) {
@@ -676,7 +706,8 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
         }
     }
     diffuseOut += diffuse;
-    specularOut += spec;
+    // What a surface under trees mirrors is leaves, not open sky.
+    specularOut += spec * skyThroughCrowns(v_worldPos);
 }
 
 // What shows through a transmissive surface: the opaque scene behind it, bent by refraction.

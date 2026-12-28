@@ -120,6 +120,7 @@ add_library(caffeine-core
     src/caffeine/terrain/spline/TerrainSpline.cpp
     src/caffeine/terrain/paint/TerrainAutoLayer.cpp
     src/caffeine/terrain/vegetation/VegetationSpecies.cpp
+    src/caffeine/terrain/vegetation/CanopyMap.cpp
     src/caffeine/terrain/vegetation/TerrainVegetation.cpp
     src/caffeine/terrain/vegetation/VegetationStroke.cpp
     src/caffeine/terrain/TerrainContainer.cpp

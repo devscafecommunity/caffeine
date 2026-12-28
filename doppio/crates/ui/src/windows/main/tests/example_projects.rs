@@ -710,3 +710,92 @@ fn deep_ground_hides_its_pits_from_the_side() {
     assert!((again - flat).abs() < 0.02, "{flat} {again}");
     std::fs::remove_dir_all(root).ok();
 }
+
+/// Trees modelled in the Nature Generator and planted with Terrain Vegetation shade the sky below them, as much as the Sky's
+/// Canopy Shade says; without trees the same control changes nothing.
+#[test]
+fn planted_trees_shade_the_sky_below_them() {
+    use crate::uikit::panels::nature_generator::Edit as Nature;
+    use crate::uikit::panels::terrain_generator;
+    use crate::uikit::panels::terrain_vegetation::{Edit, SpeciesNumber};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("canopy");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Canopy".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    harness.dispatch(Message::TerrainGen(terrain_generator::Edit::Place));
+    let presets = &harness.app.nature.presets;
+    let tree = presets.iter().position(|p| p.name == "Young Tree").unwrap();
+    harness.dispatch(Message::NatureGen(Nature::ApplyPreset(tree)));
+    harness.dispatch(Message::NatureGen(Nature::Export));
+    let assets = harness.app.assets.iter();
+    let recipe = assets
+        .map(|asset| asset.relative_path.clone())
+        .find(|path| path.ends_with("young_tree.generator.nature"))
+        .expect("the recipe is in Assets");
+    harness.dispatch(Message::ShowTerrainVegetation);
+    for edit in [
+        Edit::Enable(true),
+        Edit::AddSpecies,
+        Edit::RecipeVariants(1),
+        Edit::Recipe(recipe),
+        Edit::Number(SpeciesNumber::Density, 900.0),
+        Edit::Number(SpeciesNumber::Radius, 1.0),
+        Edit::Number(SpeciesNumber::MinScale, 1.5),
+        Edit::Number(SpeciesNumber::MaxScale, 1.5),
+    ] {
+        harness.dispatch(Message::TerrainVegetation(edit));
+    }
+    let terrain = harness.app.terrain_vegetation.entity.unwrap();
+    let engine = harness.app.engine.as_ref().unwrap();
+    let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+    let ground = engine.terrain_height(terrain, half[0], half[1]).unwrap();
+    create_prefab_labelled(&mut harness, "Sky");
+    let shade = |harness: &mut Harness, amount: f32| {
+        let app = &harness.app;
+        let component = app.components.iter().position(|c| c.info.name == "Skybox");
+        let component = component.expect("the Sky is selected");
+        let id = app.components[component].info.type_id;
+        let kind = app.component_types.iter().find(|t| t.id == id).unwrap();
+        let field = kind.fields.iter().position(|f| f.name == "Canopy Shade");
+        harness.dispatch(Message::SetComponentField {
+            component,
+            field: field.expect("the Sky has the control"),
+            value: doppio_engine::FieldValue::F32(amount),
+        });
+    };
+    // A look down at the ground between the trunks.
+    harness.dispatch(Message::SetCamera(doppio_engine::Camera {
+        focus: [0.0, ground, 0.0],
+        distance: 1.5,
+        pitch: 1.2,
+        ..doppio_engine::Camera::default()
+    }));
+    let light = |harness: &mut Harness| {
+        let engine = harness.app.engine.as_mut().unwrap();
+        let pixels = (0..10).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 160, 160)
+        });
+        let green = pixels.iter().skip(1).step_by(4);
+        green.map(|v| f32::from(*v)).sum::<f32>() / (160.0 * 160.0)
+    };
+    let open = light(&mut harness);
+    shade(&mut harness, 1.0);
+    let shaded = light(&mut harness);
+    assert!(shaded < open * 0.8, "with trees: {open} {shaded}");
+    harness.dispatch(Message::TerrainVegetation(Edit::Visible(false)));
+    let bare = light(&mut harness);
+    shade(&mut harness, 0.0);
+    let bare_open = light(&mut harness);
+    assert!(
+        (bare - bare_open).abs() < 1.0,
+        "without: {bare} {bare_open}"
+    );
+    std::fs::remove_dir_all(root).ok();
+}
