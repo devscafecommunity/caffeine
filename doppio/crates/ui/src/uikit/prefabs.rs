@@ -17,6 +17,7 @@ pub enum LightKind {
     Directional,
     Point,
     Spot,
+    Area,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -199,6 +200,17 @@ pub const PREFABS: &[Prefab] = &[
         icon: Icon::Light,
         kind: Kind::Light {
             kind: LightKind::Spot,
+        },
+    },
+    Prefab {
+        key: "area_light",
+        label: "Area Light",
+        description:
+            "A rectangle that shines from its whole surface: panels and windows, with soft shadows.",
+        category: "light",
+        icon: Icon::Light,
+        kind: Kind::Light {
+            kind: LightKind::Area,
         },
     },
     Prefab {

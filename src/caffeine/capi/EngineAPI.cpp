@@ -8,6 +8,7 @@
 #include "ecs/World.hpp"
 #include "animation/AnimationComponents.hpp"
 #include "animation/AnimationSystem.hpp"
+#include "render/VegetationLod.hpp"
 #include "render/Scene2DOverlay.hpp"
 #include "animation/Rig2DAsset.hpp"
 #include "animation/Rig2DSystem.hpp"
@@ -1614,8 +1615,8 @@ static bool renderFrame(CaffeineSession& session, uint32_t width, uint32_t heigh
 
     // A scene view looks through a Camera 3D of the scene instead of the editor's orbit camera.
     const bool sceneView = session.activeView >= 0;
+    Caffeine::ECS::Entity sceneCamera = Caffeine::ECS::Entity::INVALID;
     if (sceneView) {
-        Caffeine::ECS::Entity sceneCamera;
         if (!findSceneCamera(session, session.activeView, sceneCamera) ||
             !buildSceneCamera(session, sceneCamera, aspect, camera)) {
             return false;
@@ -1644,12 +1645,15 @@ static bool renderFrame(CaffeineSession& session, uint32_t width, uint32_t heigh
     options.viewId = session.activeView == -1 ? 1u : 2u + static_cast<uint32_t>(session.activeView);
     options.resolveFeaturesFromScene = true;
     options.resolveEnvironmentFromScene = true;
-    options.resolvePostProcessFromScene = false;
+    // The scene's Post Process, as the game draws it; without one, the defaults. The anti-aliasing is the viewport's own.
+    options.resolvePostProcessFromScene = true;
+    options.postProcessCamera = sceneCamera;
     options.postProcess = Caffeine::Render::PostProcessStack::defaults();
-    options.postProcess.antiAliasing.enabled = session.viewportSettings.anti_aliasing > 0;
-    options.postProcess.antiAliasing.mode =
+    options.overrideAntiAliasing = true;
+    options.antiAliasingOverride.enabled = session.viewportSettings.anti_aliasing > 0;
+    options.antiAliasingOverride.mode =
         session.viewportSettings.anti_aliasing == 2 ? 1u : 0u;
-    options.postProcess.antiAliasing.sharpness = 0.5f;
+    options.antiAliasingOverride.sharpness = 0.5f;
 
     if (session.viewportSettings.show_grid && !sceneView) {
         float spacing = 1.0f;
@@ -1934,6 +1938,17 @@ CaffeineResult caffeine_session_set_viewport_settings(
     settings.render_scale = std::clamp(settings.render_scale, 0.5f, 2.0f);
     session->viewportSettings = settings;
     return CAFFEINE_OK;
+}
+
+int caffeine_session_loading(const CaffeineSession* session) {
+#ifdef CF_HAS_SDL3
+    if (!session) return 0;
+    const bool textures = Caffeine::Render::GpuTextureCache::instance().loading();
+    return textures || Caffeine::Render::vegetationLodsLoading() ? 1 : 0;
+#else
+    (void)session;
+    return 0;
+#endif
 }
 
 CaffeineResult caffeine_session_get_viewport_settings(

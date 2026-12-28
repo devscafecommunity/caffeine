@@ -3,8 +3,12 @@
 
 #include "../src/caffeine/render/VegetationLod.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <set>
+#include <thread>
+#include <vector>
 
 using namespace Caffeine;
 using namespace Caffeine::Render;
@@ -110,6 +114,25 @@ TEST_CASE("a mesh with nothing to simplify keeps one level, and the cache follow
     CHECK(vegetationLodMeshes().empty());
 }
 
+TEST_CASE("levels built on the thread are the ones built at once", "[vegetation][lod]") {
+    clearVegetationLods();
+    const u64 before = vegetationLodsRevision();
+    const Assets::Mesh3D mesh = sphereInTwoSubMeshes(32, 48);
+    CHECK(vegetationLodsWhenReady(&mesh).levels.size() == 1);  // does not wait
+    const auto start = std::chrono::steady_clock::now();
+    while (vegetationLodsWhenReady(&mesh).levels.size() == 1 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::vector<u32> onThread, atOnce;
+    for (const VegetationLodLevel& level : vegetationLodsWhenReady(&mesh).levels) onThread.push_back(level.triangles);
+    CHECK(vegetationLodsRevision() == before + 1);
+    clearVegetationLods();
+    for (const VegetationLodLevel& level : vegetationLods(&mesh).levels) atOnce.push_back(level.triangles);
+    CHECK(onThread.size() >= 2);
+    CHECK(onThread == atOnce);
+    clearVegetationLods();
+}
+
 TEST_CASE("A plant's colour travels in the unused row of its matrix", "[vegetation][render]") {
     const f32 up[3] = {0.0f, 1.0f, 0.0f};
     const Mat4 model = Render::TerrainVegetationGpu::instanceMatrix(3.0f, 4.0f, 5.0f, up, 0.7f, 2.0f);
@@ -120,4 +143,74 @@ TEST_CASE("A plant's colour travels in the unused row of its matrix", "[vegetati
     CHECK(data[7] == 0.0f);
     CHECK(data[11] == -0.25f);
     for (usize i : {0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u, 12u, 13u, 14u, 15u}) CHECK(data[i] == model.data()[i]);
+}
+
+TEST_CASE("a crown of loose leaves is thinned and keeps what it covers", "[vegetation][lod]") {
+    // 400 square cards of 0.2 on a ball of radius 3, and 100 thin blades in a second sub-mesh.
+    Assets::Mesh3D crown;
+    const auto card = [&](const Vec3& at, f32 halfWidth, f32 halfHeight) {
+        const u32 base = static_cast<u32>(crown.vertices.size());
+        for (int k = 0; k < 4; ++k) {
+            Assets::Vertex3D v;
+            v.position = at + Vec3((k == 1 || k == 2) ? halfWidth : -halfWidth, k >= 2 ? halfHeight : -halfHeight, 0.0f);
+            v.normal = Vec3(0.0f, 0.0f, 1.0f);
+            v.texcoord = Vec2((k == 1 || k == 2) ? 1.0f : 0.0f, k >= 2 ? 1.0f : 0.0f);
+            crown.vertices.push_back(v);
+        }
+        for (u32 i : {0u, 1u, 2u, 0u, 2u, 3u}) crown.indices.push_back(base + i);
+    };
+    const auto close = [&](u32 first) {
+        Assets::SubMesh sub;
+        sub.indexOffset = first;
+        sub.indexCount = static_cast<u32>(crown.indices.size()) - first;
+        sub.materialIndex = static_cast<u32>(crown.subMeshes.size());
+        crown.subMeshes.push_back(sub);
+    };
+    const auto spot = [](int i) {
+        const f32 y = 1.0f - 2.0f * (static_cast<f32>(i) + 0.5f) / 400.0f;
+        const f32 turn = static_cast<f32>(i) * 2.399963f;
+        return Vec3(std::cos(turn) * std::sqrt(1.0f - y * y), y, std::sin(turn) * std::sqrt(1.0f - y * y)) * 3.0f;
+    };
+    for (int i = 0; i < 400; ++i) card(spot(i), 0.1f, 0.1f);
+    close(0);
+    const u32 blades = static_cast<u32>(crown.indices.size());
+    for (int i = 0; i < 100; ++i) card(spot(i * 4), 0.005f, 0.15f);
+    close(blades);
+    crown.materials.resize(2);
+    crown.bounds.min = Vec3(-3.1f, -3.1f, -3.1f);
+    crown.bounds.max = Vec3(3.1f, 3.1f, 3.1f);
+
+    const auto area = [](const Assets::Mesh3D& mesh, const Assets::SubMesh& sub) {
+        f32 sum = 0.0f;
+        for (u32 k = sub.indexOffset; k < sub.indexOffset + sub.indexCount; k += 3) {
+            const Vec3 a = mesh.vertices[mesh.indices[k]].position;
+            sum += 0.5f * (mesh.vertices[mesh.indices[k + 1]].position - a).cross(mesh.vertices[mesh.indices[k + 2]].position - a).length();
+        }
+        return sum;
+    };
+    const VegetationLods& lods = vegetationLods(&crown);
+    REQUIRE(lods.levels.size() == 4);
+    CHECK(lods.levels[3].triangles < 150);  // of 1 000
+    for (usize i = 1; i < lods.levels.size(); ++i) {
+        const Assets::Mesh3D& level = *lods.levels[i].mesh;
+        CHECK(lods.levels[i].error > lods.levels[i - 1].error);
+        REQUIRE(level.subMeshes.size() == 2);
+        CHECK(level.vertexColors.empty());
+        const f32 leaves = area(level, level.subMeshes[0]) / area(crown, crown.subMeshes[0]);
+        CHECK(leaves > 0.9f);
+        CHECK(leaves < 1.1f);
+        // A blade gets wider, not taller, and never more than three times.
+        f32 tallest = 0.0f;
+        const Assets::SubMesh& sub = level.subMeshes[1];
+        for (u32 k = sub.indexOffset; k < sub.indexOffset + sub.indexCount; k += 3) {
+            const f32 a = level.vertices[level.indices[k]].position.y, b = level.vertices[level.indices[k + 2]].position.y;
+            tallest = std::max(tallest, std::abs(a - b));
+        }
+        CHECK(tallest < 0.33f);
+        // All round the crown, not one side of it.
+        Vec3 middle(0.0f, 0.0f, 0.0f);
+        for (const Assets::Vertex3D& v : level.vertices) middle = middle + v.position;
+        CHECK((middle / static_cast<f32>(level.vertices.size())).length() < 0.8f);
+    }
+    clearVegetationLods();
 }

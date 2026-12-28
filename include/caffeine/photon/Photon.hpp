@@ -138,6 +138,9 @@ struct PhotonGIComponent {
     /// Rebuild every level whenever anything changes, instead of only the voxels around what moved
     /// (a diagnostic: the result is the same, the cost is not).
     bool fullRebuild = false;
+    /// Surfaces mirror the lit picture and, off the screen, the voxels, in place of the reflection probes and the sky
+    /// (compute path only). Voxels are coarse: what is only in them shows as soft shapes.
+    bool reflections = false;
 };
 
 }  // namespace Caffeine::ECS

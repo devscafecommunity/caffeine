@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 37
+#define CAFFEINE_CAPI_VERSION 38
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -261,6 +261,12 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_set_viewport_settings(
     CaffeineSession* session, CaffeineViewportSettings settings);
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_get_viewport_settings(
     const CaffeineSession* session, CaffeineViewportSettings* out);
+
+/**
+ * 1 while threads prepare something the last frames asked for (a sharper texture, a plant's levels of detail): a frame
+ * drawn later will differ, although the scene did not change (v38).
+ */
+CAFFEINE_CAPI_API int caffeine_session_loading(const CaffeineSession* session);
 
 /** Component schema and per-entity component instances. */
 CAFFEINE_CAPI_API uint32_t caffeine_component_type_count(void);

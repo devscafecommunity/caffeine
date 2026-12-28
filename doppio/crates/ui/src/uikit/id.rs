@@ -249,6 +249,7 @@ pub const PHOTON_INTENSITY: UiId = UiId::fixed("photon.lighting.intensity");
 pub const PHOTON_BOUNCE_GAIN: UiId = UiId::fixed("photon.lighting.bounce_gain");
 pub const PHOTON_SKY: UiId = UiId::fixed("photon.lighting.sky");
 pub const PHOTON_AMBIENT: UiId = UiId::fixed("photon.lighting.ambient");
+pub const PHOTON_REFLECTIONS: UiId = UiId::fixed("photon.lighting.reflections");
 pub const PHOTON_RADIUS: UiId = UiId::fixed("photon.lighting.radius");
 pub const PHOTON_VOXEL_SKINNED: UiId = UiId::fixed("photon.voxels.skinned");
 pub const PHOTON_VOXEL_CUTOUT: UiId = UiId::fixed("photon.voxels.cutout");
@@ -284,6 +285,22 @@ pub const PANE_CAMERA_PREVIEW: UiId = UiId::fixed("editor.pane.camera_preview");
 pub const PANE_TAB_CAMERA_PREVIEW: UiId = UiId::fixed("editor.pane.tab.camera_preview");
 pub const SHOW_CAMERA_PREVIEW: UiId = UiId::fixed("editor.menu.view.camera_preview");
 pub const CAMERA_PREVIEW_VIEW: UiId = UiId::fixed("camerapreview.view.surface");
+pub const PANE_GRADING: UiId = UiId::fixed("editor.pane.grading");
+pub const PANE_TAB_GRADING: UiId = UiId::fixed("editor.pane.tab.grading");
+pub const SHOW_GRADING: UiId = UiId::fixed("editor.menu.view.grading");
+pub const GRADING_ADD: UiId = UiId::fixed("grading.setup.add");
+pub const GRADING_ENABLED: UiId = UiId::fixed("grading.setup.enabled");
+pub const GRADING_PRESET: UiId = UiId::fixed("grading.setup.preset");
+pub const GRADING_EXPOSURE: UiId = UiId::fixed("grading.picture.exposure");
+pub const GRADING_CONTRAST: UiId = UiId::fixed("grading.picture.contrast");
+pub const GRADING_SATURATION: UiId = UiId::fixed("grading.picture.saturation");
+pub const GRADING_TEMPERATURE: UiId = UiId::fixed("grading.picture.temperature");
+pub const GRADING_TINT: UiId = UiId::fixed("grading.picture.tint");
+pub const GRADING_SHADOWS_GAIN: UiId = UiId::fixed("grading.shadows.gain");
+pub const GRADING_MIDTONES_GAIN: UiId = UiId::fixed("grading.midtones.gain");
+pub const GRADING_HIGHLIGHTS_GAIN: UiId = UiId::fixed("grading.highlights.gain");
+pub const GRADING_LUT: UiId = UiId::fixed("grading.lut.file");
+pub const GRADING_LUT_STRENGTH: UiId = UiId::fixed("grading.lut.strength");
 pub const PERF_ENABLED: UiId = UiId::fixed("performance.features.enabled");
 pub const PERF_INSTANCING: UiId = UiId::fixed("performance.features.instancing");
 pub const PERF_OCCLUSION: UiId = UiId::fixed("performance.features.occlusion");
@@ -302,6 +319,7 @@ pub const PERF_PROBERESOLUTION: UiId = UiId::fixed("performance.features.probe_r
 pub const PERF_MAXPROBES: UiId = UiId::fixed("performance.features.max_probes");
 pub const PERF_SSRSTEPS: UiId = UiId::fixed("performance.features.ssr_steps");
 pub const PERF_FOGDENSITY: UiId = UiId::fixed("performance.features.fog_density");
+pub const PERF_VEGETATIONDETAIL: UiId = UiId::fixed("performance.features.vegetation_detail");
 pub const PERF_ADD: UiId = UiId::fixed("performance.setup.add");
 pub const PERF_RENDER_SCALE: UiId = UiId::fixed("performance.viewport.render_scale");
 pub const PERF_ANTI_ALIASING: UiId = UiId::fixed("performance.viewport.anti_aliasing");
@@ -508,6 +526,9 @@ pub const ENV_FOG_MAX_OPACITY: UiId = UiId::fixed("environment.fog.max_opacity")
 pub const ENV_FOG_SKY_BLEND: UiId = UiId::fixed("environment.fog.sky_blend");
 pub const ENV_FOG_SUN_SCATTER: UiId = UiId::fixed("environment.fog.sun_scatter");
 pub const ENV_FOG_SUN_EXPONENT: UiId = UiId::fixed("environment.fog.sun_exponent");
+pub const ENV_FOG_LIGHT: UiId = UiId::fixed("environment.fog.light");
+pub const ENV_FOG_LIGHT_DISTANCE: UiId = UiId::fixed("environment.fog.light_distance");
+pub const ENV_FOG_LIGHT_FORWARD: UiId = UiId::fixed("environment.fog.light_forward");
 pub const ENV_FOG_COLOR_R: UiId = UiId::fixed("environment.fog.color_r");
 pub const ENV_FOG_COLOR_G: UiId = UiId::fixed("environment.fog.color_g");
 pub const ENV_FOG_COLOR_B: UiId = UiId::fixed("environment.fog.color_b");
@@ -1487,6 +1508,11 @@ pub const CATALOG: &[UiMeta] = &[
         kind: "slider",
     },
     UiMeta {
+        id: PHOTON_REFLECTIONS,
+        description: "Surfaces mirror the lit scene, also what is off the screen, instead of the probes and the sky.",
+        kind: "checkbox",
+    },
+    UiMeta {
         id: PHOTON_RADIUS,
         description: "Near-field reach of the screen cascades, in world units.",
         kind: "slider",
@@ -1657,6 +1683,101 @@ pub const CATALOG: &[UiMeta] = &[
         kind: "image",
     },
     UiMeta {
+        id: PANE_GRADING,
+        description: "Color Grading: the look of the whole picture, of its shadows, midtones and highlights, and a .cube lookup table.",
+        kind: "pane",
+    },
+    UiMeta {
+        id: PANE_TAB_GRADING,
+        description: "Tab of the Color Grading panel.",
+        kind: "tab",
+    },
+    UiMeta {
+        id: SHOW_GRADING,
+        description: "Brings the Color Grading tab to the front.",
+        kind: "menu_item",
+    },
+    UiMeta {
+        id: GRADING_ADD,
+        description: "Color Grading: adds the Post Process component to the scene.",
+        kind: "button",
+    },
+    UiMeta {
+        id: GRADING_ENABLED,
+        description: "Color Grading: turns the grading on or off.",
+        kind: "checkbox",
+    },
+    UiMeta {
+        id: GRADING_PRESET,
+        description: "Color Grading: a ready look; keeps the exposure and the lookup table.",
+        kind: "pick_list",
+    },
+    UiMeta {
+        id: GRADING_EXPOSURE,
+        description: "Color Grading: exposure of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_CONTRAST,
+        description: "Color Grading: contrast of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_SATURATION,
+        description: "Color Grading: saturation of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_TEMPERATURE,
+        description: "Color Grading: temperature of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_TINT,
+        description: "Color Grading: tint of the whole picture.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_SHADOWS_GAIN,
+        description: "Color Grading: brightness of the shadows.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_MIDTONES_GAIN,
+        description: "Color Grading: brightness of the midtones.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_HIGHLIGHTS_GAIN,
+        description: "Color Grading: brightness of the highlights.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: GRADING_LUT,
+        description: "Color Grading: the project's .cube lookup table.",
+        kind: "pick_list",
+    },
+    UiMeta {
+        id: GRADING_LUT_STRENGTH,
+        description: "Color Grading: how much of the lookup table shows.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.shadows.color"),
+        description: "Color Grading: colour of the shadows; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.midtones.color"),
+        description: "Color Grading: colour of the midtones; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
+    },
+    UiMeta {
+        id: UiId::fixed("grading.highlights.color"),
+        description: "Color Grading: colour of the highlights; widgets use the .N suffix (0 red, 1 green, 2 blue).",
+        kind: "slider",
+    },
+    UiMeta {
         id: PERF_ENABLED,
         description: "Performance: Render features on. Switch of the Forward Render Features component.",
         kind: "checkbox",
@@ -1739,6 +1860,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: PERF_FOGDENSITY,
         description: "Performance: Volumetric density. Number of the Forward Render Features component.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: PERF_VEGETATIONDETAIL,
+        description: "Performance: how far away terrain plants keep their full model. Lower is faster.",
         kind: "slider",
     },
     UiMeta {
@@ -2829,6 +2955,21 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: ENV_FOG_SUN_SCATTER,
         description: "Glow of the fog towards the sun.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT,
+        description: "Light the fog catches from the sun, spot and area lights, cut by their shadows; 0 is off.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT_DISTANCE,
+        description: "Metres from the camera over which shadows cut the light in the fog.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: ENV_FOG_LIGHT_FORWARD,
+        description: "How much stronger the light in the fog is when looking towards the light.",
         kind: "slider",
     },
     UiMeta {

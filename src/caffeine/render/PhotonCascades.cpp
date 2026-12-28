@@ -43,7 +43,7 @@ static_assert(sizeof(PhotonCascadeUBO) == 416,
 struct TriangleVoxelizeUBO {
     Vec4 clip[4];  // per level: xyz clipmap origin, w cell size
     u32  params[4];  // triangle count, level mask, mode (0 voxelise, 1 clear, 2 clear box, 3 voxelise box), cells
-    u32  atlas[4];   // tiles per row, level stride, 0, 0
+    u32  atlas[4];   // tiles per row, level stride, first triangle, 0
     Vec4 regionLo;   // world box of a region update
     Vec4 regionHi;
 };
@@ -194,7 +194,7 @@ bool PhotonCascades::init(RHI::RenderDevice* device) {
             desc.threadCountX = 8;
             desc.threadCountY = 8;
             desc.threadCountZ = 1;
-            desc.numSamplers = 2;
+            desc.numSamplers = 3;
             desc.numReadwriteStorageTextures = 3;
             desc.numUniformBuffers = 1;
             m_injectPipeline = device->createComputePipeline(desc);
@@ -520,7 +520,7 @@ struct InjectUBO {
     Vec4 params;
     Vec4 ambient;
     Vec4 atlas;
-    Vec4 counts;  // directional, point, spot light counts
+    Vec4 counts;  // directional, point, spot, area light counts
     Vec4 dirDir[PhotonLights::kMaxDirectional];
     Vec4 dirColor[PhotonLights::kMaxDirectional];
     Vec4 pointPos[PhotonLights::kMaxPoint];
@@ -529,8 +529,14 @@ struct InjectUBO {
     Vec4 spotDir[PhotonLights::kMaxSpot];
     Vec4 spotColor[PhotonLights::kMaxSpot];
     Vec4 cloudShadow[3];  // the clouds' shadow on the first directional light
+    Vec4 areaCentre[PhotonLights::kMaxArea];
+    Vec4 areaRight[PhotonLights::kMaxArea];
+    Vec4 areaUp[PhotonLights::kMaxArea];
+    Vec4 areaColor[PhotonLights::kMaxArea];
+    f32  sunVP[4][16];
+    Vec4 sunShadow;  // cascades (0 = none)
 };
-static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3),
+static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3 + 16 + 17),
               "InjectUBO must match the GLSL std140 layout");
 
 }  // namespace
@@ -624,14 +630,19 @@ bool PhotonCascades::setGeometry(const PhotonGeometry& geometry, const std::vect
     const u32 count = geometry.overBudget
                           ? 0u
                           : static_cast<u32>(std::min<usize>(geometry.triangles.size(), kMaxVoxelTriangles));
+    std::vector<PhotonTriangle> emitters;
+    for (u32 i = 0; i < count; ++i) {
+        if (geometry.triangles[i].albedo[3] > 0.0f) emitters.push_back(geometry.triangles[i]);
+    }
+    const u32 stored = count + static_cast<u32>(emitters.size());
     if (count > 0) {
-        if (!m_triBuffer || count > m_triCapacity) {
+        if (!m_triBuffer || stored > m_triCapacity) {
             if (m_triBuffer) {
                 m_device->destroyBuffer(m_triBuffer);
                 m_triBuffer = nullptr;
             }
             u32 capacity = 1024;
-            while (capacity < count) capacity *= 2;
+            while (capacity < stored) capacity *= 2;
             RHI::BufferDesc desc;
             desc.size = static_cast<u64>(capacity) * sizeof(PhotonTriangle);
             m_triBuffer = m_device->createBuffer(desc, RHI::BufferUsage::StorageRead);
@@ -639,12 +650,20 @@ bool PhotonCascades::setGeometry(const PhotonGeometry& geometry, const std::vect
             if (!m_triBuffer) return false;
             full = true;  // a new buffer holds nothing the volume was built from
         }
-        if (!m_device->uploadBuffer(m_triBuffer, geometry.triangles.data(),
-                                    static_cast<u64>(count) * sizeof(PhotonTriangle))) {
+        const PhotonTriangle* source = geometry.triangles.data();
+        std::vector<PhotonTriangle> joined;
+        if (!emitters.empty()) {
+            joined.reserve(stored);
+            joined.assign(source, source + count);
+            joined.insert(joined.end(), emitters.begin(), emitters.end());
+            source = joined.data();
+        }
+        if (!m_device->uploadBuffer(m_triBuffer, source, static_cast<u64>(stored) * sizeof(PhotonTriangle))) {
             return false;
         }
     }
     m_triCount = count;
+    m_emitterCount = stored - count;
     m_stats.objects = static_cast<u32>(geometry.objects.size());
     m_stats.triangles = count;
     m_stats.overBudget = geometry.overBudget ? 1u : 0u;
@@ -747,8 +766,34 @@ bool PhotonCascades::updateGeometryVoxels(RHI::CommandBuffer* cmd, const Vec3& c
         ++m_stats.lastRegions;
     }
 
+    dispatchEmitters(cmd);
+
     m_stats.lastUpdateMs = std::chrono::duration<f32, std::milli>(std::chrono::steady_clock::now() - started).count();
     return true;
+}
+
+void PhotonCascades::dispatchEmitters(RHI::CommandBuffer* cmd) {
+    if (!cmd || !m_triPipeline || !m_triBuffer || m_emitterCount == 0) return;
+    // A lamp shares voxels with what it is fixed to, and the last triangle written wins: a pass of their own, after
+    // everything else, keeps the lamps lit.
+    TriangleVoxelizeUBO ubo{};
+    for (u32 level = 0; level < 4; ++level) {
+        ubo.clip[level] = Vec4(m_farClipOrigin[level].x, m_farClipOrigin[level].y, m_farClipOrigin[level].z,
+                               m_farCellSize[level]);
+    }
+    ubo.params[0] = m_emitterCount;
+    ubo.params[1] = 0xFu;
+    ubo.params[3] = 64;
+    ubo.atlas[0] = 8;
+    ubo.atlas[1] = 512;
+    ubo.atlas[2] = m_triCount;
+    RHI::Buffer* readOnly[1] = {m_triBuffer};
+    cmd->beginComputePass(m_voxelAlbedo, 0, 0, false);
+    cmd->bindComputePipeline(m_triPipeline);
+    cmd->bindComputeStorageBuffers(readOnly, 0, 1);
+    cmd->pushComputeUniformData(0, &ubo, sizeof(ubo));
+    cmd->dispatch(ceilDiv(m_emitterCount, 64u), 1u, 1u);
+    cmd->endComputePass();
 }
 
 void PhotonCascades::clearFarTargets(RHI::CommandBuffer* cmd) {
@@ -885,7 +930,7 @@ bool PhotonCascades::dispatchInject(RHI::CommandBuffer* cmd, f32 skyIntensity) {
     ubo.atlas = Vec4(640.0f, 2560.0f, 32.0f, 1024.0f);
     ubo.counts = Vec4(static_cast<f32>(m_lights.directionalCount),
                       static_cast<f32>(m_lights.pointCount), static_cast<f32>(m_lights.spotCount),
-                      0.0f);
+                      static_cast<f32>(m_lights.areaCount));
     for (u32 i = 0; i < PhotonLights::kMaxDirectional; ++i) {
         ubo.dirDir[i] = m_lights.directionalDir[i];
         ubo.dirColor[i] = m_lights.directionalColor[i] * gain;
@@ -900,13 +945,22 @@ bool PhotonCascades::dispatchInject(RHI::CommandBuffer* cmd, f32 skyIntensity) {
         ubo.spotDir[i] = m_lights.spotDirection[i];
         ubo.spotColor[i] = m_lights.spotColor[i] * gain;
     }
+    for (u32 i = 0; i < PhotonLights::kMaxArea; ++i) {
+        ubo.areaCentre[i] = m_lights.areaCentre[i];
+        ubo.areaRight[i] = m_lights.areaRight[i];
+        ubo.areaUp[i] = m_lights.areaUp[i];
+        ubo.areaColor[i] = m_lights.areaColor[i] * gain;
+    }
 
     RHI::Texture* storage[3] = {m_voxelRadiance[0], m_voxelRadiance[1], m_voxelRadiance[2]};
     cmd->beginComputePass(storage, 3);
     cmd->bindComputePipeline(m_injectPipeline);
-    RHI::Texture* textures[2] = {m_voxelAlbedo, m_probeSH};
-    RHI::Sampler* samplers[2] = {m_point, m_point};
-    cmd->bindComputeTextures(textures, samplers, 0, 2);
+    const bool sunMap = m_lights.sunShadow && m_lights.sunCascades > 0;
+    ubo.sunShadow = Vec4(sunMap ? static_cast<f32>(m_lights.sunCascades) : 0.0f, 0.0f, 0.0f, 0.0f);
+    for (u32 i = 0; i < 4; ++i) std::memcpy(ubo.sunVP[i], m_lights.sunVP[i].data(), sizeof(ubo.sunVP[i]));
+    RHI::Texture* textures[3] = {m_voxelAlbedo, m_probeSH, sunMap ? m_lights.sunShadow : m_voxelAlbedo};
+    RHI::Sampler* samplers[3] = {m_point, m_point, m_point};
+    cmd->bindComputeTextures(textures, samplers, 0, 3);
     cmd->pushComputeUniformData(0, &ubo, sizeof(ubo));
     cmd->dispatch(ceilDiv(2048u, 8u), ceilDiv(512u, 8u), 1u);
     cmd->endComputePass();
@@ -1008,6 +1062,14 @@ bool PhotonCascades::execute(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::
                 mixInto(inputs, &m_lights.spotDirection[i], sizeof(Vec4));
                 mixInto(inputs, &m_lights.spotColor[i], sizeof(Vec4));
             }
+            mixInto(inputs, &m_lights.areaCount, sizeof(u32));
+            mixInto(inputs, &m_lights.sunCascades, sizeof(u32));
+            for (u32 i = 0; i < m_lights.areaCount; ++i) {
+                mixInto(inputs, &m_lights.areaCentre[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaRight[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaUp[i], sizeof(Vec4));
+                mixInto(inputs, &m_lights.areaColor[i], sizeof(Vec4));
+            }
             mixInto(inputs, m_lights.cloudShadow, sizeof(m_lights.cloudShadow));
             mixInto(inputs, &m_skyTint, sizeof(Vec3));
             mixInto(inputs, &farSky, sizeof(f32));
@@ -1060,6 +1122,7 @@ bool PhotonCascades::execute(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::
             {
                 CF_GPU_SCOPE(cmd, "Photon::voxelizeScreen");
                 voxelized = dispatchVoxelize(cmd, depth, albedo, view, proj, width, height);
+                dispatchEmitters(cmd);
             }
             bool injected = false;
             if (voxelized) {

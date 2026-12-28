@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include <stb/stb_image_write.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -428,6 +429,46 @@ TEST_CASE("The probes inside a closed room do not see the sky", "[photon][voxeli
     INFO("probes in the room " << probes << ", mean blue " << (probes ? sum / probes : 0));
     CHECK(probes > 10);
     CHECK(sum / std::max(probes, 1) < 6.0);
+}
+
+TEST_CASE("A lamp wins the voxels it shares and the injection reads its light back", "[photon][voxelizer]") {
+    Gpu gpu;
+    if (!gpu.ok) {
+        SUCCEED("no GPU");
+        return;
+    }
+    const Vec3 a(-1.0f, 2.1f, -1.0f), b(1.0f, 2.1f, -1.0f), c(0.0f, 2.1f, 1.0f);
+    PhotonGeometry geometry;
+    PhotonTriangle lamp = triangle(a, b, c, Vec3(1.0f, 0.5f, 0.0f));
+    lamp.albedo[3] = 4.0f;
+    geometry.triangles.push_back(lamp);
+    // The ceiling it hangs from, in the same voxels and after it in the list.
+    for (int i = 0; i < 200; ++i) geometry.triangles.push_back(triangle(a, b, c, Vec3(0.2f, 0.2f, 0.2f)));
+    PhotonObject object;
+    object.count = static_cast<u32>(geometry.triangles.size());
+    object.lo = Vec3(-1.0f, 2.1f, -1.0f);
+    object.hi = Vec3(1.0f, 2.1f, 1.0f);
+    geometry.objects.push_back(object);
+    REQUIRE(gpu.photon.setGeometry(geometry, {}, true));
+
+    const std::vector<u8> pixels = gpu.volume(Vec3(0.0f, 0.0f, 0.0f));
+    u32 glowing = 0;
+    u32 plain = 0;
+    for (usize i = 0; i + 3 < pixels.size(); i += 4) {
+        if (pixels[i + 3] == 0) continue;
+        if (pixels[i + 3] == 255) {
+            ++plain;
+            continue;
+        }
+        ++glowing;
+        CHECK(pixels[i] == 255);
+        CHECK(static_cast<int>(pixels[i + 1]) == Approx(128).margin(1));
+        // The strength as photon_inject.comp decodes it.
+        const f32 strength = std::exp2((pixels[i + 3] / 255.0f - 0.51f) / 0.47f * 12.0f - 4.0f);
+        CHECK(strength == Approx(4.0f).epsilon(0.05));
+    }
+    CHECK(glowing > 0);
+    CHECK(plain == 0);
 }
 
 TEST_CASE("The mean colour of a picture stands in for a textured surface", "[photon][voxelizer]") {

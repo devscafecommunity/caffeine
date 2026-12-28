@@ -67,7 +67,7 @@ struct PhotonTriangle {
     f32 p0[4];      ///< xyz, unused
     f32 p1[4];
     f32 p2[4];
-    f32 albedo[4];  ///< linear rgb, unused
+    f32 albedo[4];  ///< linear rgb; w: 0, or the strength of a surface that glows, whose rgb is then its light's colour
 };
 static_assert(sizeof(PhotonTriangle) == 64, "PhotonTriangle must be four vec4");
 
@@ -118,9 +118,11 @@ struct PhotonLights {
     static constexpr u32 kMaxDirectional = 2;
     static constexpr u32 kMaxPoint = 8;
     static constexpr u32 kMaxSpot = 4;
+    static constexpr u32 kMaxArea = 4;
     u32 directionalCount = 0;
     u32 pointCount = 0;
     u32 spotCount = 0;
+    u32 areaCount = 0;
     Vec4 directionalDir[kMaxDirectional];    ///< xyz: the way the light travels
     Vec4 directionalColor[kMaxDirectional];  ///< rgb radiance
     Vec4 pointPosition[kMaxPoint];           ///< xyz position, w radius
@@ -128,10 +130,19 @@ struct PhotonLights {
     Vec4 spotPosition[kMaxSpot];             ///< xyz position, w radius
     Vec4 spotDirection[kMaxSpot];            ///< xyz the way it points, w cos(half angle)
     Vec4 spotColor[kMaxSpot];                ///< rgb radiance
+    Vec4 areaCentre[kMaxArea];
+    Vec4 areaRight[kMaxArea];                ///< half axes: it shines along up x right
+    Vec4 areaUp[kMaxArea];
+    Vec4 areaColor[kMaxArea];                ///< rgb radiance of the rectangle
     /// The clouds' shadow on the first directional light (the sun), traced analytically per voxel like the forward
     /// shaders do: x strength (0 = none), y coverage, z density / xyz wind offset of the noise, w base altitude /
     /// xyz direction toward the sun, w top altitude. All zero = the sun is not shaded.
     Vec4 cloudShadow[3];
+    /// The shadow atlas of the first directional light (nullptr = march the voxels instead). It is far finer than the
+    /// voxels, which close a narrow window or a gap in a roof.
+    RHI::Texture* sunShadow = nullptr;
+    u32 sunCascades = 0;
+    Mat4 sunVP[4];
 };
 
 class PhotonCascades {
@@ -221,6 +232,8 @@ private:
     void releaseTargets(RHI::RenderDevice* device);
     bool ensureFarTargets(RHI::RenderDevice* device);
     void releaseFarTargets(RHI::RenderDevice* device);
+    /// Writes the glowing triangles again, over whatever shares their voxels.
+    void dispatchEmitters(RHI::CommandBuffer* cmd);
     /// Screened G-buffer voxel fill (level 0, spec §8.2 fallback).
     bool dispatchVoxelize(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::Texture* albedo,
                           const Mat4& view, const Mat4& proj, u32 width, u32 height);
@@ -261,6 +274,7 @@ private:
     RHI::Buffer*          m_triBuffer       = nullptr;
     u32                   m_triCapacity     = 0;
     u32                   m_triCount        = 0;
+    u32                   m_emitterCount    = 0;  ///< glowing triangles, stored once more after the m_triCount
     bool                  m_geometryValid   = false;
     u32                   m_geometryRevision = 1;
     std::vector<PhotonBox> m_pendingBoxes;

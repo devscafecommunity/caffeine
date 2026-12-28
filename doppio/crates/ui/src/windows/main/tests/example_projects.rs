@@ -90,7 +90,10 @@ fn examples_build_with_the_editor_tools() {
     let out = std::path::PathBuf::from(out);
     let mut harness = engine_harness().expect("building needs libcaffeine-capi and a GPU");
     open_tab(&mut harness, &out);
-    for (index, example) in EXAMPLES.iter().enumerate() {
+    // One example by its key, or all of them.
+    let only = std::env::var("DOPPIO_EXAMPLES_ONLY").unwrap_or_default();
+    let wanted = |key: &str| only.is_empty() || only == key;
+    for (index, example) in EXAMPLES.iter().enumerate().filter(|(_, e)| wanted(e.key)) {
         harness.dispatch(Message::Project(project_manager::Edit::Open));
         harness.dispatch(Message::Project(project_manager::Edit::Tab(
             project_manager::Tab::Examples,
@@ -124,7 +127,8 @@ fn examples_build_with_the_editor_tools() {
         assert_eq!(harness.app.entities.len(), before);
         harness.dispatch(Message::ShowTerrainVegetation);
         let species = harness.app.terrain_vegetation.species.clone();
-        assert!(!species.is_empty(), "the plants came back");
+        let ground = harness.app.terrain_vegetation.entity;
+        assert_eq!(species.is_empty(), ground.is_none(), "the plants came back");
         let cameras: Vec<(usize, String)> = harness
             .app
             .entities
@@ -138,13 +142,14 @@ fn examples_build_with_the_editor_tools() {
             harness.dispatch(Message::SelectEntity(index));
             harness.dispatch(Message::ViewFromSelection);
             let at = harness.app.entities[index].position;
-            let terrain = harness.app.terrain_vegetation.entity.unwrap();
-            let engine = harness.app.engine.as_ref().unwrap();
-            let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
-            let ground = engine
-                .terrain_height(terrain, at[0] + half[0], at[2] + half[1])
-                .unwrap();
-            assert!(at[1] > ground + 0.5, "{name} is under the ground");
+            if let Some(terrain) = ground {
+                let engine = harness.app.engine.as_ref().unwrap();
+                let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+                let height = engine
+                    .terrain_height(terrain, at[0] + half[0], at[2] + half[1])
+                    .unwrap();
+                assert!(at[1] > height + 0.5, "{name} is under the ground");
+            }
             let engine = harness.app.engine.as_mut().unwrap();
             for species in &species {
                 for path in species.meshes.iter().chain(&species.slot_materials) {
@@ -155,6 +160,8 @@ fn examples_build_with_the_editor_tools() {
             let mut settings = engine.viewport_settings().unwrap();
             settings.show_grid = false;
             settings.render_scale = 1.0;
+            // Off by default in the viewport, and a scene judged without them is not the scene.
+            settings.shadows = true;
             engine.set_viewport_settings(settings).unwrap();
             let mut pixels = Vec::new();
             for _ in 0..12 {
@@ -174,6 +181,127 @@ fn examples_build_with_the_editor_tools() {
             image::save_buffer(file, &pixels, 1920, 1080, image::ColorType::Rgba8).unwrap();
         }
     }
+}
+
+/// The mean colour of a 12 x 12 patch of a 640 x 360 picture, by its corner.
+fn patch(image: &[u8], x: usize, y: usize) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    for row in y..y + 12 {
+        for column in x..x + 12 {
+            for (k, total) in sum.iter_mut().enumerate() {
+                *total += f32::from(image[(row * 640 + column) * 4 + k]) / 144.0;
+            }
+        }
+    }
+    sum
+}
+
+/// The coloured room through its camera, once Photon has settled.
+fn look_at_the_coloured_room(harness: &mut Harness, photon: bool) -> Vec<u8> {
+    use crate::uikit::panels::photon::{Edit, Flag};
+    select_named(harness, "Camera · Colour");
+    harness.dispatch(Message::ViewFromSelection);
+    harness.dispatch(Message::Photon(Edit::Flag(Flag::Enabled, photon)));
+    let engine = harness.app.engine.as_mut().unwrap();
+    (0..40).fold(Vec::new(), |_, _| {
+        render_entity_view_sized(engine, 640, 360)
+    })
+}
+
+fn select_named(harness: &mut Harness, name: &str) {
+    let index = harness
+        .app
+        .entities
+        .iter()
+        .position(|e| e.name == name)
+        .unwrap_or_else(|| panic!("no {name}"));
+    harness.dispatch(Message::SelectEntity(index));
+}
+
+/// The Light Room has no sun and no sky: the area lights light what they see, Photon the rest.
+#[test]
+fn an_area_light_and_a_glowing_material_light_the_light_room() {
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("light-room");
+    open_tab(&mut harness, &root);
+    harness.click(id::project_example_build(position_of_example("light_room")));
+    while let Some(run) = &harness.app.example_run {
+        assert_eq!(run.error, None);
+        harness.app.pump_example();
+    }
+    // As a user finds it another day: read back from the scene file.
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+
+    let direct = look_at_the_coloured_room(&mut harness, false);
+    let full = look_at_the_coloured_room(&mut harness, true);
+    let floor = |image: &[u8]| patch(image, 250, 330)[1];
+    assert!(floor(&direct) > 40.0, "{}", floor(&direct));
+    // The tall box keeps the light off the foot of the wall behind it.
+    let (open, shaded) = (patch(&direct, 216, 150)[0], patch(&direct, 216, 228)[0]);
+    assert!(open > shaded * 1.5 + 5.0, "{open} {shaded}");
+    // The ceiling cannot see the light in it: only what bounces reaches it, in the colour of the nearest wall.
+    let ceiling = |image: &[u8]| patch(image, 235, 30);
+    assert!(ceiling(&full)[0] > ceiling(&direct)[0] + 8.0);
+    let (red, green) = (patch(&full, 235, 30), patch(&full, 395, 30));
+    assert!(
+        red[0] / red[1] > green[0] / green[1] * 1.1,
+        "{red:?} {green:?}"
+    );
+    // The other room's light stays behind its wall: the outside of the red wall is as dark with that light as without.
+    let outside = |harness: &mut Harness| {
+        select_named(harness, "Camera · White");
+        harness.dispatch(Message::ViewFromSelection);
+        harness.dispatch(Message::Photon(crate::uikit::panels::photon::Edit::Flag(
+            crate::uikit::panels::photon::Flag::Enabled,
+            false,
+        )));
+        let engine = harness.app.engine.as_mut().unwrap();
+        let image = (0..4).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 640, 360)
+        });
+        [patch(&image, 555, 195)[0], patch(&image, 600, 130)[0]]
+    };
+    let with_light = outside(&mut harness);
+    select_named(&mut harness, "White · Panel Light");
+    harness.dispatch(Message::Inspector(
+        crate::uikit::panels::inspector::Edit::Delete,
+    ));
+    let without = outside(&mut harness);
+    for (a, b) in with_light.iter().zip(without) {
+        assert!((a - b).abs() < 2.0, "{with_light:?} {without:?}");
+    }
+
+    // The back wall is a smooth ramp, without blotches or grain.
+    for y in (140..165).step_by(5) {
+        for x in 322..372 {
+            let at = |x: usize| i32::from(full[(y * 640 + x) * 4 + 1]);
+            assert!((at(x) - at(x + 1)).abs() <= 3, "a step at {x} {y}");
+        }
+    }
+
+    // Without the light its lamp is a glowing material again, and Photon carries that light.
+    select_named(&mut harness, "Colour · Panel Light");
+    harness.dispatch(Message::Inspector(
+        crate::uikit::panels::inspector::Edit::Delete,
+    ));
+    let dark = look_at_the_coloured_room(&mut harness, false);
+    let glow = look_at_the_coloured_room(&mut harness, true);
+    assert!(
+        floor(&glow) > floor(&dark) + 25.0,
+        "{} {}",
+        floor(&dark),
+        floor(&glow)
+    );
+    std::fs::remove_dir_all(root).ok();
+}
+
+fn position_of_example(key: &str) -> usize {
+    EXAMPLES.iter().position(|e| e.key == key).unwrap()
 }
 
 #[test]
@@ -797,5 +925,195 @@ fn planted_trees_shade_the_sky_below_them() {
         (bare - bare_open).abs() < 1.0,
         "without: {bare} {bare_open}"
     );
+    std::fs::remove_dir_all(root).ok();
+}
+
+/// The grading reaches the picture of the editor, undoes in one step and comes back with the scene.
+#[test]
+fn the_color_grading_panel_changes_the_picture_of_the_light_room() {
+    use crate::uikit::panels::grading::{presets, Amount, Edit, Tone};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("grading");
+    open_tab(&mut harness, &root);
+    harness.click(id::project_example_build(position_of_example("light_room")));
+    while harness.app.example_run.is_some() {
+        harness.app.pump_example();
+    }
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    let floor = |harness: &mut Harness| patch(&look_at_the_coloured_room(harness, false), 250, 330);
+    let plain = floor(&mut harness);
+
+    harness.dispatch(Message::ShowGrading);
+    harness.click(id::GRADING_ADD);
+    let grade = |harness: &mut Harness, edit| harness.dispatch(Message::Grading(edit));
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 2.0);
+    let added = floor(&mut harness);
+    assert!(near(added, plain), "neutral: {plain:?} {added:?}");
+
+    let mono = presets()
+        .iter()
+        .position(|p| p.name == "Black and white")
+        .unwrap();
+    let before = harness.app.grading.settings.clone();
+    grade(&mut harness, Edit::Preset(mono));
+    assert_ne!(harness.app.grading.settings, before);
+    harness.dispatch(Message::Undo);
+    assert_eq!(harness.app.grading.settings, before, "one step back");
+    grade(&mut harness, Edit::Preset(mono));
+    let wall = patch(&look_at_the_coloured_room(&mut harness, true), 235, 30);
+    assert!((wall[0] - wall[1]).abs() < 2.0, "no colour left: {wall:?}");
+    grade(&mut harness, Edit::Preset(0));
+
+    grade(&mut harness, Edit::Amount(Amount::Exposure, 1.6));
+    for tone in Tone::ALL {
+        grade(&mut harness, Edit::Tone(tone, 2, 0.5));
+    }
+    let graded = floor(&mut harness);
+    assert!(graded[0] > plain[0] + 10.0, "{plain:?} {graded:?}");
+    assert!(graded[2] / graded[0] < plain[2] / plain[0] - 0.1);
+
+    // A table that swaps every colour for its opposite.
+    let mut cube = "LUT_3D_SIZE 2\n".to_owned();
+    for i in 0..8 {
+        cube += &format!("{} {} {}\n", 1 - (i & 1), 1 - ((i >> 1) & 1), 1 - (i >> 2));
+    }
+    std::fs::write(project.join("Assets/Raw/negative.cube"), cube).unwrap();
+    harness.app.refresh_assets();
+    assert_eq!(harness.app.grading_luts(), ["negative.cube"]);
+    grade(&mut harness, Edit::Lut("negative.cube".to_owned()));
+    let negative = floor(&mut harness);
+    for (a, b) in negative.iter().zip(graded) {
+        assert!((a - (255.0 - b)).abs() < 3.0, "{negative:?} {graded:?}");
+    }
+
+    harness.dispatch(Message::SaveScene);
+    let saved = harness.app.grading.settings.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+    assert_eq!(harness.app.grading.settings, saved);
+    assert!(near(floor(&mut harness), negative));
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn every_grading_preset_is_recognised_and_keeps_the_scene() {
+    use crate::uikit::panels::grading::{current_preset, presets, Amount, Settings};
+    let mut scene = Settings::default();
+    scene.amounts[Amount::Exposure as usize] = 2.0;
+    scene.lut = "look.cube".to_owned();
+    for preset in presets() {
+        let look = preset.settings.clone().keep_scene_of(&scene);
+        assert_eq!(current_preset(&look), Some(preset.name));
+        assert_eq!(look.lut, "look.cube");
+    }
+}
+
+#[cfg(feature = "agent")]
+#[test]
+fn agents_reach_every_grading_value() {
+    use crate::uikit::panels::grading::{Amount, Edit, Tone};
+    let edit = |field: &str, value| super::super::agent::grading_edit(field, &value);
+    for amount in Amount::ALL {
+        let found = edit(amount.spec().key, serde_json::json!(0.5));
+        assert!(matches!(found, Ok(Edit::Amount(a, _)) if a == *amount));
+    }
+    assert!(matches!(
+        edit("midtones_g", serde_json::json!(0.5)),
+        Ok(Edit::Tone(Tone::Midtones, 1, _))
+    ));
+    assert!(edit("preset", serde_json::json!("film")).is_ok());
+    assert!(edit("nothing", serde_json::json!(1)).is_err());
+}
+
+/// The Sun Hall: the air shows the lamp's cone and the sun's beams, and the sky stays outside.
+#[test]
+fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
+    use crate::uikit::panels::environment::{Amount, Edit, Flag};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("sun-hall");
+    open_tab(&mut harness, &root);
+    // Its card is further down the list than the test window shows.
+    harness.dispatch(Message::Project(project_manager::Edit::ExampleBuild(
+        position_of_example("sun_hall"),
+    )));
+    while let Some(run) = &harness.app.example_run {
+        assert_eq!(run.error, None);
+        harness.app.pump_example();
+    }
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+    harness.dispatch(Message::Performance(
+        crate::uikit::panels::performance::Edit::Grid(false),
+    ));
+    let look = |harness: &mut Harness, camera: &str| {
+        select_named(harness, camera);
+        harness.dispatch(Message::ViewFromSelection);
+        let engine = harness.app.engine.as_mut().unwrap();
+        (0..40).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 640, 360)
+        })
+    };
+    let air = |harness: &mut Harness, edit| harness.dispatch(Message::Environment(edit));
+
+    // The end wall behind the lamp's cone (over the metal ball), and beside it.
+    let along = "Camera · Along the Hall";
+    let cone = |image: &[u8]| patch(image, 285, 158)[2] - patch(image, 325, 150)[2];
+    let rays = look(&mut harness, along);
+    air(&mut harness, Edit::Amount(Amount::FogLight, 0.0));
+    let still = look(&mut harness, along);
+    assert!(
+        cone(&rays) > cone(&still) + 10.0,
+        "{} {}",
+        cone(&rays),
+        cone(&still)
+    );
+    air(&mut harness, Edit::Amount(Amount::FogLight, 2.0));
+
+    // The floor in the dark end mirrors the dark wall over it, not the sunlit one its probe was captured beside.
+    use crate::uikit::panels::photon;
+    let reflections = |harness: &mut Harness, on| {
+        harness.dispatch(Message::Photon(photon::Edit::Flag(
+            photon::Flag::Reflections,
+            on,
+        )));
+    };
+    air(&mut harness, Edit::Flag(Flag::FogEnabled, false));
+    let floor = |image: &[u8]| patch(image, 624, 300)[1];
+    let traced = look(&mut harness, "Camera · From the Dark End");
+    reflections(&mut harness, false);
+    let probed = look(&mut harness, "Camera · From the Dark End");
+    reflections(&mut harness, true);
+    assert!(
+        floor(&probed) > floor(&traced) + 30.0,
+        "{} {}",
+        floor(&probed),
+        floor(&traced)
+    );
+
+    // The sun comes in through windows narrower than Photon's voxels can keep open, and bounces off what it falls on.
+    let bounced = patch(&look(&mut harness, along), 110, 150)[1];
+    assert!(
+        bounced > 13.5,
+        "the sun is missing from the bounce: {bounced}"
+    );
+
+    // The wall beside the camera is lit by what bounces alone: no patch of sky with an edge.
+    let wall = look(&mut harness, "Camera · From the Dark End");
+    let at = |x: usize, y: usize| i32::from(wall[(y * 640 + x) * 4 + 2]);
+    for y in 60..330 {
+        for x in 70..225 {
+            let step = (at(x, y) - at(x + 1, y))
+                .abs()
+                .max((at(x, y) - at(x, y + 1)).abs());
+            assert!(step <= 3, "a step of {step} at {x} {y}");
+        }
+    }
     std::fs::remove_dir_all(root).ok();
 }

@@ -51,6 +51,11 @@ struct ForwardVolumetricProfile {
     bool sampleShadows = false;
 };
 
+struct ForwardVegetationProfile {
+    /// How long a terrain plant keeps its full model: twice the detail, twice the distance (0.25 to 4).
+    f32 detail = 1.0f;
+};
+
 struct ForwardRenderFeaturesComponent {
     bool enabled = true;
     ForwardInstancingProfile instancing{};
@@ -58,6 +63,7 @@ struct ForwardRenderFeaturesComponent {
     ForwardOcclusionProfile occlusion{};
     ForwardReflectionProfile reflections{};
     ForwardVolumetricProfile volumetrics{};
+    ForwardVegetationProfile vegetation{};
 };
 
 }  // namespace Caffeine::ECS

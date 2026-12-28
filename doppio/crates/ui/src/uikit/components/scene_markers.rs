@@ -8,6 +8,7 @@
 //! | Directional light | a sun with a bundle of parallel rays (the real shining direction, including the default sun used when the light is not rotated) |
 //! | Point light | a bulb, plus the radius as a wire sphere when selected |
 //! | Spot light | a bulb and the cone (angle and range) |
+//! | Area light | its rectangle, and rays to the side it shines on |
 //! | Camera | a camera body with the view frustum (field of view, aspect, near and far) |
 //! | Collider 3D | the box, sphere or capsule it uses (selected entity) |
 //! | Empty entity | a small three-axis locator |
@@ -48,6 +49,11 @@ pub enum Kind {
         /// Full cone angle in degrees.
         angle: f32,
         direction: Vec3,
+    },
+    Area {
+        /// Metres, with the entity's scale.
+        size: [f32; 2],
+        axes: [Vec3; 3],
     },
     Camera {
         fov: f32,
@@ -190,6 +196,15 @@ pub fn collect(
                     radius: field_f32(&spot.values, 0).unwrap_or(10.0),
                     angle: field_f32(&spot.values, 1).unwrap_or(45.0),
                     direction: forward_from_euler(*rotation),
+                },
+                light_color,
+            ));
+        } else if let Some(area) = find("Area Light") {
+            let side = |k: usize| field_f32(&area.values, k).unwrap_or(1.0) * scale[k];
+            markers.push(make(
+                Kind::Area {
+                    size: [side(0), side(1)],
+                    axes,
                 },
                 light_color,
             ));
@@ -488,6 +503,39 @@ fn draw_marker(frame: &mut Frame, basis: &Basis, marker: &Marker, selected: bool
                 if projected.len() == ring.len() {
                     frame.fill(&polygon(&projected), faded(tint, 0.07));
                 }
+            }
+            draw_bulb_icon(frame, screen, body);
+        }
+        Kind::Area { size, axes } => {
+            let wire = faded(tint, if selected { 0.85 } else { 0.45 });
+            let corner = |x: f32, y: f32| {
+                let along = vm::along(position, axes[0], x * size[0] * 0.5);
+                vm::along(along, axes[1], y * size[1] * 0.5)
+            };
+            let outline = [
+                (-1.0, -1.0),
+                (1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+                (-1.0, -1.0),
+            ]
+            .map(|(x, y)| corner(x, y));
+            world_polyline(frame, basis, &outline, wire, 1.4);
+            let projected: Vec<Point> = outline.iter().filter_map(|p| basis.project(*p)).collect();
+            if projected.len() == outline.len() {
+                frame.fill(&polygon(&projected), faded(tint, 0.08));
+            }
+            let reach = -0.35 * size[0].max(size[1]).clamp(0.5, 4.0);
+            for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                let from = corner(x, y);
+                world_line(
+                    frame,
+                    basis,
+                    from,
+                    vm::along(from, axes[2], reach),
+                    wire,
+                    1.1,
+                );
             }
             draw_bulb_icon(frame, screen, body);
         }

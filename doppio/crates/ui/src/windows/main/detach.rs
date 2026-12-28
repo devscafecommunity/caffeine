@@ -76,6 +76,7 @@ impl PaneKind {
             PaneKind::Environment => "environment",
             PaneKind::Audio => "audio",
             PaneKind::Performance => "performance",
+            PaneKind::Grading => "grading",
             PaneKind::TerrainBrush => "terrain_brush",
             PaneKind::TerrainPaint => "terrain_paint",
             PaneKind::TerrainVegetation => "terrain_vegetation",
@@ -102,7 +103,7 @@ impl PaneKind {
     }
 
     /// Every kind of tab.
-    pub(super) const ALL: [PaneKind; 28] = [
+    pub(super) const ALL: [PaneKind; 29] = [
         PaneKind::Hierarchy,
         PaneKind::Assets,
         PaneKind::Viewport,
@@ -117,6 +118,7 @@ impl PaneKind {
         PaneKind::Environment,
         PaneKind::Audio,
         PaneKind::Performance,
+        PaneKind::Grading,
         PaneKind::TerrainBrush,
         PaneKind::TerrainPaint,
         PaneKind::TerrainVegetation,

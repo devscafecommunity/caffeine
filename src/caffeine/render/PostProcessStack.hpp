@@ -6,7 +6,9 @@
 #include "math/Mat4.hpp"
 #include "math/Vec2.hpp"
 #include "math/Vec3.hpp"
+#include "math/Vec4.hpp"
 
+#include <string>
 #include <vector>
 
 namespace Caffeine::RHI {
@@ -59,6 +61,42 @@ struct PostWeather {
     Vec3 rainColor{0.5f, 0.55f, 0.65f};  ///< linear, what a streak adds
 };
 
+/// The lights the fog catches, with their shadow maps. Same lights and units as the forward pass.
+struct PostFogLight {
+    static constexpr u32 kMaxLamps = 4;
+
+    f32 strength = 0.0f;  ///< 0 = the pass does not run
+    f32 distance = 80.0f;
+    f32 forward = 0.6f;
+    Vec3 sunColor{0.0f, 0.0f, 0.0f};  ///< linear, times its intensity
+    /// The sun's shadow atlas (nullptr = nothing blocks the sun).
+    RHI::Texture* sunShadow = nullptr;
+    u32 cascades = 0;
+    f32 cascadeEnds[3] = {};
+    Mat4 sunVP[4];
+    RHI::Texture* lampShadow[2] = {};
+    Mat4 lampVP[2];
+    u32 spotCount = 0;
+    u32 areaCount = 0;
+    Vec4 spotPosition[kMaxLamps];   ///< w range
+    Vec4 spotDirection[kMaxLamps];  ///< w cosine of the half angle
+    Vec4 spotColor[kMaxLamps];      ///< w index into `lampShadow` (-1 = none)
+    Vec4 areaCentre[kMaxLamps];     ///< w index into `lampShadow` (-1 = none)
+    Vec4 areaRight[kMaxLamps];
+    Vec4 areaUp[kMaxLamps];
+    Vec4 areaColor[kMaxLamps];
+};
+
+/// Photon's voxels and the sky, for the reflections of what is not on the screen.
+struct PostReflections {
+    RHI::Texture* voxels = nullptr;  ///< nullptr = the passes do not run
+    RHI::Texture* radiance[3] = {};
+    Vec4 levels[4];                  ///< xyz origin, w cell size
+    RHI::Texture* environment = nullptr;
+    f32 exposure = 0.0f;
+    f32 lastLod = 0.0f;
+};
+
 /// What the scene pass produced for one view, plus where the display image goes.
 struct PostProcessInputs {
     RHI::Texture* sceneColor = nullptr;  ///< RGBA16F linear HDR
@@ -80,6 +118,8 @@ struct PostProcessInputs {
     Vec2 jitterPixels;                   ///< TAA sub-pixel offset applied to `proj`
     u64 viewId = 0;                      ///< separates TAA / eye-adaptation history per view
     PostWeather weather;                 ///< fog and rain (off by default)
+    PostFogLight fogLight;               ///< light caught by the weather's fog (off by default)
+    std::string lutFile;                 ///< the grading's `.cube` file on disk (empty = none)
     /// Multiplies the sky radiance the screen-space Photon fallback uses (weather: overcast, fog).
     Vec3 photonSkyTint{1.0f, 1.0f, 1.0f};
     ECS::PhotonGIComponent photon;       ///< Photon v0.1 GI settings for this view
@@ -88,7 +128,7 @@ struct PostProcessInputs {
     RHI::Texture* gbufferAlbedo = nullptr;
     /// RGBA8: rg = octahedral world normal, b = roughness, a = metallic.
     RHI::Texture* gbufferNormalMaterial = nullptr;
-    /// RGBA16F: D_t = direct diffuse + emissive (no IBL/SSR).
+    /// RGBA16F: D_t = direct diffuse + emissive (no IBL/SSR), a = share of the pixel left to the traced reflections.
     RHI::Texture* gbufferDirect = nullptr;
     /// Cascade-0 SH atlas produced by PhotonCascades (nullptr → screen fallback).
     /// Layout: 2×2 RGBA16F texels per probe, `photonGridW × photonGridH` probes.
@@ -101,6 +141,7 @@ struct PostProcessInputs {
     RHI::Texture* photonS = nullptr;
     /// S(t-1), when valid: the resolve averages it into this frame (nullptr after a cut or a resize).
     RHI::Texture* photonSPrev = nullptr;
+    PostReflections reflections;
     /// Weight of the present frame in the resolve's temporal average (high while the scene changes).
     f32 photonTemporalWeight = 0.15f;
 };
@@ -119,6 +160,7 @@ public:
     bool init(RHI::RenderDevice* device);
     void shutdown();
     bool ready() const { return m_ready; }
+    bool canReflect() const { return m_reflect && m_reflectApply; }
 
     /// Tone maps `inputs.sceneColor` into `inputs.output`. Call outside a render pass.
     void execute(RHI::CommandBuffer* cmd, const ECS::PostProcessComponent& settings,
@@ -146,6 +188,8 @@ private:
         RHI::Texture* temp[2] = {nullptr, nullptr};
         RHI::Texture* ao = nullptr;
         RHI::Texture* aoBlur = nullptr;
+        RHI::Texture* fogLight = nullptr;
+        RHI::Texture* reflect = nullptr;
         RHI::Texture* luminance = nullptr;
         u32 luminanceMips = 0;
         RHI::Texture* adapted[2] = {nullptr, nullptr};
@@ -177,6 +221,19 @@ private:
     u64 m_frameCounter = 0;
 
     RHI::Shader* m_vertex = nullptr;
+    /// A `.cube` table on the GPU; `texture` stays null while its file cannot be read.
+    struct Lut {
+        std::string file;
+        i64 stamp = 0;
+        RHI::Texture* texture = nullptr;
+        u32 size = 0;
+    };
+    /// The table of `file`, read again when the file changes. Null when there is none.
+    const Lut* acquireLut(const std::string& file);
+    RHI::Texture* createLutTexture(const f32* rgba, u32 size);
+
+    std::vector<Lut> m_luts;
+    RHI::Texture* m_neutralLut = nullptr;
     std::vector<RHI::Shader*> m_shaders;
     RHI::Pipeline* m_luminance = nullptr;
     RHI::Pipeline* m_adapt = nullptr;
@@ -185,6 +242,9 @@ private:
     RHI::Pipeline* m_bloomUp = nullptr;
     RHI::Pipeline* m_ssao = nullptr;
     RHI::Pipeline* m_ssaoBlur = nullptr;
+    RHI::Pipeline* m_fogLight = nullptr;
+    RHI::Pipeline* m_reflect = nullptr;
+    RHI::Pipeline* m_reflectApply = nullptr;
     RHI::Pipeline* m_dof = nullptr;
     RHI::Pipeline* m_motionBlur = nullptr;
     RHI::Pipeline* m_taa = nullptr;

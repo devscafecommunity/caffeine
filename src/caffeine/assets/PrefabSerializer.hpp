@@ -45,6 +45,7 @@ private:
     static constexpr u32 kTypeScale3D        = 17;
     static constexpr u32 kTypeMeshFilter     = 18;
     static constexpr u32 kTypeMeshRenderer   = 19;
+    static constexpr u32 kTypeAreaLight      = 64;  // as in EditorSceneSerializer
 
     void gatherSubtree(ECS::Entity root, std::vector<ECS::Entity>& out) const;
     PrefabAsset::EntityData serializeEntity(ECS::Entity entity,

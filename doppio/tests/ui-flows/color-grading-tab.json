@@ -1,0 +1,40 @@
+{
+  "name": "Color Grading: the look of the picture has a tab of its own",
+  "fixture": "scene3d",
+  "size": [
+    1440,
+    800
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "target": "id:editor.menu.view",
+      "label": "open the View menu"
+    },
+    {
+      "action": "click",
+      "target": "id:editor.menu.view.grading",
+      "label": "open the Color Grading tab"
+    },
+    {
+      "action": "click",
+      "target": "id:grading.setup.add",
+      "label": "add a grading"
+    },
+    {
+      "action": "expect",
+      "missing": "id:grading.setup.add",
+      "exists": [
+        "id:grading.setup.enabled",
+        "id:grading.setup.preset",
+        "id:grading.picture.exposure",
+        "id:grading.shadows.gain"
+      ]
+    },
+    {
+      "action": "screenshot",
+      "name": "color-grading-tab",
+      "target": "id:editor.pane.grading"
+    }
+  ]
+}

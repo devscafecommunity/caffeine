@@ -4,11 +4,15 @@
 //! either: fix the tool instead of reaching for the engine here. One step runs per viewport tick, so the scene grows in
 //! front of the user, and the first step that fails stops the build and says why.
 
+mod blocks;
+mod light_room;
+mod sun_hall;
+
 use super::{App, LogLevel, Message};
 use crate::uikit::example_projects::{self, ExampleInfo};
 use crate::uikit::panels::{
-    inspector, nature_generator, project_manager, terrain_generator, terrain_paint, terrain_path,
-    terrain_vegetation,
+    grading, inspector, nature_generator, performance, project_manager, terrain_generator,
+    terrain_paint, terrain_path, terrain_vegetation,
 };
 use crate::uikit::{prefabs, recipe};
 use doppio_engine::{Camera, FieldValue};
@@ -162,6 +166,8 @@ impl App {
         }
         let steps = match example.key {
             "forest" => forest(),
+            "light_room" => light_room::steps(),
+            "sun_hall" => sun_hall::steps(),
             other => unreachable!("no steps for the example {other}"),
         };
         self.example_run = Some(Run {
@@ -258,6 +264,15 @@ impl App {
             Err(error) => self.log(LogLevel::Error, format!("Example: {error}")),
         }
     }
+}
+
+fn save_the_scene() -> Step {
+    step("save the scene", vec![send(Message::SaveScene)]).expect(|app| {
+        let dirty = app.engine.as_ref().is_some_and(|e| e.is_dirty());
+        (!dirty)
+            .then_some(())
+            .ok_or_else(|| "the scene still has unsaved changes".to_owned())
+    })
 }
 
 // ------------------------------------------------------------------ Forest
@@ -980,7 +995,7 @@ fn forest() -> Vec<Step> {
     steps.push(step("light the scene", {
         let mut acts = vec![prefab("Directional Light"), rename("Sun")];
         acts.extend(rotate([-42.0, -60.0, 0.0]));
-        acts.push(field("Light", "Intensity", FieldValue::F32(4.5)));
+        acts.push(field("Light", "Intensity", FieldValue::F32(8.0)));
         acts.push(field(
             "Light",
             "Color",
@@ -1001,9 +1016,20 @@ fn forest() -> Vec<Step> {
                 "Custom Texture Path",
                 FieldValue::String(format!("Assets/Raw/{SKY_FILE}")),
             ),
-            field("Skybox", "Exposure", FieldValue::F32(2.0)),
+            field("Skybox", "Exposure", FieldValue::F32(3.0)),
             field("Skybox", "Ground Bounce", FieldValue::F32(1.0)),
-            field("Skybox", "Canopy Shade", FieldValue::F32(0.5)),
+            field("Skybox", "Canopy Shade", FieldValue::F32(0.25)),
+        ],
+    ));
+    steps.push(step(
+        "turn on shadows in the Performance panel",
+        vec![send(Message::Performance(performance::Edit::Shadows(true)))],
+    ));
+    steps.push(step(
+        "grade the picture in the Color Grading tab",
+        vec![
+            send(Message::Grading(grading::Edit::Add)),
+            send(Message::Grading(grading::Edit::Preset(1))),
         ],
     ));
     steps.push(camera("Camera · Canopy", -70.0, -100.0, 34.0, 0.55, 0.28));
@@ -1031,14 +1057,7 @@ fn forest() -> Vec<Step> {
         0.25,
         0.0,
     ));
-    steps.push(
-        step("save the scene", vec![send(Message::SaveScene)]).expect(|app| {
-            let dirty = app.engine.as_ref().is_some_and(|e| e.is_dirty());
-            (!dirty)
-                .then_some(())
-                .ok_or_else(|| "the scene still has unsaved changes".to_owned())
-        }),
-    );
+    steps.push(save_the_scene());
     steps
 }
 

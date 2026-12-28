@@ -10,6 +10,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace Caffeine;
@@ -34,6 +37,7 @@ struct Gpu {
     Texture* depthSplit = nullptr; // left half 5 m, right half 300 m
     Texture* depthSky = nullptr;   // the sky
     Texture* output = nullptr;
+    Caffeine::Render::PostFogLight fogLight;  // off until a test sets it
     Mat4 proj;
     bool ok = false;
 
@@ -93,6 +97,11 @@ struct Gpu {
     std::vector<u8> run(Texture* depth, const PostWeather& weather) {
         ECS::PostProcessComponent settings;
         settings.enabled = false;  // the composite alone: no tone-mapping choices, no history
+        return run(depth, weather, settings, "");
+    }
+
+    std::vector<u8> run(Texture* depth, const PostWeather& weather, const ECS::PostProcessComponent& settings,
+                        const std::string& lutFile) {
         PostProcessInputs in;
         in.sceneColor = scene;
         in.sceneDepth = depth;
@@ -109,6 +118,8 @@ struct Gpu {
         in.time = 1.0f;
         in.viewId = 1;
         in.weather = weather;
+        in.lutFile = lutFile;
+        in.fogLight = fogLight;
         CommandBuffer* cmd = device.beginOffscreen();
         post.execute(cmd, settings, in);
         device.endOffscreen(cmd);
@@ -368,4 +379,119 @@ TEST_CASE("Weather post: light shafts stream from the sun and only while it is a
     CHECK(same(gpu.run(gpu.depthNear, shafts), gpu.run(gpu.depthNear, none)));
 
     gpu.scene = original;
+}
+
+namespace {
+
+ECS::PostProcessComponent gradingOnly() {
+    ECS::PostProcessComponent settings;
+    settings.enabled = true;
+    settings.antiAliasing.enabled = false;
+    settings.colorGrading.enabled = true;
+    return settings;
+}
+
+std::string writeCube(const char* name, bool invert) {
+    const std::string file = (std::filesystem::temp_directory_path() / name).string();
+    std::ofstream out(file, std::ios::trunc);
+    out << "TITLE \"test\"\nLUT_3D_SIZE 2\n";
+    for (int i = 0; i < 8; ++i) {
+        for (int c = 0; c < 3; ++c) out << (((i >> c) & 1) != (invert ? 1 : 0) ? 1 : 0) << (c < 2 ? ' ' : '\n');
+    }
+    return file;
+}
+
+}  // namespace
+
+TEST_CASE("Grading: neutral tones change nothing and a tint colours without a wild change in brightness", "[grading][gpu]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    const std::vector<u8> plain = gpu.run(gpu.depthNear, {}, gradingOnly(), "");
+
+    ECS::PostProcessComponent warm = gradingOnly();
+    warm.colorTones.midtonesB = 0.6f;
+    warm.colorTones.shadowsB = 0.6f;
+    warm.colorTones.highlightsB = 0.6f;
+    const std::vector<u8> tinted = gpu.run(gpu.depthNear, {}, warm, "");
+    CHECK(tinted[2] + 10 < plain[2]);
+    CHECK(tinted[0] >= plain[0]);
+
+    ECS::PostProcessComponent lifted = gradingOnly();
+    lifted.colorTones.midtonesGain = 1.5f;
+    CHECK(mean(gpu.run(gpu.depthNear, {}, lifted, ""), 0, kSize) > mean(plain, 0, kSize) + 5.0f);
+
+    ECS::PostProcessComponent off = lifted;
+    off.colorGrading.enabled = false;
+    ECS::PostProcessComponent offPlain = gradingOnly();
+    offPlain.colorGrading.enabled = false;
+    CHECK(same(gpu.run(gpu.depthNear, {}, off, ""), gpu.run(gpu.depthNear, {}, offPlain, "")));
+}
+
+TEST_CASE("Grading: a cube table is laid over the picture, by its strength", "[grading][gpu]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    const std::string identity = writeCube("cf_identity.cube", false);
+    const std::string inverted = writeCube("cf_inverted.cube", true);
+    ECS::PostProcessComponent settings = gradingOnly();
+    const std::vector<u8> plain = gpu.run(gpu.depthNear, {}, settings, "");
+    const std::vector<u8> neutral = gpu.run(gpu.depthNear, {}, settings, identity);
+    const std::vector<u8> negative = gpu.run(gpu.depthNear, {}, settings, inverted);
+    for (int c = 0; c < 3; ++c) {
+        CHECK(std::abs(int(neutral[c]) - int(plain[c])) <= 1);
+        CHECK(std::abs(int(negative[c]) - (255 - int(plain[c]))) <= 1);
+    }
+    settings.colorLut.strength = 0.0f;
+    CHECK(same(gpu.run(gpu.depthNear, {}, settings, inverted), plain));
+    settings.colorLut.strength = 1.0f;
+    CHECK(same(gpu.run(gpu.depthNear, {}, settings, "/nowhere/missing.cube"), plain));
+    std::filesystem::remove(identity);
+    std::filesystem::remove(inverted);
+}
+
+TEST_CASE("Fog light: the fog glows where the sun reaches it and stays dark in the shadow", "[weather][gpu][foglight]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    PostWeather air = fog(0.05f);
+    air.sunDirection = Vec3(0.0f, 1.0f, 0.0f);
+    const std::vector<u8> dark = gpu.run(gpu.depthSky, air);
+
+    gpu.fogLight.strength = 1.0f;
+    gpu.fogLight.sunColor = Vec3(2.0f, 2.0f, 2.0f);
+    const std::vector<u8> lit = gpu.run(gpu.depthSky, air);
+    CHECK(mean(lit, 0, kSize) > mean(dark, 0, kSize) + 20.0f);
+
+    // A map over 40 m of ground whose left half (x < 0) is roofed: nothing below it sees the sun.
+    Texture* roof = gpu.depthTexture([](u32 x, u32) { return x < kSize / 2 ? 0.0f : 1.0f; });
+    REQUIRE(roof);
+    Mat4 down = Mat4::identity();
+    down(0, 0) = 1.0f / 100.0f;
+    down(1, 1) = 0.0f;
+    down(1, 2) = 1.0f / 200.0f;
+    down(2, 2) = 0.0f;
+    down(2, 1) = -0.001f;
+    down(2, 3) = 0.5f;
+    gpu.fogLight.sunShadow = roof;
+    gpu.fogLight.cascades = 1;
+    gpu.fogLight.sunVP[0] = down;
+    const std::vector<u8> halved = gpu.run(gpu.depthNear, air);
+    gpu.fogLight.sunShadow = nullptr;
+    const std::vector<u8> open = gpu.run(gpu.depthNear, air);
+    gpu.fogLight.strength = 0.0f;
+    const std::vector<u8> none = gpu.run(gpu.depthNear, air);
+    CHECK(mean(halved, 40, kSize) == Approx(mean(open, 40, kSize)).margin(1.5));
+    CHECK(mean(halved, 0, 24) == Approx(mean(none, 0, 24)).margin(1.5));
+    CHECK(mean(open, 0, 24) > mean(none, 0, 24) + 5.0f);
+}
+
+TEST_CASE("Fog light: a spot light draws its cone in the air", "[weather][gpu][foglight]") {
+    Gpu gpu;
+    if (!gpu.ok) return;
+    const PostWeather air = fog(0.05f);
+    gpu.fogLight.strength = 1.0f;
+    gpu.fogLight.spotCount = 1;
+    gpu.fogLight.spotPosition[0] = Vec4(0.0f, 5.0f, -10.0f, 20.0f);
+    gpu.fogLight.spotDirection[0] = Vec4(0.0f, -1.0f, 0.0f, 0.97f);
+    gpu.fogLight.spotColor[0] = Vec4(40.0f, 40.0f, 40.0f, -1.0f);
+    const std::vector<u8> picture = gpu.run(gpu.depthSky, air);
+    CHECK(mean(picture, 28, 36) > mean(picture, 0, 8) + 20.0f);
 }

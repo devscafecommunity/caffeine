@@ -40,6 +40,7 @@ pub struct Settings {
     pub voxel_cutout: bool,
     pub voxel_terrain: bool,
     pub full_rebuilds: bool,
+    pub reflections: bool,
 }
 
 impl Default for Settings {
@@ -59,11 +60,18 @@ impl Default for Settings {
             voxel_cutout: false,
             voxel_terrain: true,
             full_rebuilds: false,
+            reflections: false,
         }
     }
 }
 
 impl Settings {
+    /// Reflections are a choice of their own, not part of a preset.
+    pub fn keep_reflections_of(mut self, current: &Settings) -> Self {
+        self.reflections = current.reflections;
+        self
+    }
+
     /// A new Photon component the panel adds: on, on the compute path, at High quality.
     pub fn recommended() -> Self {
         Settings {
@@ -140,6 +148,7 @@ pub enum Flag {
     VoxelCutout,
     VoxelTerrain,
     FullRebuilds,
+    Reflections,
 }
 
 impl Flag {
@@ -151,6 +160,7 @@ impl Flag {
             Flag::VoxelCutout => "Voxel cut-out meshes",
             Flag::VoxelTerrain => "Voxel terrain",
             Flag::FullRebuilds => "Full rebuilds",
+            Flag::Reflections => "Reflections",
         }
     }
 }
@@ -249,7 +259,7 @@ pub struct View<'a> {
 pub fn current_preset(settings: &Settings) -> Option<&'static str> {
     presets()
         .into_iter()
-        .find(|preset| preset.settings == *settings)
+        .find(|preset| preset.settings.clone().keep_reflections_of(settings) == *settings)
         .map(|preset| preset.name)
 }
 
@@ -414,6 +424,12 @@ pub fn view<'a, Message: Clone + 'a>(
                 "Ambient",
                 Amount::Ambient,
                 settings.ambient
+            ),
+            flag(
+                id::PHOTON_REFLECTIONS,
+                "Reflections (Compute path)",
+                Flag::Reflections,
+                settings.reflections
             ),
             amount(id::PHOTON_RADIUS, "Radius", Amount::Radius, settings.radius),
         ]

@@ -102,6 +102,7 @@ amounts! {
     MaxProbes => ("Reflections: Max Probes", "max_probes", "Reflection probes", 0.0, 16.0, 1.0, 6.0, true, id::PERF_MAXPROBES),
     SsrSteps => ("Reflections: Ssr Max Steps", "ssr_steps", "SSR march steps", 4.0, 64.0, 1.0, 24.0, true, id::PERF_SSRSTEPS),
     FogDensity => ("Volumetrics: Density", "fog_density", "Volumetric density", 0.0, 0.1, 0.001, 0.012, false, id::PERF_FOGDENSITY),
+    VegetationDetail => ("Vegetation: Detail", "vegetation_detail", "Plant detail at a distance", 0.25, 4.0, 0.05, 1.0, false, id::PERF_VEGETATIONDETAIL),
 }
 
 /// The render scales the viewport offers.
@@ -341,6 +342,7 @@ pub fn view<'a, Message: Clone + 'a>(
         .spacing(4)
         .into(),
     ));
+    content = content.push(card("Terrain vegetation", amount(Amount::VegetationDetail)));
     content = content.push(card(
         "Reflections",
         column![

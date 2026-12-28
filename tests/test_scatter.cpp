@@ -7,6 +7,7 @@
 #include "../src/caffeine/terrain/TerrainHeightmap.hpp"
 #include "../src/caffeine/terrain/TerrainMasks.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -352,4 +353,36 @@ TEST_CASE("Terrain scatter: instances sit on the terrain, follow the biome table
     TerrainScatterRequest outside = terrain.request();
     outside.x0 = 500.0f; outside.x1 = 600.0f; outside.z0 = 0.0f; outside.z1 = 10.0f;
     CHECK(scatterTerrain(outside).instances.empty());
+}
+
+TEST_CASE("Scatter: a dense chunk is quick, and is what comparing every pair gave", "[scatter]") {
+    // Trees, bushes and grass at the densities of a forest floor.
+    std::vector<Scatter::ScatterClass> classes;
+    const f32 spec[6][3] = {{8.0f, 1.7f, 14.0f}, {6.2f, 0.7f, 10.0f}, {1.2f, 0.3f, 6.0f}, {0.6f, 0.1f, 3.0f}, {0.6f, 0.1f, 3.0f}, {0.45f, 0.0f, 1.0f}};
+    for (u32 i = 0; i < 6; ++i) {
+        Scatter::ScatterClass c;
+        c.id = i + 1;
+        c.cellSize = spec[i][0];
+        c.radius = spec[i][1];
+        c.priority = static_cast<i32>(spec[i][2]);
+        classes.push_back(c);
+    }
+    Scatter::ScatterField field;
+    field.height = [](f32, f32) { return 0.0f; };
+    u64 hash = 1469598103934665603ull;
+    usize count = 0;
+    const auto start = std::chrono::steady_clock::now();
+    for (i32 z = -2; z < 2; ++z) {
+        for (i32 x = -2; x < 2; ++x) {
+            for (const Scatter::Instance& i : Scatter::scatterChunk(77, x, z, 32.0f, classes, field)) {
+                hash = (hash ^ i.seed) * 1099511628211ull;
+                ++count;
+            }
+        }
+    }
+    const f64 seconds = std::chrono::duration<f64>(std::chrono::steady_clock::now() - start).count();
+    INFO("count " << count << " hash " << hash << " seconds " << seconds);
+    CHECK(count == 91517);
+    CHECK(hash == 18202584462873984914ull);
+    CHECK(seconds < 0.8);
 }

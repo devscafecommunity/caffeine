@@ -108,10 +108,19 @@ void applyDefaultSunOrientation(ECS::World& world, ECS::Entity entity) {
     applySunDirection(world, entity, defaultSunDirection());
 }
 
+bool AreaLightData::litBody(const Vec3& lo, const Vec3& hi) const {
+    constexpr f32 kReach = 0.15f;  // metres a light may hang off its lamp
+    const bool inside = position.x > lo.x - kReach && position.x < hi.x + kReach && position.y > lo.y - kReach &&
+                        position.y < hi.y + kReach && position.z > lo.z - kReach && position.z < hi.z + kReach;
+    const f32 size = 2.0f * std::sqrt(right.lengthSquared() + up.lengthSquared());
+    return inside && (hi - lo).length() < size * 1.5f + 0.5f;
+}
+
 void LightingData::clear() {
     directionals.clear();
     points.clear();
     spots.clear();
+    areas.clear();
 }
 
 void SceneShadowMaps::clear() {
@@ -168,6 +177,22 @@ void collectSceneLights(ECS::World& world, LightingData& out) {
                 const Vec3 dir = entityForward(world, e).normalized();
                 out.spots.push_back({pos, dir, lc.color, lc.intensity, sl.radius, sl.angle,
                                      sl.castShadows});
+            });
+    }
+
+    {
+        ECS::ComponentQuery q;
+        q.with<ECS::LightComponent>();
+        q.with<ECS::AreaLightComponent>();
+        world.forEach<ECS::LightComponent, ECS::AreaLightComponent>(
+            q, [&](ECS::Entity e, ECS::LightComponent& lc, ECS::AreaLightComponent& al) {
+                if (isEffectivelyDisabled(world, e)) return;
+                const Mat4 m = entityMatrix(world, e);
+                const Vec3 right = Vec3(m(0, 0), m(1, 0), m(2, 0)) * (al.width * 0.5f);
+                const Vec3 up = Vec3(m(0, 1), m(1, 1), m(2, 1)) * (al.height * 0.5f);
+                if (up.cross(right).lengthSquared() < 1e-12f) return;
+                out.areas.push_back({m.transformPoint(Vec3(0.0f, 0.0f, 0.0f)), right, up, lc.color, lc.intensity,
+                                     al.shadowDistance, al.castShadows});
             });
     }
 }

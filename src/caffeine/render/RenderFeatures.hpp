@@ -51,6 +51,8 @@ struct RenderFeatureSettings {
     f32 volumetricHeight = 12.0f;
     f32 volumetricAnisotropy = 0.3f;
     bool volumetricShadows = false;
+
+    f32 vegetationDetail = 1.0f;
 };
 
 }  // namespace Caffeine::Render

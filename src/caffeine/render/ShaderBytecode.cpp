@@ -49,6 +49,11 @@ ShaderBytecodeView lookupSpirv(BuiltinShader shader) {
         case BuiltinShader::PostBloomUpFragment: return {Shaders::post_bloom_up_frag_spirv, Shaders::post_bloom_up_frag_spirvSize};
         case BuiltinShader::PostSsaoFragment:    return {Shaders::post_ssao_frag_spirv, Shaders::post_ssao_frag_spirvSize};
         case BuiltinShader::PostSsaoBlurFragment: return {Shaders::post_ssao_blur_frag_spirv, Shaders::post_ssao_blur_frag_spirvSize};
+        case BuiltinShader::PostFogLightFragment: return {Shaders::post_fog_light_frag_spirv, Shaders::post_fog_light_frag_spirvSize};
+        case BuiltinShader::PlantDepthFragment: return {Shaders::plant_depth_frag_spirv, Shaders::plant_depth_frag_spirvSize};
+        case BuiltinShader::ShadowClearFragment: return {Shaders::shadow_clear_frag_spirv, Shaders::shadow_clear_frag_spirvSize};
+        case BuiltinShader::PostReflectFragment: return {Shaders::post_reflect_frag_spirv, Shaders::post_reflect_frag_spirvSize};
+        case BuiltinShader::PostReflectApplyFragment: return {Shaders::post_reflect_apply_frag_spirv, Shaders::post_reflect_apply_frag_spirvSize};
         case BuiltinShader::PostDofFragment:     return {Shaders::post_dof_frag_spirv, Shaders::post_dof_frag_spirvSize};
         case BuiltinShader::PostMotionBlurFragment: return {Shaders::post_motion_blur_frag_spirv, Shaders::post_motion_blur_frag_spirvSize};
         case BuiltinShader::PostCompositeFragment: return {Shaders::post_composite_frag_spirv, Shaders::post_composite_frag_spirvSize};

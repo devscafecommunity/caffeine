@@ -11,7 +11,7 @@ layout(set = 1, binding = 0) uniform ShadowMicromeshUBO {
     mat4 uViewProj;   // the cascade's light view-projection
 } ubo;
 
-layout(location = 0) out float v_depth;
+layout(location = 0) out vec4 v_depth;  // xyz from the light, w 0 = store that distance, 1 = store the depth
 
 void main() {
     uint instance = uint(gl_InstanceIndex);
@@ -20,6 +20,6 @@ void main() {
     vec4 r2 = instances[instance * 4u + 2u];
     vec3 world = vec3(dot(r0.xyz, aPosition) + r0.w, dot(r1.xyz, aPosition) + r1.w, dot(r2.xyz, aPosition) + r2.w);
     vec4 clip = ubo.uViewProj * vec4(world, 1.0);
-    v_depth = clip.z / clip.w;
+    v_depth = vec4(0.0, 0.0, 0.0, 1.0);
     gl_Position = clip;
 }

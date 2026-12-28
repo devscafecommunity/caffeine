@@ -38,6 +38,7 @@
       "exists": [
         "id:performance.features.instancing",
         "id:performance.features.occlusion",
+        "id:performance.features.vegetation_detail",
         "id:performance.features.reflections",
         "id:performance.features.volumetrics"
       ]

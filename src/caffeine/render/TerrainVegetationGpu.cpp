@@ -49,6 +49,7 @@ void TerrainVegetationGpu::writeInstance(f32* out, const Mat4& model, const f32*
 }
 
 void TerrainVegetationGpu::releaseChunk(RHI::RenderDevice* device, Entry& entry, Chunk& chunk) {
+    ++m_changes;
     if (device) {
         for (VegetationBatch& batch : chunk.batches) {
             if (batch.buffer) device->destroyBuffer(batch.buffer);

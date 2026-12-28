@@ -200,6 +200,8 @@ struct GraphicsPipelineDesc {
     /// Legacy flag; equivalent to blendMode = Alpha.
     bool enableBlend = false;
     BlendMode blendMode = BlendMode::None;
+    /// False leaves every colour attachment as it is (a depth pass inside a colour pass).
+    bool colorWrite = true;
     FillMode fillMode = FillMode::Fill;
 };
 

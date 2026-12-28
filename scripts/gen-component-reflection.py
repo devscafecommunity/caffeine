@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "caffeine"
 INC = ROOT / "include" / "caffeine"
 
-# (header, qualified type, display name, id)
+# (header, qualified type, display name, id). 132 is Area Light, written by hand in ComponentReflection.cpp.
 COMPONENTS = [
     ("ecs/CameraComponents.hpp", "Caffeine::ECS::Camera2DComponent", "Camera 2D", 101),
     ("ecs/CameraComponents.hpp", "Caffeine::ECS::CameraActiveComponent", "Camera Active", 102),

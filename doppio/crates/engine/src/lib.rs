@@ -2456,6 +2456,7 @@ struct Functions {
     veg_enable: Option<VegEnableFn>,
     veg_info: Option<VegInfoFn>,
     veg_gpu_stats: Option<VegGpuStatsFn>,
+    loading: Option<unsafe extern "C" fn(*const c_void) -> i32>,
     veg_species: Option<VegSpeciesFn>,
     veg_species_apply: Option<VegSpeciesApplyFn>,
     veg_paint_begin: Option<VegPaintBeginFn>,
@@ -2734,6 +2735,7 @@ impl Engine {
                 load_symbol(library, b"caffeine_session_terrain_vegetation_enable\0")
             },
             veg_info: unsafe { load_symbol(library, b"caffeine_session_terrain_vegetation\0") },
+            loading: unsafe { load_symbol(library, b"caffeine_session_loading\0") },
             veg_gpu_stats: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_veg_gpu_stats\0")
             },
@@ -3298,6 +3300,14 @@ impl Engine {
                 },
             )
         })
+    }
+
+    /// True while the engine prepares something the last frames asked for (a sharper texture, a plant's levels of
+    /// detail): a later frame will differ although the scene did not change (C ABI v38).
+    pub fn loading(&self) -> bool {
+        self.functions
+            .loading
+            .is_some_and(|loading| unsafe { loading(self.session) } != 0)
     }
 
     pub fn viewport_settings(&self) -> EngineResult<ViewportSettings> {
@@ -6477,6 +6487,47 @@ mod tests {
             (bare_shaded - bare_lit).abs() < bare_lit * 0.02,
             "{bare_shaded} against {bare_lit}"
         );
+
+        // The far cascades are kept from frame to frame, and what the first frame after a change shows is right already.
+        hidden[0].visible = true;
+        engine.veg_species_apply(entity, &hidden, 0).unwrap();
+        settings.shadows = true;
+        engine.set_viewport_settings(settings).unwrap();
+        let view = |yaw: f32| Camera {
+            yaw,
+            pitch: 0.35,
+            distance: 30.0,
+            focus: [0.0, 27.0, 0.0],
+        };
+        let mut step = view(3.0);
+        step.focus[0] += 0.3;
+        // Every view once: plants that come into sight for the first time are a change of the scene.
+        for camera in [step, view(3.0), view(0.0)] {
+            engine.set_camera(camera).unwrap();
+            render(&mut engine);
+        }
+        let kept = engine.render_stats().unwrap().shadow_draws;
+        let settles_at_once = |engine: &mut Engine, what: &str| {
+            let first = engine.render(320, 240).expect("a frame");
+            let draws = engine.render_stats().unwrap().shadow_draws;
+            let settled = render(engine);
+            let off = first
+                .iter()
+                .zip(&settled)
+                .filter(|(a, b)| a.abs_diff(**b) > 12)
+                .count();
+            eprintln!("{what}: {draws} shadow draws, {kept} when kept, {off} values off");
+            assert!(off < first.len() / 500, "{what}: {off} values are off");
+            draws
+        };
+        engine.set_rotation(sun, [-35.0, 120.0, 0.0]).unwrap();
+        let all = settles_at_once(&mut engine, "the sun turned");
+        assert!(kept < all, "{kept} against {all}");
+        engine.set_camera(view(3.0)).unwrap();
+        settles_at_once(&mut engine, "the camera turned round");
+        engine.set_camera(step).unwrap();
+        let few = settles_at_once(&mut engine, "the camera took a step");
+        assert!(few * 4 <= all * 3, "{few} against {all}");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -6612,6 +6663,50 @@ mod tests {
             per_far < per_near * 0.7,
             "{per_far} triangles a plant far against {per_near} near"
         );
+
+        // The scene says how far the full model is kept.
+        let features = engine.create_entity("Render Features").expect("entity");
+        let kind = engine
+            .component_types()
+            .into_iter()
+            .find(|kind| kind.name == "Forward Render Features")
+            .expect("render features");
+        engine
+            .add_component(features, kind.id)
+            .expect("the component");
+        let index = engine
+            .entity_components(features)
+            .iter()
+            .position(|component| component.name == kind.name)
+            .unwrap();
+        let field = kind
+            .fields
+            .iter()
+            .position(|field| field.name == "Vegetation: Detail")
+            .expect("the detail field");
+        let mut triangles_at = |detail: f32| {
+            engine
+                .set_component_field(
+                    features,
+                    index as u32,
+                    field as u32,
+                    &FieldValue::F32(detail),
+                )
+                .unwrap();
+            let seen = settle(
+                &mut engine,
+                Camera {
+                    yaw: 0.0,
+                    pitch: 0.8,
+                    distance: 60.0,
+                    focus: [0.0, 24.0, 0.0],
+                },
+            );
+            eprintln!("detail {detail}: {seen:?}");
+            seen.triangles_drawn as f64 / seen.instances_drawn as f64
+        };
+        let [low, normal, high] = [0.25, 1.0, 4.0].map(&mut triangles_at);
+        assert!(low < normal && normal < high, "{low} {normal} {high}");
         std::fs::remove_dir_all(&root).ok();
     }
 

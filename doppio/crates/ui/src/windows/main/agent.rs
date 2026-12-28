@@ -16,6 +16,7 @@ use crate::uikit::panels::audio as audio_panel;
 use crate::uikit::panels::dryad_nodes;
 use crate::uikit::panels::environment as environment_panel;
 use crate::uikit::panels::file_browser as file_browser_panel;
+use crate::uikit::panels::grading as grading_panel;
 use crate::uikit::panels::material;
 use crate::uikit::panels::material_generator;
 use crate::uikit::panels::nature_generator;
@@ -145,6 +146,7 @@ pub fn run() -> iced::Result {
                             Kind::Directional { .. } => "directional",
                             Kind::Point { .. } => "point",
                             Kind::Spot { .. } => "spot",
+                            Kind::Area { .. } => "area",
                             Kind::Camera { .. } => "camera",
                             Kind::Collider { .. } => "collider",
                             Kind::Empty { .. } => "empty",
@@ -326,6 +328,30 @@ pub fn run() -> iced::Result {
             },
         )
         .query(
+            "grading",
+            "The color grading of the scene: whether it has one, its preset, every number by its key, the colours of shadows, midtones and highlights, the lookup table, and the presets and .cube files to choose from.",
+            |app, _| Ok(grading_json(app)),
+        )
+        .action(
+            "show_grading",
+            "Brings the Color Grading tab to the front. args: {}",
+            |_| Ok(Message::ShowGrading),
+        )
+        .action(
+            "grading_add",
+            "Adds the Post Process component on a new entity when the scene has none. args: {}",
+            |_| Ok(Message::Grading(grading_panel::Edit::Add)),
+        )
+        .action(
+            "grading_set",
+            "Sets one grading value by its key (see the `grading` query): enabled takes a bool; exposure, contrast, saturation, temperature, tint, shadows_gain, midtones_gain, highlights_gain and lut_strength take a number; shadows_r, shadows_g, shadows_b (and midtones_, highlights_) take 0 to 1; lut takes a .cube path or an empty string; preset takes a name. args: { \"field\": string, \"value\": bool | number | string }",
+            |args| {
+                let field = required_str(args, "field")?;
+                let value = args.get("value").ok_or_else(|| "missing \"value\"".to_owned())?;
+                grading_edit(field, value).map(Message::Grading)
+            },
+        )
+        .query(
             "performance",
             "The render options: whether the scene has the Forward Render Features component, every setting by its key (instancing, occlusion, reflections, volumetrics, ibl and their numbers), and the editor viewport's render scale, anti-aliasing, shadows and grid.",
             |app, _| Ok(performance_json(app)),
@@ -342,7 +368,7 @@ pub fn run() -> iced::Result {
         )
         .action(
             "performance_set",
-            "Sets one render option by its key (see the `performance` query): switches (enabled, instancing, occlusion, reflections, reflections_ssr, reflections_settled, volumetrics, ibl) take a bool; numbers (instancing_batch, occluders, occluder_radius, reflection_strength, reflection_scale, probe_resolution, max_probes, ssr_steps, fog_density) take a number. The viewport's own options: render_scale (0.5, 0.75, 1, 1.25, 1.5 or 2), anti_aliasing (off, fxaa or taa), shadows and grid. args: { \"field\": string, \"value\": bool | number | string }",
+            "Sets one render option by its key (see the `performance` query): switches (enabled, instancing, occlusion, reflections, reflections_ssr, reflections_settled, volumetrics, ibl) take a bool; numbers (instancing_batch, occluders, occluder_radius, reflection_strength, reflection_scale, probe_resolution, max_probes, ssr_steps, fog_density, vegetation_detail) take a number. The viewport's own options: render_scale (0.5, 0.75, 1, 1.25, 1.5 or 2), anti_aliasing (off, fxaa or taa), shadows and grid. args: { \"field\": string, \"value\": bool | number | string }",
             |args| {
                 let field = required_str(args, "field")?;
                 let value = args.get("value").ok_or_else(|| "missing \"value\"".to_owned())?;
@@ -3201,6 +3227,7 @@ fn photon_json(app: &App) -> Value {
             "voxel_cutout": settings.voxel_cutout,
             "voxel_terrain": settings.voxel_terrain,
             "full_rebuilds": settings.full_rebuilds,
+            "reflections": settings.reflections,
         },
         "stats": stats.map(|s| json!({
             "objects": s.objects,
@@ -3226,6 +3253,7 @@ pub(super) fn photon_edit(field: &str, value: &Value) -> Result<photon_panel::Ed
         Flag::VoxelCutout,
         Flag::VoxelTerrain,
         Flag::FullRebuilds,
+        Flag::Reflections,
     ] {
         if same(which.field()) {
             let on = value
@@ -3591,6 +3619,48 @@ fn play_json(app: &App) -> Value {
         "gameplay": view(SceneView::Game),
         "camera": view(SceneView::Camera),
     })
+}
+
+pub(super) fn grading_edit(field: &str, value: &Value) -> Result<grading_panel::Edit, String> {
+    use grading_panel::{Amount, Edit, Tone};
+    let field = field.to_ascii_lowercase();
+    let number = || {
+        value
+            .as_f64()
+            .map(|v| v as f32)
+            .ok_or_else(|| format!("\"{field}\" takes a number"))
+    };
+    let words = || {
+        value
+            .as_str()
+            .ok_or_else(|| format!("\"{field}\" takes a string"))
+    };
+    if let Some(amount) = Amount::ALL.iter().find(|a| a.spec().key == field) {
+        return Ok(Edit::Amount(*amount, number()?));
+    }
+    for tone in Tone::ALL {
+        for (axis, channel) in ["r", "g", "b"].into_iter().enumerate() {
+            if field == format!("{}_{channel}", tone.key()) {
+                return Ok(Edit::Tone(tone, axis, number()?));
+            }
+        }
+    }
+    match field.as_str() {
+        "enabled" => value
+            .as_bool()
+            .map(Edit::Enabled)
+            .ok_or_else(|| "\"enabled\" takes true or false".to_owned()),
+        "lut" => Ok(Edit::Lut(words()?.to_owned())),
+        "preset" => {
+            let name = words()?;
+            grading_panel::presets()
+                .iter()
+                .position(|preset| preset.name.eq_ignore_ascii_case(name))
+                .map(Edit::Preset)
+                .ok_or_else(|| format!("no grading preset named \"{name}\""))
+        }
+        _ => Err(format!("no grading value named \"{field}\"")),
+    }
 }
 
 pub(super) fn performance_edit(
@@ -4177,6 +4247,31 @@ fn terrain_brush_json(app: &App) -> Value {
         },
         "cursor": app.terrain_cursor.hit.map(|(entity, hit)| json!({"terrain": entity, "point": hit})),
         "status": editor.status,
+    })
+}
+
+fn grading_json(app: &App) -> Value {
+    let presets: Vec<&str> = grading_panel::presets().iter().map(|p| p.name).collect();
+    let Some(settings) = app.grading.settings.as_ref() else {
+        return json!({ "present": false, "presets": presets, "luts": app.grading_luts() });
+    };
+    let amounts: serde_json::Map<String, Value> = grading_panel::Amount::ALL
+        .iter()
+        .map(|a| (a.spec().key.to_owned(), json!(settings.amount(*a))))
+        .collect();
+    let tones: serde_json::Map<String, Value> = grading_panel::Tone::ALL
+        .into_iter()
+        .map(|t| (t.key().to_owned(), json!(settings.tones[t as usize])))
+        .collect();
+    json!({
+        "present": true,
+        "enabled": settings.enabled,
+        "preset": grading_panel::current_preset(settings),
+        "amounts": amounts,
+        "tones": tones,
+        "lut": settings.lut,
+        "presets": presets,
+        "luts": app.grading_luts(),
     })
 }
 

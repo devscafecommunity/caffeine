@@ -400,6 +400,7 @@ private:
         f32 ssrMaxRoughness = 0.0f;
         u32 ssrSteps = 0;
         f32 ssrMaxDistance = 0.0f;
+        bool photonReflects = false;  ///< the post stack traces the reflections (PhotonGIComponent::reflections)
         bool opaqueCopyBound = false;
         /// Cube faces must not cycle: that would discard the faces already rendered.
         bool cycleTargets = true;
@@ -434,6 +435,8 @@ private:
     /// Works out the lightning and the gust for this frame from the weather and the clock.
     void updateWeatherDynamics();
     /// The fog and rain the composite pass draws this frame.
+    /// The sun and the lamps with their shadow maps, for the light in the fog.
+    PostFogLight buildFogLight(ECS::World& world) const;
     PostWeather buildPostWeather(const GpuSceneCamera& camera, u32 width, u32 height) const;
     void drawGrid(RHI::CommandBuffer* cmd, const GpuSceneCamera& camera, const GpuGridOverlay& grid);
     /// Scene into an HDR target: gather, shadows, opaque, sky, grid, translucent.
@@ -463,7 +466,8 @@ private:
     /// the triangle list, reusing the triangles of the objects that did not, and hands Photon the world boxes
     /// of the objects that changed so only their neighbourhood is voxelised again.
     bool updatePhotonGeometry(ECS::World& world, const std::string& projectRoot,
-                              const ECS::PhotonGIComponent& settings);
+                              const ECS::PhotonGIComponent& settings,
+                              const std::vector<Scene::AreaLightData>& areas);
     std::vector<MeshDraw> gatherMeshDraws(ECS::World& world, const Vec3& cameraPos,
                                           const Spatial::Frustum& frustum,
                                           const std::string& projectRoot,
@@ -562,6 +566,27 @@ private:
     RHI::Pipeline* m_waterPipeline = nullptr;       ///< transmissive pass (depth write)
     RHI::Pipeline* m_waterBlendPipeline = nullptr;  ///< blended pass
     RHI::Pipeline* m_foliageInstancedPipeline = nullptr; ///< instanced + colour stream
+    /// Terrain plants, without and with a colour stream: their depth first, then the light on what is left in sight.
+    RHI::Shader*   m_plantDepthFrag = nullptr;
+    RHI::Pipeline* m_plantDepthPipelines[2] = {};
+    RHI::Pipeline* m_plantLitPipelines[2] = {};
+    bool m_plantDepthDrawn = false;
+
+    /// What the sun's cascades hold from earlier frames. While only the camera moves, the nearest is drawn every frame
+    /// and the others take turns; `scene` is a hash of everything else that shapes the shadows.
+    struct SunShadowKeep {
+        u64 scene = 0;
+        u32 turn = 0;
+        Mat4 vp[4];
+    };
+    SunShadowKeep m_sunKeep;
+    u64 m_shadowViewId = 0;
+    RHI::Shader*   m_shadowClearFrag = nullptr;
+    RHI::Pipeline* m_shadowClearPipeline = nullptr;
+    u64 sunShadowSceneKey(ECS::World& world, const std::vector<MeshDraw>& draws, const GpuSceneCamera& camera, const Vec3& direction,
+                          f32 distance, u32 cascades) const;
+    void drawPlantDepth(RHI::CommandBuffer* cmd, const std::vector<const MeshDraw*>& draws, const std::string& projectRoot,
+                        const GpuSceneRenderOptions& options, const ScenePassContext& pass);
     RHI::Pipeline* m_shadowFoliageCutoutPipeline = nullptr;
     RHI::Pipeline* m_shadowInstancedPipeline = nullptr;
     RHI::Pipeline* m_shadowInstancedCutoutPipeline = nullptr;

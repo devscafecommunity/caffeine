@@ -82,6 +82,7 @@ pub(super) fn read_settings(engine: &doppio_engine::Engine, entity: u32) -> Opti
         voxel_cutout: flag("Voxel cut-out meshes", d.voxel_cutout),
         voxel_terrain: flag("Voxel terrain", d.voxel_terrain),
         full_rebuilds: flag("Full rebuilds", d.full_rebuilds),
+        reflections: flag("Reflections", d.reflections),
     })
 }
 
@@ -98,6 +99,7 @@ fn write_settings(
         (Flag::VoxelCutout, settings.voxel_cutout),
         (Flag::VoxelTerrain, settings.voxel_terrain),
         (Flag::FullRebuilds, settings.full_rebuilds),
+        (Flag::Reflections, settings.reflections),
     ] {
         set_component_field(
             engine,
@@ -213,8 +215,12 @@ impl App {
                 let Some((entity, type_id)) = self.photon_target() else {
                     return;
                 };
+                let settings = match self.photon.settings.as_ref() {
+                    Some(current) => preset.settings.clone().keep_reflections_of(current),
+                    None => preset.settings.clone(),
+                };
                 let result = match self.engine.as_mut() {
-                    Some(engine) => write_settings(engine, entity, type_id, &preset.settings),
+                    Some(engine) => write_settings(engine, entity, type_id, &settings),
                     None => Err("The engine is not available".to_owned()),
                 };
                 self.finish_photon_edit(result, format!("Photon preset {}", preset.name), None);

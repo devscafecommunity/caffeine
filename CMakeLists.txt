@@ -175,6 +175,7 @@ target_compile_definitions(caffeine-core PUBLIC
     CAFFEINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_sources(caffeine-core PRIVATE
     src/caffeine/assets/MaterialCache.cpp
+    src/caffeine/assets/CubeLut.cpp
     src/caffeine/assets/MaterialFile.cpp
     src/caffeine/assets/TextureMapGenerator.cpp
     src/caffeine/assets/MeshMaterialExport.cpp)
@@ -240,6 +241,8 @@ else()
                 "shadow_displace_vert|vertex|shadow_displace.vert"
                 "shadow_depth_frag|fragment|shadow_depth.frag"
                 "shadow_cutout_frag|fragment|shadow_cutout.frag"
+                "shadow_clear_frag|fragment|shadow_clear.frag"
+                "plant_depth_frag|fragment|plant_depth.frag"
                 "scene_foliage_vert|vertex|scene_foliage.vert"
                 "scene_foliage_instanced_vert|vertex|scene_foliage_instanced.vert"
                 "shadow_foliage_vert|vertex|shadow_foliage.vert"
@@ -258,6 +261,9 @@ else()
                 "post_bloom_up_frag|fragment|post_bloom_up.frag"
                 "post_ssao_frag|fragment|post_ssao.frag"
                 "post_ssao_blur_frag|fragment|post_ssao_blur.frag"
+                "post_fog_light_frag|fragment|post_fog_light.frag"
+                "post_reflect_frag|fragment|post_reflect.frag"
+                "post_reflect_apply_frag|fragment|post_reflect_apply.frag"
                 "post_dof_frag|fragment|post_dof.frag"
                 "post_motion_blur_frag|fragment|post_motion_blur.frag"
                 "post_composite_frag|fragment|post_composite.frag"

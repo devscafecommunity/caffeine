@@ -569,8 +569,9 @@ Pipeline* RenderDevice::createGraphicsPipeline(Shader* vertexShader, Shader* fra
         blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         blend.alpha_blend_op = SDL_GPU_BLENDOP_MIN;
     }
-    blend.color_write_mask = SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G |
-                             SDL_GPU_COLORCOMPONENT_B | SDL_GPU_COLORCOMPONENT_A;
+    blend.color_write_mask = desc.colorWrite ? SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G |
+                                                   SDL_GPU_COLORCOMPONENT_B | SDL_GPU_COLORCOMPONENT_A
+                                             : 0;
     blend.enable_color_write_mask = true;
 
     SDL_GPUColorTargetDescription colorTargets[kMaxColorTargets]{};

@@ -1068,8 +1068,8 @@ fn layout_presets_keep_every_page() {
         assert_eq!(state.len(), 4);
         let pages: usize = state.iter().map(|(_, group)| group.pages.len()).sum();
         assert_eq!(
-            pages, 26,
-            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation and Terrain Path tabs joined the workspace"
+            pages, 27,
+            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation, Terrain Path and Color Grading tabs joined the workspace"
         );
     }
     let mut harness = Harness::with_entities();
@@ -1092,6 +1092,7 @@ fn layouts_keep_the_right_column_for_inspector_profiler_photon_and_environment()
                 PaneKind::Inspector,
                 PaneKind::Profiler,
                 PaneKind::Performance,
+                PaneKind::Grading,
                 PaneKind::TerrainBrush,
                 PaneKind::TerrainPaint,
                 PaneKind::TerrainVegetation,
@@ -4697,6 +4698,7 @@ fn scene_markers_describe_lights_cameras_colliders_and_empties() {
     let sun = create_prefab_labelled(&mut harness, "Directional Light");
     let point = create_prefab_labelled(&mut harness, "Point Light");
     let spot = create_prefab_labelled(&mut harness, "Spot Light");
+    let area = create_prefab_labelled(&mut harness, "Area Light");
     let camera = create_prefab_labelled(&mut harness, "Camera");
     let empty = create_prefab_labelled(&mut harness, "Empty Entity");
     let body = create_prefab_labelled(&mut harness, "Physics Cube");
@@ -4718,6 +4720,7 @@ fn scene_markers_describe_lights_cameras_colliders_and_empties() {
     );
     assert!(matches!(kind_of(&harness, point), Some(Kind::Point { radius }) if radius > 0.0));
     assert!(matches!(kind_of(&harness, spot), Some(Kind::Spot { angle, .. }) if angle > 0.0));
+    assert!(matches!(kind_of(&harness, area), Some(Kind::Area { size, .. }) if size == [1.0; 2]));
     assert!(matches!(kind_of(&harness, camera), Some(Kind::Camera { fov, .. }) if fov > 10.0));
     assert!(matches!(kind_of(&harness, empty), Some(Kind::Empty { .. })));
     let colliders = harness

@@ -1,5 +1,8 @@
 #include "render/PostProcessStack.hpp"
 
+#include "assets/CubeLut.hpp"
+
+#include "debug/LogSystem.hpp"
 #include "debug/Profiler.hpp"
 #include "render/GpuProfile.hpp"
 #include "render/ShaderBytecode.hpp"
@@ -9,6 +12,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace Caffeine::Render {
 namespace {
@@ -39,6 +46,40 @@ struct SsaoUBO {
 struct BlurUBO {
     Vec4f texel;
 };
+
+/// Must match ReflectUBO in post_reflect.frag.
+struct ReflectUBO {
+    float viewProj[16];
+    float invViewProj[16];
+    Vec4f camera;
+    Vec4f proj;
+    Vec4 levels[4];
+    Vec4f sky;
+    Vec4f skyLod;
+};
+
+/// Must match FogLightUBO in post_fog_light.frag.
+struct FogLightUBO {
+    float invViewProj[16];
+    float view[16];
+    float sunVP[4][16];
+    float lampVP[2][16];
+    Vec4f sunSplits;
+    Vec4f camera;
+    Vec4f fog;
+    Vec4f params;
+    Vec4f sunDir;
+    Vec4f sunColor;
+    Vec4f counts;
+    Vec4 spotPosition[PostFogLight::kMaxLamps];
+    Vec4 spotDirection[PostFogLight::kMaxLamps];
+    Vec4 spotColor[PostFogLight::kMaxLamps];
+    Vec4 areaCentre[PostFogLight::kMaxLamps];
+    Vec4 areaRight[PostFogLight::kMaxLamps];
+    Vec4 areaUp[PostFogLight::kMaxLamps];
+    Vec4 areaColor[PostFogLight::kMaxLamps];
+};
+static_assert(sizeof(FogLightUBO) == 8 * 64 + (7 + 28) * 16);
 
 struct DofUBO {
     Vec4f proj;
@@ -114,7 +155,27 @@ struct CompositeUBO {
     Vec4f rainWind;
     Vec4f flash;
     Vec4f shafts;
+    Vec4f shadows;
+    Vec4f midtones;
+    Vec4f highlights;
+    Vec4f lut;
+    Vec4f fogLight;
 };
+
+/// The multiplier of one tone: its colour without its brightness, times its gain.
+Vec4f toneOf(f32 r, f32 g, f32 b, f32 gain) {
+    const f32 luma = std::max(0.2126f * r + 0.7152f * g + 0.0722f * b, 0.01f);
+    const f32 scale = std::max(gain, 0.0f) / luma;
+    return {r * scale, g * scale, b * scale, 0.0f};
+}
+
+u16 halfOf(f32 value) {  // for 0..1: no sign, no infinity
+    if (value < 6.1035156e-5f) return static_cast<u16>(std::lround(value * 16777216.0f));
+    int exponent = 0;
+    const f32 mantissa = std::frexp(value, &exponent);
+    const int bits = static_cast<int>(std::lround((mantissa * 2.0f - 1.0f) * 1024.0f));
+    return static_cast<u16>(((exponent + 14) << 10) + bits);
+}
 
 struct FxaaUBO {
     Vec4f texel;
@@ -202,13 +263,16 @@ bool PostProcessStack::init(RHI::RenderDevice* device) {
     m_bloomUp = createPass(frag(BuiltinShader::PostBloomUpFragment, 1), kHdr, true);
     m_ssao = createPass(frag(BuiltinShader::PostSsaoFragment, 1), kHdr, false);
     m_ssaoBlur = createPass(frag(BuiltinShader::PostSsaoBlurFragment, 1), kHdr, false);
+    m_reflect = createPass(frag(BuiltinShader::PostReflectFragment, 9), kHdr, false);
+    m_reflectApply = createPass(frag(BuiltinShader::PostReflectApplyFragment, 6), kHdr, false);
+    m_fogLight = createPass(frag(BuiltinShader::PostFogLightFragment, 4), kHdr, false);
     m_dof = createPass(frag(BuiltinShader::PostDofFragment, 2), kHdr, false);
     m_motionBlur = createPass(frag(BuiltinShader::PostMotionBlurFragment, 2), kHdr, false);
     m_taa = createPass(frag(BuiltinShader::PostTaaFragment, 3), kHdr, false);
     m_photon = createPass(frag(BuiltinShader::PostPhotonFragment, 4), kHdr, false);
     m_photonResolve =
         createPass(frag(BuiltinShader::PostPhotonResolveFragment, 6), kHdr, false, kHdr);
-    m_composite = createPass(frag(BuiltinShader::PostCompositeFragment, 6), kLdr, false);
+    m_composite = createPass(frag(BuiltinShader::PostCompositeFragment, 8), kLdr, false);
     m_fxaa = createPass(frag(BuiltinShader::PostFxaaFragment, 1), kLdr, false);
 
     RHI::SamplerDesc linear;
@@ -220,7 +284,14 @@ bool PostProcessStack::init(RHI::RenderDevice* device) {
     point.clampToEdge = true;
     m_point = device->createSampler(point);
 
-    m_ready = m_composite && m_linear && m_point;
+    std::vector<f32> neutral;
+    for (u32 i = 0; i < 8; ++i) {
+        neutral.insert(neutral.end(), {static_cast<f32>(i & 1u), static_cast<f32>((i >> 1u) & 1u),
+                                       static_cast<f32>((i >> 2u) & 1u), 1.0f});
+    }
+    m_neutralLut = createLutTexture(neutral.data(), 2);
+
+    m_ready = m_composite && m_linear && m_point && m_neutralLut;
     return m_ready;
 }
 
@@ -228,21 +299,27 @@ void PostProcessStack::shutdown() {
     if (m_device) {
         for (ViewResources& view : m_views) releaseView(view);
         RHI::Pipeline* pipelines[] = {m_luminance, m_adapt, m_bloomPrefilter, m_bloomDown,
-                                      m_bloomUp, m_ssao, m_ssaoBlur, m_dof, m_motionBlur,
+                                      m_bloomUp, m_ssao, m_ssaoBlur, m_fogLight, m_reflect, m_reflectApply, m_dof, m_motionBlur,
                                       m_taa, m_photon, m_photonResolve, m_composite, m_fxaa};
         for (RHI::Pipeline* p : pipelines) {
             if (p) m_device->destroyPipeline(p);
         }
         for (RHI::Shader* s : m_shaders) m_device->destroyShader(s);
+        for (Lut& lut : m_luts) {
+            if (lut.texture) m_device->destroyTexture(lut.texture);
+        }
+        if (m_neutralLut) m_device->destroyTexture(m_neutralLut);
         if (m_vertex) m_device->destroyShader(m_vertex);
         if (m_linear) m_device->destroySampler(m_linear);
         if (m_point) m_device->destroySampler(m_point);
     }
     m_views.clear();
     m_shaders.clear();
+    m_luts.clear();
+    m_neutralLut = nullptr;
     m_vertex = nullptr;
     m_luminance = m_adapt = m_bloomPrefilter = m_bloomDown = m_bloomUp = nullptr;
-    m_ssao = m_ssaoBlur = m_dof = m_motionBlur = m_taa = m_composite = m_fxaa = nullptr;
+    m_ssao = m_ssaoBlur = m_fogLight = m_reflect = m_reflectApply = m_dof = m_motionBlur = m_taa = m_composite = m_fxaa = nullptr;
     m_linear = nullptr;
     m_point = nullptr;
     m_device = nullptr;
@@ -286,6 +363,8 @@ void PostProcessStack::releaseView(ViewResources& view) {
     drop(view.temp[1]);
     drop(view.ao);
     drop(view.aoBlur);
+    drop(view.fogLight);
+    drop(view.reflect);
     drop(view.luminance);
     drop(view.adapted[0]);
     drop(view.adapted[1]);
@@ -330,6 +409,49 @@ PostProcessStack::ViewResources* PostProcessStack::acquireView(const PostProcess
     view.lastUsed = m_frameCounter;
     m_views.push_back(view);
     return &m_views.back();
+}
+
+RHI::Texture* PostProcessStack::createLutTexture(const f32* rgba, u32 size) {
+    std::vector<u16> texels(static_cast<usize>(size) * size * size * 4);
+    std::transform(rgba, rgba + texels.size(), texels.begin(), halfOf);
+    RHI::TextureDesc desc;
+    desc.width = desc.height = desc.depth = size;
+    desc.format = RHI::TextureFormat::R16G16B16A16_FLOAT;
+    desc.type = RHI::TextureType::Texture3D;
+    RHI::Texture* texture = m_device->createTexture(desc);
+    if (texture && !m_device->uploadTexture3D(texture, texels.data(), size, size, size, 8)) {
+        m_device->destroyTexture(texture);
+        return nullptr;
+    }
+    return texture;
+}
+
+const PostProcessStack::Lut* PostProcessStack::acquireLut(const std::string& file) {
+    if (file.empty()) return nullptr;
+    std::error_code missing;
+    const auto written = std::filesystem::last_write_time(file, missing);
+    const i64 stamp = missing ? -1 : static_cast<i64>(written.time_since_epoch().count());
+    auto found = std::find_if(m_luts.begin(), m_luts.end(), [&](const Lut& lut) { return lut.file == file; });
+    if (found == m_luts.end()) {
+        m_luts.push_back({file, 0, nullptr, 0});
+        found = m_luts.end() - 1;
+    }
+    if (found->stamp != stamp) {
+        found->stamp = stamp;
+        if (found->texture) m_device->destroyTexture(found->texture);
+        found->texture = nullptr;
+        std::ifstream in(file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string error;
+        const Assets::CubeLut lut = Assets::parseCubeLut(text, error);
+        if (lut.valid()) {
+            found->texture = createLutTexture(lut.colors.data(), lut.size);
+            found->size = lut.size;
+        } else {
+            CF_WARN("Render", "Colour LUT %s: %s", file.c_str(), error.c_str());
+        }
+    }
+    return found->texture ? &*found : nullptr;
 }
 
 void PostProcessStack::runPass(RHI::CommandBuffer* cmd, RHI::Pipeline* pipeline,
@@ -441,6 +563,46 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
                         false, inputs.photonS);
                 source = target;
             }
+            const PostReflections& mirror = inputs.reflections;
+            const u32 halfW = (w + 1) / 2;
+            const u32 halfH = (h + 1) / 2;
+            if (mirror.voxels && inputs.gbufferDirect && canReflect() && ensure(view->reflect, halfW, halfH, kHdr)) {
+                CF_GPU_SCOPE(cmd, "Post::reflections");
+                constexpr f32 kSmallestShare = 0.004f;  // less than one step of the display at white
+                ReflectUBO ubo{};
+                std::memcpy(ubo.viewProj, inputs.viewProj.data(), sizeof(ubo.viewProj));
+                std::memcpy(ubo.invViewProj, invViewProj.data(), sizeof(ubo.invViewProj));
+                ubo.camera = {inputs.cameraPos.x, inputs.cameraPos.y, inputs.cameraPos.z, kSmallestShare};
+                ubo.proj = {inputs.proj(2, 2), inputs.proj(2, 3), 30.0f, 0.0f};
+                std::copy_n(mirror.levels, 4, ubo.levels);
+                const f32 sky = std::max(inputs.photon.skyIntensity, 0.0f);
+                ubo.sky = {ECS::kPhotonSkyRadiance[0] * inputs.photonSkyTint.x * sky,
+                           ECS::kPhotonSkyRadiance[1] * inputs.photonSkyTint.y * sky,
+                           ECS::kPhotonSkyRadiance[2] * inputs.photonSkyTint.z * sky,
+                           mirror.environment ? mirror.exposure : 0.0f};
+                ubo.skyLod = {mirror.lastLod, 0.0f, 0.0f, 0.0f};
+                const PassTexture rays[9] = {{source, false},
+                                             {inputs.sceneDepth, true},
+                                             {inputs.gbufferNormalMaterial, true},
+                                             {inputs.gbufferDirect, true},
+                                             {mirror.voxels, true},
+                                             {mirror.radiance[0], true},
+                                             {mirror.radiance[1], true},
+                                             {mirror.radiance[2], true},
+                                             {mirror.environment ? mirror.environment : source, false}};
+                runPass(cmd, m_reflect, view->reflect, halfW, halfH, rays, 9, &ubo, sizeof(ubo));
+
+                RHI::Texture* mirrored = nextTemp();
+                const Vec4f terms{inputs.proj(2, 2), inputs.proj(2, 3), kSmallestShare, 0.0f};
+                const PassTexture apply[6] = {{source, true},
+                                              {inputs.sceneDepth, true},
+                                              {inputs.gbufferNormalMaterial, true},
+                                              {inputs.gbufferDirect, true},
+                                              {inputs.gbufferAlbedo, true},
+                                              {view->reflect, true}};
+                runPass(cmd, m_reflectApply, mirrored, w, h, apply, 6, &terms, sizeof(terms));
+                source = mirrored;
+            }
         } else if (m_photon) {
             CF_GPU_SCOPE(cmd, "Post::photon");
             RHI::Texture* target = nextTemp();
@@ -549,6 +711,42 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
         aoTexture = view->aoBlur;
     }
 
+    RHI::Texture* fogLightTexture = nullptr;
+    const PostFogLight& fogLight = inputs.fogLight;
+    const u32 fogW = (w + 1) / 2;
+    const u32 fogH = (h + 1) / 2;
+    if (inputs.weather.fog && fogLight.strength > 0.0f && m_fogLight && ensure(view->fogLight, fogW, fogH, kHdr)) {
+        CF_GPU_SCOPE(cmd, "Post::fogLight");
+        const PostWeather& wx = inputs.weather;
+        FogLightUBO ubo{};
+        std::memcpy(ubo.invViewProj, invViewProj.data(), sizeof(ubo.invViewProj));
+        std::memcpy(ubo.view, inputs.view.data(), sizeof(ubo.view));
+        for (u32 i = 0; i < 4; ++i) std::memcpy(ubo.sunVP[i], fogLight.sunVP[i].data(), sizeof(ubo.sunVP[i]));
+        for (u32 i = 0; i < 2; ++i) std::memcpy(ubo.lampVP[i], fogLight.lampVP[i].data(), sizeof(ubo.lampVP[i]));
+        ubo.sunSplits = {fogLight.cascadeEnds[0], fogLight.cascadeEnds[1], fogLight.cascadeEnds[2],
+                         fogLight.sunShadow ? static_cast<f32>(fogLight.cascades) : 0.0f};
+        ubo.camera = {inputs.cameraPos.x, inputs.cameraPos.y, inputs.cameraPos.z, 0.0f};
+        ubo.fog = {wx.fogDensity, wx.fogHeightFalloff, wx.fogBaseHeight, wx.fogStart};
+        ubo.params = {fogLight.strength, fogLight.distance, fogLight.forward, wx.fogMaxOpacity};
+        ubo.sunDir = {wx.sunDirection.x, wx.sunDirection.y, wx.sunDirection.z, 0.0f};
+        ubo.sunColor = {fogLight.sunColor.x, fogLight.sunColor.y, fogLight.sunColor.z, 0.0f};
+        ubo.counts = {static_cast<f32>(fogLight.spotCount), static_cast<f32>(fogLight.areaCount), 0.0f, 0.0f};
+        std::copy_n(fogLight.spotPosition, PostFogLight::kMaxLamps, ubo.spotPosition);
+        std::copy_n(fogLight.spotDirection, PostFogLight::kMaxLamps, ubo.spotDirection);
+        std::copy_n(fogLight.spotColor, PostFogLight::kMaxLamps, ubo.spotColor);
+        std::copy_n(fogLight.areaCentre, PostFogLight::kMaxLamps, ubo.areaCentre);
+        std::copy_n(fogLight.areaRight, PostFogLight::kMaxLamps, ubo.areaRight);
+        std::copy_n(fogLight.areaUp, PostFogLight::kMaxLamps, ubo.areaUp);
+        std::copy_n(fogLight.areaColor, PostFogLight::kMaxLamps, ubo.areaColor);
+        auto shadow = [&](RHI::Texture* map) { return PassTexture{map ? map : source, true}; };
+        const PassTexture tex[4] = {{inputs.sceneDepth, true},
+                                    shadow(fogLight.sunShadow),
+                                    shadow(fogLight.lampShadow[0]),
+                                    shadow(fogLight.lampShadow[1])};
+        runPass(cmd, m_fogLight, view->fogLight, fogW, fogH, tex, 4, &ubo, sizeof(ubo));
+        fogLightTexture = view->fogLight;
+    }
+
     RHI::Texture* adaptedTexture = nullptr;
     if (on && in.autoExposure.enabled && m_luminance && m_adapt) {
         CF_GPU_SCOPE(cmd, "Post::autoExposure");
@@ -650,6 +848,12 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
                              0.0f};
         ubo.grading = {in.colorGrading.contrast, in.colorGrading.saturation,
                        in.colorGrading.temperature, in.colorGrading.tint};
+        const ECS::PostProcessColorTones& tones = in.colorTones;
+        ubo.shadows = toneOf(tones.shadowsR, tones.shadowsG, tones.shadowsB, tones.shadowsGain);
+        ubo.midtones = toneOf(tones.midtonesR, tones.midtonesG, tones.midtonesB, tones.midtonesGain);
+        ubo.highlights = toneOf(tones.highlightsR, tones.highlightsG, tones.highlightsB, tones.highlightsGain);
+        const Lut* lut = grading ? acquireLut(inputs.lutFile) : nullptr;
+        if (lut) ubo.lut = {std::clamp(in.colorLut.strength, 0.0f, 1.0f), static_cast<f32>(lut->size), 0.0f, 0.0f};
         ubo.bloom = {bloomTexture ? in.bloom.intensity : 0.0f, 0.0f, 0.0f, 0.0f};
         const bool fog = on && in.deferredFog.enabled;
         ubo.fog = {std::max(in.deferredFog.density, 0.0f), std::max(in.deferredFog.start, 0.0f),
@@ -670,7 +874,12 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
         const PostWeather& wx = inputs.weather;
         if (wx.fog) {
             ubo.wFogA = {wx.fogDensity, wx.fogHeightFalloff, wx.fogBaseHeight, wx.fogStart};
-            ubo.wFogB = {wx.fogMaxOpacity, wx.fogSkyBlend, wx.fogSunScatter, wx.fogSunExponent};
+            // The light in the fog has the sun's glow in it, with its shadows.
+            ubo.wFogB = {wx.fogMaxOpacity, wx.fogSkyBlend, fogLightTexture ? 0.0f : wx.fogSunScatter,
+                         wx.fogSunExponent};
+            if (fogLightTexture) {
+                ubo.fogLight = {1.0f, inputs.proj(2, 2), inputs.proj(2, 3), 0.0f};
+            }
             ubo.wFogColor = {wx.fogColor.x, wx.fogColor.y, wx.fogColor.z, 1.0f};
             ubo.wSunDir = {wx.sunDirection.x, wx.sunDirection.y, wx.sunDirection.z, 0.0f};
             ubo.wSunColor = {wx.sunColor.x, wx.sunColor.y, wx.sunColor.z, 0.0f};
@@ -690,13 +899,15 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
         if (wx.shafts > 0.0f && wx.sunAhead) ubo.shafts = {wx.shaftSun.x, wx.shaftSun.y, wx.shafts, 1.0f};
 
         const bool weatherEnv = wx.fog && wx.environment && wx.environmentExposure > 0.0f;
-        const PassTexture tex[6] = {{source, false},
+        const PassTexture tex[8] = {{source, false},
                                     {bloomTexture ? bloomTexture : source, false},
                                     {inputs.sceneDepth, true},
                                     {aoTexture ? aoTexture : source, false},
                                     {adaptedTexture ? adaptedTexture : source, true},
-                                    {weatherEnv ? wx.environment : source, false}};
-        runPass(cmd, m_composite, compositeTarget, inputs.outputWidth, inputs.outputHeight, tex, 6,
+                                    {weatherEnv ? wx.environment : source, false},
+                                    {lut ? lut->texture : m_neutralLut, false},
+                                    {fogLightTexture ? fogLightTexture : source, true}};
+        runPass(cmd, m_composite, compositeTarget, inputs.outputWidth, inputs.outputHeight, tex, 8,
                 &ubo, sizeof(ubo));
     }
 

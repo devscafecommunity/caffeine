@@ -247,7 +247,7 @@ impl AssetKind {
             AssetKind::Generator => &[],
             // `.mtl` and `.bin` are the companions an `.obj` / `.gltf` points at.
             AssetKind::Data => &[
-                "json", "csv", "txt", "xml", "toml", "yaml", "yml", "ron", "mtl", "bin",
+                "json", "csv", "txt", "xml", "toml", "yaml", "yml", "ron", "mtl", "bin", "cube",
             ],
             AssetKind::Folder | AssetKind::Other => &[],
         }
@@ -317,6 +317,8 @@ pub fn for_field(name: &str) -> Option<Vec<AssetKind>> {
     // `Slot Materials` is a list of paths, not one asset: it stays a text field.
     if has("slot") {
         None
+    } else if has("color lut") {
+        Some(vec![AssetKind::Data])
     } else if has("material") {
         Some(vec![AssetKind::Material])
     } else if has("mesh") || has("model") {

@@ -155,6 +155,11 @@ struct LightingUBO {
     float groundBounce[4];  // rgb light the ground sends up, w its share of the light from below
     float canopyMap[4];     // xz origin, cells per metre, cells a side
     float canopyShade[4];   // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
+    float areaCount[4];     // x area lights
+    float areaCentre[16];   // xyz, w shadow map (-1 = none)
+    float areaRight[16];    // half axes
+    float areaUp[16];
+    float areaColor[16];    // rgb radiance
 };
 
 static_assert(offsetof(LightingUBO, iblColor) == 608, "LightingUBO.iblColor must match GLSL std140");
@@ -375,6 +380,23 @@ void buildDirectionalCascadeVPs(const GpuSceneCamera& camera, const Vec3& lightD
     }
 }
 
+/// True when a cascade drawn for an earlier camera still holds the whole slice of the view it shades now.
+bool cascadeCovers(const Mat4& cascadeVP, const GpuSceneCamera& camera, f32 nearDistance, f32 farDistance) {
+    const f32 tanX = 1.0f / std::max(std::abs(camera.proj(0, 0)), 1e-4f);
+    const f32 tanY = 1.0f / std::max(std::abs(camera.proj(1, 1)), 1e-4f);
+    const Vec3 right(camera.view(0, 0), camera.view(0, 1), camera.view(0, 2));
+    const Vec3 up(camera.view(1, 0), camera.view(1, 1), camera.view(1, 2));
+    const Vec3 forward = (camera.focus - camera.position).normalized();
+    for (int corner = 0; corner < 8; ++corner) {
+        const f32 away = (corner & 4) ? farDistance : nearDistance;
+        const Vec3 p = camera.position + (forward + right * ((corner & 1) ? tanX : -tanX) + up * ((corner & 2) ? tanY : -tanY)) * away;
+        const Vec3 at = cascadeVP.transformPoint(p);
+        // The filter reads a little round the point.
+        if (std::abs(at.x) > 0.99f || std::abs(at.y) > 0.99f || at.z < 0.0f || at.z > 1.0f) return false;
+    }
+    return true;
+}
+
 Mat4 buildSpotLightVP(const Vec3& position, const Vec3& direction, f32 radius, f32 angleDegrees) {
     Vec3 lightDir = direction;
     const f32 len = lightDir.length();
@@ -392,6 +414,36 @@ Mat4 buildSpotLightVP(const Vec3& position, const Vec3& direction, f32 radius, f
     const Mat4 proj = shadowDepthRange(
         Mat4::perspective(angleDegrees * 3.14159265f / 180.0f, 1.0f, 0.1f, radius));
     return proj * view;
+}
+
+/// How wide an area light's shadow map looks; kAreaShadowTan in area_light.glsl is the tangent of half of it.
+constexpr f32 kAreaShadowAngle = 150.0f;
+constexpr usize kMaxAreaLights = 4;
+
+Mat4 buildAreaLightVP(const Scene::AreaLightData& area) {
+    const Mat4 view = Mat4::lookAt(area.position, area.position + area.direction(), area.up.normalized());
+    const Mat4 proj = shadowDepthRange(Mat4::perspective(kAreaShadowAngle * 3.14159265f / 180.0f, 1.0f, 0.1f,
+                                                         std::max(area.shadowDistance, 1.0f)));
+    return proj * view;
+}
+
+/// Which of the spot shadow maps each light gets (-1 = none): the spots first, then the area lights.
+struct SpotShadowSlots {
+    std::vector<i32> spots;
+    std::vector<i32> areas;
+
+    explicit SpotShadowSlots(const Scene::LightingData& lights) {
+        i32 next = 0;
+        auto take = [&next](bool wanted) {
+            return wanted && next < static_cast<i32>(GpuSpotShadowMap::kMaxSpotShadowLights) ? next++ : -1;
+        };
+        for (const auto& spot : lights.spots) spots.push_back(take(spot.castShadows));
+        for (const auto& area : lights.areas) areas.push_back(take(area.castShadows));
+    }
+};
+
+bool isLampBody(const std::vector<Scene::AreaLightData>& areas, const Vec3& lo, const Vec3& hi) {
+    return std::any_of(areas.begin(), areas.end(), [&](const auto& area) { return area.litBody(lo, hi); });
 }
 
 struct ResolvedMeshAlbedo {
@@ -710,6 +762,13 @@ void GpuSceneRenderer::shutdown() {
         if (m_waterBlendPipeline) m_device->destroyPipeline(m_waterBlendPipeline);
         if (m_foliageInstancedVert) m_device->destroyShader(m_foliageInstancedVert);
         if (m_foliageInstancedPipeline) m_device->destroyPipeline(m_foliageInstancedPipeline);
+        for (int i = 0; i < 2; ++i) {
+            if (m_plantDepthPipelines[i]) m_device->destroyPipeline(m_plantDepthPipelines[i]);
+            if (m_plantLitPipelines[i]) m_device->destroyPipeline(m_plantLitPipelines[i]);
+        }
+        if (m_plantDepthFrag) m_device->destroyShader(m_plantDepthFrag);
+        if (m_shadowClearPipeline) m_device->destroyPipeline(m_shadowClearPipeline);
+        if (m_shadowClearFrag) m_device->destroyShader(m_shadowClearFrag);
         if (m_shadowFoliageVert) m_device->destroyShader(m_shadowFoliageVert);
         if (m_shadowInstancedVert) m_device->destroyShader(m_shadowInstancedVert);
         if (m_shadowFoliageInstancedVert) m_device->destroyShader(m_shadowFoliageInstancedVert);
@@ -773,6 +832,10 @@ void GpuSceneRenderer::shutdown() {
     m_waterBlendPipeline = nullptr;
     m_foliageInstancedVert = nullptr;
     m_foliageInstancedPipeline = nullptr;
+    m_plantDepthFrag = nullptr;
+    m_shadowClearFrag = nullptr;
+    m_shadowClearPipeline = nullptr;
+    for (int i = 0; i < 2; ++i) m_plantDepthPipelines[i] = m_plantLitPipelines[i] = nullptr;
     m_shadowFoliageVert = nullptr;
     m_shadowInstancedVert = nullptr;
     m_shadowFoliageInstancedVert = nullptr;
@@ -859,6 +922,7 @@ bool GpuSceneRenderer::createPipelines() {
         createBuiltinShader(m_device, BuiltinShader::ShadowFoliageInstancedVertex, RHI::ShaderStage::Vertex, 1);
     m_shadowCutoutFrag = createBuiltinShader(m_device, BuiltinShader::ShadowCutoutFragment,
                                              RHI::ShaderStage::Fragment, 1, 1);
+    m_plantDepthFrag = createBuiltinShader(m_device, BuiltinShader::PlantDepthFragment, RHI::ShaderStage::Fragment, 1, 1);
     m_fullscreenVert = createBuiltinShader(m_device, BuiltinShader::FullscreenVertex,
                                            RHI::ShaderStage::Vertex, 0);
     m_skyFrag = createBuiltinShader(m_device, BuiltinShader::SkyFragment,
@@ -892,6 +956,15 @@ bool GpuSceneRenderer::createPipelines() {
                                                RHI::ShaderStage::Vertex, 1, 1);
     if (m_displaceVert) {
         m_displacePipeline = m_device->createGraphicsPipeline(m_displaceVert, m_sceneFrag, sceneDesc);
+    }
+
+    m_shadowClearFrag = createBuiltinShader(m_device, BuiltinShader::ShadowClearFragment, RHI::ShaderStage::Fragment, 0, 0);
+    if (m_fullscreenVert && m_shadowClearFrag) {
+        RHI::GraphicsPipelineDesc clearDesc{};
+        clearDesc.colorFormat = RHI::TextureFormat::R16_FLOAT;
+        clearDesc.depthTest = false;
+        clearDesc.depthWrite = false;
+        m_shadowClearPipeline = m_device->createGraphicsPipeline(m_fullscreenVert, m_shadowClearFrag, clearDesc);
     }
 
     if (m_fullscreenVert && m_skyFrag) {
@@ -1046,6 +1119,17 @@ bool GpuSceneRenderer::createPipelines() {
         instancedDesc.attributes = instancedAttrs;
         instancedDesc.numAttributes = 8;
         m_instancedPipeline = m_device->createGraphicsPipeline(m_instancedVert, m_sceneFrag, instancedDesc);
+        const auto createPlantPipelines = [&](u32 slot, RHI::Shader* vertex, const RHI::GraphicsPipelineDesc& lit) {
+            if (!m_plantDepthFrag) return;
+            RHI::GraphicsPipelineDesc depthOnly = lit;
+            depthOnly.colorWrite = false;
+            m_plantDepthPipelines[slot] = m_device->createGraphicsPipeline(vertex, m_plantDepthFrag, depthOnly);
+            // Without a depth write the test runs before the shader, although the shader can discard.
+            RHI::GraphicsPipelineDesc inSight = lit;
+            inSight.depthWrite = false;
+            m_plantLitPipelines[slot] = m_device->createGraphicsPipeline(vertex, m_sceneFrag, inSight);
+        };
+        createPlantPipelines(0, m_instancedVert, instancedDesc);
 
         // The same with the per-vertex colour stream as a third buffer (location 8).
         if (m_foliageInstancedVert) {
@@ -1063,6 +1147,7 @@ bool GpuSceneRenderer::createPipelines() {
             colourDesc.numAttributes = 9;
             m_foliageInstancedPipeline =
                 m_device->createGraphicsPipeline(m_foliageInstancedVert, m_sceneFrag, colourDesc);
+            createPlantPipelines(1, m_foliageInstancedVert, colourDesc);
         }
     }
 
@@ -1342,6 +1427,61 @@ bool GpuSceneRenderer::ensureMeshUploaded(Assets::Mesh3D* mesh) {
     return true;
 }
 
+u64 GpuSceneRenderer::sunShadowSceneKey(ECS::World& world, const std::vector<MeshDraw>& draws, const GpuSceneCamera& camera,
+                                        const Vec3& direction, f32 distance, u32 cascades) const {
+    u64 key = 1469598103934665603ull;
+    const auto mix = [&key](const void* data, usize size) {
+        const u8* bytes = static_cast<const u8*>(data);
+        for (usize i = 0; i < size; ++i) key = (key ^ bytes[i]) * 1099511628211ull;
+    };
+    const auto add = [&](auto value) { mix(&value, sizeof(value)); };
+    add(m_shadowViewId);
+    add(direction.x);
+    add(direction.y);
+    add(direction.z);
+    add(distance);
+    add(cascades);
+    add(camera.fovRad);
+    add(camera.nearClip);
+    add(camera.farClip);
+    add(m_vegetationShadows);
+    add(m_vegetationLodThreshold);
+    add(m_shadowTextureQuality);
+    add(Assets::MaterialCache::instance().revision());
+    add(TerrainVegetationGpu::instance().changes());
+    add(vegetationLodsRevision());
+    for (const MeshDraw& draw : draws) {
+        if (!draw.castShadows || !draw.mesh) continue;
+        mix(draw.worldMatrix.data(), sizeof(f32) * 16);
+        add(draw.mesh);
+        add(draw.mesh->geometryRevision);
+        add(draw.onlySubMesh);
+        add(draw.alphaMode);
+        add(draw.alphaCutoff);
+        add(draw.windStrength);
+        add(draw.displacementScale);
+        mix(draw.customTexturePath.data(), draw.customTexturePath.size());
+        // A character or waves move with the time.
+        if (draw.skinnedVertices || draw.gpuWater) add(m_simTime);
+    }
+    ECS::ComponentQuery plants;
+    plants.with<ECS::TerrainComponent>();
+    world.forEach<ECS::TerrainComponent>(plants, [&](ECS::Entity entity, ECS::TerrainComponent& terrain) {
+        add(terrain.vegetationRevision);
+        add(terrain.useVegetation && !Scene::isEffectivelyDisabled(world, entity));
+        const Terrain::TerrainVegetation* veg = Terrain::TerrainCache::instance().vegetationFor(entity);
+        if (!veg) return;
+        for (const Terrain::VegetationSpecies& species : veg->species()) {
+            add(species.visible);
+            add(species.maxDistance);
+            mix(species.material.data(), species.material.size());
+            for (const std::string& mesh : species.meshes) mix(mesh.data(), mesh.size());
+            for (const std::string& material : species.slotMaterials) mix(material.data(), material.size());
+        }
+    });
+    return key;
+}
+
 void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::World& world,
                                                 const Scene::SceneLighting& lighting,
                                                 const std::vector<MeshDraw>& draws,
@@ -1368,6 +1508,23 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         f32 splits[GpuDirectionalShadowMap::kMaxCascades + 1]{};
         buildDirectionalCascadeVPs(camera, dir.direction, dir.shadowDistance, cascadeCount,
                                  cascadeVPs, splits);
+        bool drawn[GpuDirectionalShadowMap::kMaxCascades] = {true, true, true, true};
+        bool anyKept = false;
+        if (shadowSlot == 0) {
+            const u64 scene = sunShadowSceneKey(world, draws, camera, dir.direction, dir.shadowDistance, cascadeCount);
+            const bool sameScene = m_directionalShadows.valid(0) && scene == m_sunKeep.scene && m_shadowClearPipeline;
+            m_sunKeep.scene = scene;
+            m_sunKeep.turn = sameScene ? m_sunKeep.turn + 1 : 0;
+            constexpr u32 kTurns[4] = {2, 1, 3, 1};  // nearer cascades more often
+            for (u32 cascade = 1; sameScene && cascade < cascadeCount; ++cascade) {
+                if (kTurns[m_sunKeep.turn % 4] == cascade) continue;
+                if (!cascadeCovers(m_sunKeep.vp[cascade], camera, splits[cascade], splits[cascade + 1])) continue;
+                drawn[cascade] = false;
+                anyKept = true;
+                cascadeVPs[cascade] = m_sunKeep.vp[cascade];
+            }
+            std::copy_n(cascadeVPs, cascadeCount, m_sunKeep.vp);
+        }
         m_directionalShadows.setCascadeData(shadowSlot, cascadeCount, cascadeVPs, splits, true);
 
         // Micromesh objects cast their own coarser cut into each cascade: a compute pass per cascade, before
@@ -1376,6 +1533,7 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         for (u32 cascade = 0; cascade < GpuDirectionalShadowMap::kMaxCascades; ++cascade) microViews[cascade] = ~0u;
         if (!m_micromeshDraws.empty() && m_shadowMicromeshPipeline) {
             for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+                if (!drawn[cascade]) continue;
                 const Mat4& vp = cascadeVPs[cascade];
                 const f32 scaleX = Vec3(vp(0, 0), vp(0, 1), vp(0, 2)).length();
                 const f32 texels = cascadeCount > 1 ? cascadeSize : atlasSize;
@@ -1394,6 +1552,7 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         std::vector<MeshDraw> vegetationShadows[GpuDirectionalShadowMap::kMaxCascades];
         if (m_vegetationShadows && !m_inReflectionPass) {
             for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+                if (!drawn[cascade]) continue;
                 std::array<Vec4, 6> sides = planesFromViewProj(cascadeVPs[cascade]);
                 // Only the sides: a caster toward the light, outside the box's depth range, still shades what is inside it.
                 sides[4] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -1409,14 +1568,20 @@ void GpuSceneRenderer::renderDirectionalShadows(RHI::CommandBuffer* cmd, ECS::Wo
         pass.clearColor[1] = 1.0f;
         pass.clearColor[2] = 1.0f;
         pass.clearColor[3] = 1.0f;
+        pass.loadColor = anyKept;
         cmd->beginRenderPass(pass);
 
         for (u32 cascade = 0; cascade < cascadeCount; ++cascade) {
+            if (!drawn[cascade]) continue;
             const f32 offsetX = (cascade % 2) * cascadeSize;
             const f32 offsetY = (cascade / 2) * cascadeSize;
             const f32 viewportW = cascadeCount > 1 ? cascadeSize : atlasSize;
             const f32 viewportH = cascadeCount > 1 ? cascadeSize : atlasSize;
             cmd->setViewport(offsetX, offsetY, viewportW, viewportH);
+            if (anyKept) {
+                cmd->bindPipeline(m_shadowClearPipeline);
+                cmd->draw(3);
+            }
 
             // A cascade is a box round one slice of the view: what lies outside its sides is not drawn into it
             // (a caster in the far cascade's range used to be submitted to all four).
@@ -1469,17 +1634,16 @@ void GpuSceneRenderer::renderSpotShadows(RHI::CommandBuffer* cmd, ECS::World& wo
     (void)world;
     if (!m_shadowPipeline || draws.empty()) return;
 
-    u32 shadowSlot = 0;
-    for (const auto& spot : lighting.lights.spots) {
-        if (!spot.castShadows || shadowSlot >= GpuSpotShadowMap::kMaxSpotShadowLights) continue;
-
+    for (u32 slot = 0; slot < GpuSpotShadowMap::kMaxSpotShadowLights; ++slot) m_spotShadows.clearSlot(slot);
+    const SpotShadowSlots slots(lighting.lights);
+    auto drawMap = [&](i32 slot, const Mat4& lightVP, const Vec3& position, f32 reach, f32 angle) {
+        if (slot < 0) return;
+        const u32 shadowSlot = static_cast<u32>(slot);
         RHI::Texture* map = m_spotShadows.texture(shadowSlot);
-        if (!map) continue;
+        if (!map) return;
 
-        const Mat4 lightVP = buildSpotLightVP(spot.position, spot.direction, spot.radius, spot.angle);
-        const f32 halfAngle = std::clamp(spot.angle * 3.14159265f / 180.0f * 0.5f, 0.01f, 1.5533f);
-        m_spotShadows.setSlot(shadowSlot, lightVP, spot.position, spot.radius,
-                              std::cos(halfAngle), true);
+        const f32 halfAngle = std::clamp(angle * 3.14159265f / 180.0f * 0.5f, 0.01f, 1.5533f);
+        m_spotShadows.setSlot(shadowSlot, lightVP, position, reach, std::cos(halfAngle), true);
 
         RHI::RenderPassDesc pass;
         pass.colorTarget = map;
@@ -1493,14 +1657,18 @@ void GpuSceneRenderer::renderSpotShadows(RHI::CommandBuffer* cmd, ECS::World& wo
 
         for (const auto& draw : draws) {
             if (!draw.castShadows || !draw.mesh || !ensureMeshUploaded(draw.mesh)) continue;
-            pushShadowDrawsForMesh(cmd, draw, lightVP * draw.worldMatrix, spot.position, 1);
+            pushShadowDrawsForMesh(cmd, draw, lightVP * draw.worldMatrix, position, 1);
         }
         cmd->endRenderPass();
-        ++shadowSlot;
+    };
+    for (usize i = 0; i < slots.spots.size(); ++i) {
+        const auto& spot = lighting.lights.spots[i];
+        drawMap(slots.spots[i], buildSpotLightVP(spot.position, spot.direction, spot.radius, spot.angle),
+                spot.position, spot.radius, spot.angle);
     }
-
-    for (; shadowSlot < GpuSpotShadowMap::kMaxSpotShadowLights; ++shadowSlot) {
-        m_spotShadows.clearSlot(shadowSlot);
+    for (usize i = 0; i < slots.areas.size(); ++i) {
+        const auto& area = lighting.lights.areas[i];
+        drawMap(slots.areas[i], buildAreaLightVP(area), area.position, area.shadowDistance, kAreaShadowAngle);
     }
 }
 
@@ -1683,6 +1851,54 @@ u32 GpuSceneRenderer::pollThunder(Scene::ThunderEvent* out, u32 capacity) {
     return std::min(found, capacity);
 }
 
+PostFogLight GpuSceneRenderer::buildFogLight(ECS::World& world) const {
+    PostFogLight fog;
+    if (!m_weather.fog || m_weather.fogLight <= 0.0f) return fog;
+    fog.strength = m_weather.fogLight;
+    fog.distance = m_weather.fogLightDistance;
+    fog.forward = m_weather.fogLightForward;
+    fog.sunColor = m_weatherSunColor * m_weatherSunIntensity;
+    if (m_directionalShadows.valid(0)) {
+        fog.sunShadow = m_directionalShadows.texture(0);
+        fog.cascades = m_directionalShadows.cascadeCount(0);
+        const f32* splits = m_directionalShadows.cascadeSplits(0);
+        for (u32 i = 0; i < 3; ++i) fog.cascadeEnds[i] = splits[i + 1];
+        for (u32 i = 0; i < fog.cascades; ++i) fog.sunVP[i] = m_directionalShadows.cascadeVP(0, i);
+    }
+    for (u32 slot = 0; slot < GpuSpotShadowMap::kMaxSpotShadowLights; ++slot) {
+        if (!m_spotShadows.valid(slot)) continue;
+        fog.lampShadow[slot] = m_spotShadows.texture(slot);
+        fog.lampVP[slot] = m_spotShadows.lightVP(slot);
+    }
+
+    Scene::LightingData lights;
+    Scene::collectSceneLights(world, lights);
+    const SpotShadowSlots slots(lights);
+    auto mapOf = [&](i32 slot) { return slot >= 0 && fog.lampShadow[slot] ? static_cast<f32>(slot) : -1.0f; };
+    auto radiance = [](const Vec4& color, f32 intensity) {
+        return srgbToLinear(Vec3(color.x, color.y, color.z)) * intensity;
+    };
+    fog.spotCount = static_cast<u32>(std::min<usize>(lights.spots.size(), PostFogLight::kMaxLamps));
+    for (u32 i = 0; i < fog.spotCount; ++i) {
+        const auto& spot = lights.spots[i];
+        const f32 halfAngle = std::clamp(spot.angle * kPi / 180.0f * 0.5f, 0.01f, 1.5533f);
+        const Vec3 c = radiance(spot.color, spot.intensity);
+        fog.spotPosition[i] = Vec4(spot.position.x, spot.position.y, spot.position.z, spot.radius);
+        fog.spotDirection[i] = Vec4(spot.direction.x, spot.direction.y, spot.direction.z, std::cos(halfAngle));
+        fog.spotColor[i] = Vec4(c.x, c.y, c.z, mapOf(slots.spots[i]));
+    }
+    fog.areaCount = static_cast<u32>(std::min<usize>(lights.areas.size(), PostFogLight::kMaxLamps));
+    for (u32 i = 0; i < fog.areaCount; ++i) {
+        const auto& area = lights.areas[i];
+        const Vec3 c = radiance(area.color, area.intensity);
+        fog.areaCentre[i] = Vec4(area.position.x, area.position.y, area.position.z, mapOf(slots.areas[i]));
+        fog.areaRight[i] = Vec4(area.right.x, area.right.y, area.right.z, 0.0f);
+        fog.areaUp[i] = Vec4(area.up.x, area.up.y, area.up.z, 0.0f);
+        fog.areaColor[i] = Vec4(c.x, c.y, c.z, 0.0f);
+    }
+    return fog;
+}
+
 PostWeather GpuSceneRenderer::buildPostWeather(const GpuSceneCamera& camera, u32 width,
                                                u32 height) const {
     (void)width;
@@ -1838,6 +2054,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         setVec4(base.pointData + i * 4, p.position.x, p.position.y, p.position.z, p.radius);
         setVec4(base.pointColor + i * 4, c.x, c.y, c.z, p.intensity);
     }
+    const SpotShadowSlots shadowSlots(lighting.lights);
     base.spotCount = static_cast<int>(std::min(lighting.lights.spots.size(), size_t{4}));
     for (int i = 0; i < base.spotCount; ++i) {
         const auto& s = lighting.lights.spots[i];
@@ -1847,6 +2064,18 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         setVec4(base.spotColor + i * 4, c.x, c.y, c.z, 0.0f);
         const f32 halfAngle = std::clamp(s.angle * kPi / 180.0f * 0.5f, 0.01f, 1.5533f);
         base.spotAngle[i * 4] = std::cos(halfAngle);
+        base.spotAngle[i * 4 + 1] = static_cast<f32>(shadowSlots.spots[i]);
+    }
+    const usize areaCount = std::min(lighting.lights.areas.size(), kMaxAreaLights);
+    base.areaCount[0] = static_cast<f32>(areaCount);
+    base.areaCount[1] = pass.photonReflects ? 1.0f : 0.0f;
+    for (usize i = 0; i < areaCount; ++i) {
+        const auto& a = lighting.lights.areas[i];
+        const Vec3 c = srgbToLinear(Vec3(a.color.x, a.color.y, a.color.z)) * a.intensity;
+        setVec4(base.areaCentre + i * 4, a.position.x, a.position.y, a.position.z, static_cast<f32>(shadowSlots.areas[i]));
+        setVec4(base.areaRight + i * 4, a.right.x, a.right.y, a.right.z, 0.0f);
+        setVec4(base.areaUp + i * 4, a.up.x, a.up.y, a.up.z, 0.0f);
+        setVec4(base.areaColor + i * 4, c.x, c.y, c.z, 0.0f);
     }
 
     const bool environmentOn = m_environment.texture() != nullptr && !wireframe;
@@ -1957,6 +2186,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             lights.dirCount = 0;
             lights.pointCount = 0;
             lights.spotCount = 0;
+            lights.areaCount[0] = 0.0f;
             setVec4(lights.uvTransform, 1.0f, 1.0f, 0.0f, 0.0f);
             setVec4(lights.materialParams, 1.0f, 1.0f, 0.0f, 0.5f);
         } else {
@@ -1968,7 +2198,8 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             lights.flags[1] = draw.customNormalPath.empty() ? 0.0f : 1.0f;
             lights.flags[2] = (planarOn && draw.planarReceiver) ? 1.0f : 0.0f;
             lights.flags[3] = draw.ormMapPath.empty() ? 0.0f : 1.0f;
-            setVec4(lights.emission, draw.emission.x, draw.emission.y, draw.emission.z, 0.0f);
+            const bool lamp = draw.hasAabb && isLampBody(lighting.lights.areas, draw.aabbMin, draw.aabbMax);
+            setVec4(lights.emission, draw.emission.x, draw.emission.y, draw.emission.z, lamp ? 1.0f : 0.0f);
             setVec4(lights.uvTransform, draw.uvTiling.x, draw.uvTiling.y, draw.uvOffset.x,
                     draw.uvOffset.y);
             lights.alignPad = draw.uvObjectScale ? 1 : 0; // shader: uUvObjectScale
@@ -2169,6 +2400,10 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 probeTex = probe.cube;
                 lights.iblParams[2] = 1.0f;
                 lights.projParams[2] = static_cast<f32>(probe.mipLevels > 0 ? probe.mipLevels - 1 : 0);
+                // A small object sits at the centre of its probe, whose picture is sharper than Photon's voxels. On a
+                // floor or a wall that picture is out of place: there Photon traces.
+                constexpr f32 kSmallObject = 4.0f;  // metres, corner to corner
+                if (draw.hasAabb && (draw.aabbMax - draw.aabbMin).length() < kSmallObject) lights.areaCount[1] = 0.0f;
             }
         }
 
@@ -2254,7 +2489,9 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 VertexUBO instUbo{};
                 std::memcpy(instUbo.mvp, pass.viewProj.data(), sizeof(instUbo.mvp));
                 setWind(instUbo.wind, draw);
-                cmd->bindPipeline(coloured ? m_foliageInstancedPipeline : m_instancedPipeline);
+                RHI::Pipeline* instancedPipeline = coloured ? m_foliageInstancedPipeline : m_instancedPipeline;
+                if (m_plantDepthDrawn && draw.indirectArgs) instancedPipeline = m_plantLitPipelines[coloured ? 1 : 0];
+                cmd->bindPipeline(instancedPipeline);
                 cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &instUbo, sizeof(instUbo));
                 cmd->bindVertexBuffer(draw.mesh->vertexBuffer, 0);
                 cmd->bindVertexBuffer(instanceSource, 1, draw.batchByteOffset);
@@ -2290,6 +2527,47 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 draw.mesh->subMeshes.empty() ? 0u : draw.mesh->subMeshes[0].materialIndex;
             drawMeshRange(0, static_cast<u32>(draw.mesh->indices.size()), materialIndex, 0u);
         }
+    }
+}
+
+void GpuSceneRenderer::drawPlantDepth(RHI::CommandBuffer* cmd, const std::vector<const MeshDraw*>& draws,
+                                      const std::string& projectRoot, const GpuSceneRenderOptions& options,
+                                      const ScenePassContext& pass) {
+    for (int i = 0; i < 2; ++i) {
+        if (!m_plantDepthPipelines[i] || !m_plantLitPipelines[i]) return;
+    }
+    m_plantDepthDrawn = true;
+    RHI::Texture* whiteTex = GpuTextureCache::instance().whiteTexture(m_device);
+    for (const MeshDraw* drawPtr : draws) {
+        const MeshDraw& draw = *drawPtr;
+        if (!draw.indirectArgs || !draw.batchBuffer || !draw.mesh || !draw.mesh->vertexBuffer || !draw.mesh->indexBuffer) continue;
+        // The same texture, factor and cut-off as the lit pass (drawMeshRange).
+        const auto& subMeshes = draw.mesh->subMeshes;
+        const usize part = draw.onlySubMesh >= 0 ? static_cast<usize>(draw.onlySubMesh) : 0;
+        const u32 materialIndex = part < subMeshes.size() ? subMeshes[part].materialIndex : 0u;
+        const ResolvedMeshAlbedo albedo =
+            resolveMeshAlbedo(m_device, draw.mesh, draw.meshPath, projectRoot, draw.customTexturePath, materialIndex,
+                              textureQualityTier(draw.viewerDistance, options.textureQuality));
+        const bool ownMaterial = !draw.hasAuthoredMaterial && materialIndex < draw.mesh->materials.size();
+        const u8 alphaMode = ownMaterial ? albedo.alphaMode : draw.alphaMode;
+        const f32 cutoff = ownMaterial ? albedo.alphaCutoff : draw.alphaCutoff;
+        const float cutout[8] = {alphaMode == 1 ? cutoff : 0.0f,
+                                 draw.albedo.w * (draw.hasAuthoredMaterial ? 1.0f : albedo.factor.w),
+                                 0.0f, 0.0f, draw.uvTiling.x, draw.uvTiling.y, draw.uvOffset.x, draw.uvOffset.y};
+        const bool coloured = m_foliagePipeline && draw.mesh->colorBuffer;
+        VertexUBO ubo{};
+        std::memcpy(ubo.mvp, pass.viewProj.data(), sizeof(ubo.mvp));
+        setWind(ubo.wind, draw);
+        cmd->bindPipeline(m_plantDepthPipelines[coloured ? 1 : 0]);
+        cmd->bindTexture(albedo.texture ? albedo.texture : whiteTex, 0, m_repeatSampler);
+        cmd->pushUniformData(RHI::ShaderStage::Fragment, 0, cutout, sizeof(cutout));
+        cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &ubo, sizeof(ubo));
+        cmd->bindVertexBuffer(draw.mesh->vertexBuffer, 0);
+        cmd->bindVertexBuffer(draw.batchBuffer, 1, draw.batchByteOffset);
+        if (coloured) cmd->bindVertexBuffer(draw.mesh->colorBuffer, 2);
+        cmd->bindIndexBuffer(draw.mesh->indexBuffer);
+        cmd->drawIndexedIndirect(draw.indirectArgs, draw.indirectOffset, 1);
+        ++m_building.drawCalls;
     }
 }
 
@@ -2592,8 +2870,10 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
         cmd->setViewport(0, 0, static_cast<f32>(width), static_cast<f32>(height));
         cmd->pushUniformData(RHI::ShaderStage::Fragment, 1, &shadowUbo, sizeof(shadowUbo));
         cmd->bindFragmentStorageBuffers(&m_canopyBuffer, 0, 1);
+        if (!wireframe) drawPlantDepth(cmd, opaque, projectRoot, options, pass);
         drawMeshList(cmd, opaque, camera, lighting, projectRoot, options, pass,
                      wireframe ? m_wireframePipeline : m_scenePipeline);
+        m_plantDepthDrawn = false;
         if (options.drawSky) drawSky(cmd, camera, height);
         if (options.grid.enabled) drawGrid(cmd, camera, options.grid);
         cmd->endRenderPass();
@@ -3187,6 +3467,7 @@ struct GiPiece {
     const std::vector<Assets::Vertex3D>* posed = nullptr;  ///< the skinned pose, when the mesh has one
     Mat4 world = Mat4::identity();
     Vec3 albedo{1.0f, 1.0f, 1.0f};
+    Vec3 emission{0.0f, 0.0f, 0.0f};  ///< linear radiance the surface gives off
     u32 firstIndex = 0;
     u32 indexCount = 0;
 };
@@ -3208,6 +3489,11 @@ void emitGiTriangles(const GiPiece& piece, std::vector<PhotonTriangle>& out) {
     const Assets::Mesh3D& mesh = *piece.mesh;
     const std::vector<Assets::Vertex3D>& vertices = piece.posed ? *piece.posed : mesh.vertices;
     const u32 end = std::min<u32>(piece.firstIndex + piece.indexCount, static_cast<u32>(mesh.indices.size()));
+    // A faint glow stays a plain surface: as a light it would lose its albedo, and the bounce with it.
+    constexpr f32 kFaintGlow = 0.25f;
+    const f32 glow = std::max({piece.emission.x, piece.emission.y, piece.emission.z});
+    const bool lit = glow > kFaintGlow;
+    const Vec3 colour = lit ? piece.emission * (1.0f / glow) : piece.albedo;
     for (u32 i = piece.firstIndex; i + 2 < end; i += 3) {
         const u32 ia = mesh.indices[i];
         const u32 ib = mesh.indices[i + 1];
@@ -3220,7 +3506,8 @@ void emitGiTriangles(const GiPiece& piece, std::vector<PhotonTriangle>& out) {
         t.p0[0] = a.x; t.p0[1] = a.y; t.p0[2] = a.z;
         t.p1[0] = b.x; t.p1[1] = b.y; t.p1[2] = b.z;
         t.p2[0] = c.x; t.p2[1] = c.y; t.p2[2] = c.z;
-        t.albedo[0] = piece.albedo.x; t.albedo[1] = piece.albedo.y; t.albedo[2] = piece.albedo.z;
+        t.albedo[0] = colour.x; t.albedo[1] = colour.y; t.albedo[2] = colour.z;
+        t.albedo[3] = lit ? glow : 0.0f;
         out.push_back(t);
     }
 }
@@ -3276,7 +3563,8 @@ GpuSceneRenderer::PhotonView& GpuSceneRenderer::photonViewFor(u64 viewId) {
 }
 
 bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string& projectRoot,
-                                            const ECS::PhotonGIComponent& settings) {
+                                            const ECS::PhotonGIComponent& settings,
+                                             const std::vector<Scene::AreaLightData>& areas) {
     std::vector<GiSource> sources;
     std::vector<GiPiece> pieces;
     u64 totalTriangles = 0;
@@ -3392,8 +3680,9 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
             // The albedo a voxel gets: the material's colour times the mean colour of its picture (mid grey
             // when the picture cannot be read). Blended surfaces are not solid; cut-out ones only when the
             // Photon component says so.
-            auto albedoOf = [&](const std::string& materialPath, Vec3& albedo) {
+            auto albedoOf = [&](const std::string& materialPath, Vec3& albedo, Vec3& emission) {
                 albedo = Vec3(1.0f, 1.0f, 1.0f);
+                emission = Vec3(0.0f, 0.0f, 0.0f);
                 std::string picture = filter.customTexturePath;
                 if (!materialPath.empty()) {
                     const Assets::MaterialSurface surface =
@@ -3405,6 +3694,13 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
                         }
                         albedo = srgbToLinear(Vec3(surface.albedo.x, surface.albedo.y, surface.albedo.z));
                         if (picture.empty()) picture = surface.albedoMap;
+                        emission = srgbToLinear(surface.emission) * std::max(surface.emissionStrength, 0.0f);
+                        if (!surface.emissionMap.empty()) {
+                            mix(surface.emissionMap.data(), surface.emissionMap.size());
+                            Vec3 average(0.5f, 0.5f, 0.5f);
+                            GpuTextureCache::instance().averageColor(surface.emissionMap, projectRoot, average);
+                            emission = Vec3(emission.x * average.x, emission.y * average.y, emission.z * average.z);
+                        }
                     }
                 }
                 if (!picture.empty()) {
@@ -3436,31 +3732,33 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
 
             mix(&mesh, sizeof(mesh));
             mix(&mesh->geometryRevision, sizeof(mesh->geometryRevision));
-            auto addPiece = [&](u32 firstIndex, u32 indexCount, const Vec3& albedo) {
+            auto addPiece = [&](u32 firstIndex, u32 indexCount, const Vec3& albedo, const Vec3& emission) {
                 GiPiece piece;
                 piece.mesh = mesh;
                 piece.posed = posed;
                 piece.world = worldMatrix;
                 piece.albedo = albedo;
+                piece.emission = emission;
                 piece.firstIndex = firstIndex;
                 piece.indexCount = indexCount;
                 mix(&firstIndex, sizeof(firstIndex));
                 mix(&indexCount, sizeof(indexCount));
                 mix(&albedo, sizeof(albedo));
+                mix(&emission, sizeof(emission));
                 pieces.push_back(piece);
                 triangles += indexCount / 3;
             };
             if (slots.empty() || mesh->subMeshes.size() < 2) {
-                Vec3 albedo;
-                if (albedoOf(baseMaterial, albedo)) {
-                    addPiece(0, static_cast<u32>(mesh->indices.size()), albedo);
+                Vec3 albedo, emission;
+                if (albedoOf(baseMaterial, albedo, emission)) {
+                    addPiece(0, static_cast<u32>(mesh->indices.size()), albedo, emission);
                 }
             } else {
                 for (u32 s = 0; s < mesh->subMeshes.size(); ++s) {
                     const bool own = s < slots.size() && !slots[s].empty();
-                    Vec3 albedo;
-                    if (albedoOf(own ? slots[s] : baseMaterial, albedo)) {
-                        addPiece(mesh->subMeshes[s].indexOffset, mesh->subMeshes[s].indexCount, albedo);
+                    Vec3 albedo, emission;
+                    if (albedoOf(own ? slots[s] : baseMaterial, albedo, emission)) {
+                        addPiece(mesh->subMeshes[s].indexOffset, mesh->subMeshes[s].indexCount, albedo, emission);
                     }
                 }
             }
@@ -3490,6 +3788,11 @@ bool GpuSceneRenderer::updatePhotonGeometry(ECS::World& world, const std::string
             lo = Vec3(std::min(lo.x, w.x), std::min(lo.y, w.y), std::min(lo.z, w.z));
             hi = Vec3(std::max(hi.x, w.x), std::max(hi.y, w.y), std::max(hi.z, w.z));
         }
+
+        // The lamp of an area light: that light is counted already, without Photon having to find it.
+        const bool lamp = isLampBody(areas, lo, hi);
+        for (usize i = pieceFirst; lamp && i < pieces.size(); ++i) pieces[i].emission = Vec3(0.0f, 0.0f, 0.0f);
+        mix(&lamp, sizeof(lamp));
 
         GiSource source;
         source.key = entity.id();
@@ -3693,7 +3996,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                 info.radius = (hi - lo).length() * 0.5f;
                 info.lods.clear();
                 // The full mesh and the coarser cuts of it (built once per mesh): each level draws with its own buffers.
-                const VegetationLods& levels = vegetationLods(mesh);
+                const VegetationLods& levels = vegetationLodsWhenReady(mesh);
                 for (const VegetationLodLevel& level : levels.levels) {
                     Assets::Mesh3D* levelMesh = level.mesh ? level.mesh.get() : mesh;
                     if (level.mesh && (!ensureMeshUploaded(levelMesh) || !levelMesh->vertexBuffer || !levelMesh->indexBuffer)) break;
@@ -3721,7 +4024,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                     // The level's own mesh (the same sub-meshes, fewer triangles); the materials are the species'.
                     Assets::Mesh3D* mesh = fullMesh;
                     if (group.lod > 0) {
-                        const VegetationLods& levels = vegetationLods(fullMesh);
+                        const VegetationLods& levels = vegetationLodsWhenReady(fullMesh);
                         if (group.lod >= levels.levels.size() || !levels.levels[group.lod].mesh) continue;
                         mesh = levels.levels[group.lod].mesh.get();
                     }
@@ -4434,7 +4737,7 @@ u32 GpuSceneRenderer::renderSceneHdr(RHI::CommandBuffer* cmd, ECS::World& world,
     // Terrain vegetation has instance buffers of its own: appended after the batching, which would reset their counts.
     if (!opts.wireframeMeshes && !m_inReflectionPass) {
         // A level of detail is used where its error stays under a pixel and a half.
-        m_vegetationLodThreshold = 1.5f * 2.0f / (std::max(std::abs(camera.proj(1, 1)), 1e-4f) * static_cast<f32>(std::max(height, 1u)));
+        m_vegetationLodThreshold = 1.5f * 2.0f / (std::max(std::abs(camera.proj(1, 1)), 1e-4f) * static_cast<f32>(std::max(height, 1u))) / opts.features.vegetationDetail;
         appendVegetationDraws(cmd, world, camera.position, frustum, planesFromViewProj(pass.viewProj), projectRoot, draws);
     }
 
@@ -4560,6 +4863,7 @@ u32 GpuSceneRenderer::renderSceneHdr(RHI::CommandBuffer* cmd, ECS::World& world,
 
     m_activeCascadeCount = opts.directionalCascadeCount;
     m_shadowProjectRoot = projectRoot;
+    m_shadowViewId = opts.viewId;
     m_shadowTextureQuality = opts.textureQuality;
     if (!opts.wireframeMeshes && opts.enableShadows && !draws.empty()) {
         CF_GPU_SCOPE(cmd, "GpuSceneRenderer::shadows");
@@ -4700,6 +5004,11 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         pass.ssrMaxDistance = std::max(opts.features.ssrMaxDistance, 1.0f);
     }
 
+    pass.photonReflects = photon.enabled && photon.reflections && photon.quality != ECS::PhotonQuality::Off &&
+                          photon.path == ECS::PhotonPath::ComputeC0 && !opts.wireframeMeshes && view->gbuffer.valid() &&
+                          std::abs(camera.proj(3, 2)) > 0.5f && m_post.canReflect() &&
+                          photonViewFor(viewId).cascades.ready();
+
     RHI::Texture* hdr = view->color[view->current];
     RHI::Texture* depth = view->depth[view->current];
     const u32 drawn = renderSceneHdr(cmd, world, camera, hdr, depth, sceneW, sceneH, projectRoot,
@@ -4724,6 +5033,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         // The whole scene's triangles for the voxeliser: hashed every frame (cheap), gathered and
         // uploaded only when something that shapes them changed.
         PhotonLights lights;
+        std::vector<Scene::AreaLightData> areaLights;
         {
             // The scene's direct lights for the voxel injection (the same radiance the forward pass uses).
             Scene::SceneLighting gi;
@@ -4750,6 +5060,20 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                 lights.spotDirection[lights.spotCount] = Vec4(sp.direction.x, sp.direction.y, sp.direction.z, std::cos(halfAngle));
                 lights.spotColor[lights.spotCount++] = Vec4(c.x, c.y, c.z, 0.0f);
             }
+            for (const auto& a : gi.lights.areas) {
+                if (lights.areaCount >= PhotonLights::kMaxArea) break;
+                const Vec3 c = srgbToLinear(Vec3(a.color.x, a.color.y, a.color.z)) * a.intensity;
+                lights.areaCentre[lights.areaCount] = Vec4(a.position.x, a.position.y, a.position.z, 0.0f);
+                lights.areaRight[lights.areaCount] = Vec4(a.right.x, a.right.y, a.right.z, 0.0f);
+                lights.areaUp[lights.areaCount] = Vec4(a.up.x, a.up.y, a.up.z, 0.0f);
+                lights.areaColor[lights.areaCount++] = Vec4(c.x, c.y, c.z, 0.0f);
+            }
+            areaLights = gi.lights.areas;
+            if (m_directionalShadows.valid(0)) {
+                lights.sunShadow = m_directionalShadows.texture(0);
+                lights.sunCascades = m_directionalShadows.cascadeCount(0);
+                for (u32 i = 0; i < lights.sunCascades; ++i) lights.sunVP[i] = m_directionalShadows.cascadeVP(0, i);
+            }
             {
                 // The clouds' shadow on the sun, so what bounces off the ground follows it (the near field already
                 // does: it reads the forward pass's direct light).
@@ -4770,7 +5094,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         bool sceneChanged = false;
         if (m_pv->cascades.hasTriangleVoxelizer()) {
             CF_PROFILE_SCOPE("Photon::collectGeometry");
-            sceneChanged = updatePhotonGeometry(world, projectRoot, photon);
+            sceneChanged = updatePhotonGeometry(world, projectRoot, photon, areaLights);
         }
         // The resolve averages frames in time, which makes a moved object or light leave a ghost. While the scene
         // changes the average follows the present frame closely; it narrows again as the scene stays still.
@@ -4798,6 +5122,13 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                 mix(&lights.spotPosition[i], sizeof(Vec4));
                 mix(&lights.spotDirection[i], sizeof(Vec4));
                 mix(&lights.spotColor[i], sizeof(Vec4));
+            }
+            mix(&lights.areaCount, sizeof(u32));
+            for (u32 i = 0; i < lights.areaCount; ++i) {
+                mix(&lights.areaCentre[i], sizeof(Vec4));
+                mix(&lights.areaRight[i], sizeof(Vec4));
+                mix(&lights.areaUp[i], sizeof(Vec4));
+                mix(&lights.areaColor[i], sizeof(Vec4));
             }
             if (lightHash != m_pv->lightHash) sceneChanged = true;
             m_pv->lightHash = lightHash;
@@ -4845,6 +5176,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         in.viewId = viewId;
         in.photon = photon;
         in.weather = buildPostWeather(camera, width, height);
+        in.fogLight = buildFogLight(world);
         in.photonSkyTint = m_weather.skyTint;
         in.gbufferAlbedo = view->gbuffer.albedo;
         in.gbufferNormalMaterial = view->gbuffer.normalMaterial;
@@ -4856,6 +5188,20 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         in.photonS = photonSH ? view->sBuffer[view->sIndex ^ 1] : nullptr;
         in.photonSPrev = photonSH ? feedbackPrev : nullptr;
         in.photonTemporalWeight = giTemporalWeight;
+        if (pass.photonReflects && photonSH) {
+            in.reflections.voxels = m_pv->cascades.voxelAlbedo();
+            for (u32 axis = 0; axis < 3; ++axis) in.reflections.radiance[axis] = m_pv->cascades.voxelRadiance(axis);
+            for (u32 level = 0; level < 4; ++level) {
+                const Vec3 origin = m_pv->cascades.farClipOrigin(level);
+                in.reflections.levels[level] = Vec4(origin.x, origin.y, origin.z, m_pv->cascades.farCellSize(level));
+            }
+            in.reflections.environment = m_environmentExposure > 0.0f ? m_environment.texture() : nullptr;
+            in.reflections.exposure = m_environmentExposure * m_weather.skyScale;
+            in.reflections.lastLod = static_cast<f32>(std::max(m_environment.mipCount(), 1u) - 1u);
+        }
+        if (post.colorLut.path[0] != '\0') {
+            in.lutFile = Assets::MeshCache::resolveTexturePath(post.colorLut.path, projectRoot);
+        }
         m_post.execute(cmd, post, in);
     }
     if (photonSH) {
@@ -4872,6 +5218,7 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                                   m_weather.fogStart, m_weather.fogMaxOpacity, m_weather.fogColor.x,
                                   m_weather.fogColor.y, m_weather.fogColor.z, m_weather.fogSkyBlend,
                                   m_weather.fogSunScatter, m_weather.rainIntensity, m_weather.wetness,
+                                  m_weather.fogLight, m_weather.fogLightDistance, m_weather.fogLightForward,
                                   m_weather.sunScale, m_weather.skyScale, m_weather.cloudCoverage,
                                   m_weather.cloudDensity, m_weather.cloudDarkness};
         for (f32 value : weatherKey) {

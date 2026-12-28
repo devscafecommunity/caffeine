@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 layout(location = 0) in vec3 v_worldPos;
 layout(location = 1) in vec3 v_normal;
@@ -70,7 +71,14 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uGroundBounce;   // rgb light the ground sends up, w its share of the light from below
     vec4 uCanopyMap;      // xz origin, cells per metre, cells a side
     vec4 uCanopyShade;    // rgb share of the sky's light that gets through closed crowns, w strength (0 = off)
+    vec4 uAreaCount;      // x area lights
+    vec4 uAreaCentre[4];  // xyz, w shadow map (-1 = none)
+    vec4 uAreaRight[4];   // half axes
+    vec4 uAreaUp[4];
+    vec4 uAreaColor[4];   // rgb radiance
 } lights;
+
+#include "area_light.glsl"
 
 layout(set = 3, binding = 1) uniform ShadowUBO {
     mat4 uDirShadowVP[8];
@@ -476,6 +484,54 @@ void shadeLight(Surface s, vec3 l, vec3 radiance, float occlusion, inout vec3 di
     specularOut += spec * radiance * NoL * occlusion;
 }
 
+// The part of area light `i` that reaches this point.
+float areaVisibility(int i, vec3 normal) {
+    int map = int(lights.uAreaCentre[i].w);
+    if (lights.uFlags.x < 0.5 || map < 0 || shadows.uSpotShadowValid[map] < 0.5) return 1.0;
+    vec3 centre = lights.uAreaCentre[i].xyz;
+    vec3 right = lights.uAreaRight[i].xyz;
+    vec3 up = lights.uAreaUp[i].xyz;
+    return map == 0 ? areaShadow(uSpotShadow0, shadows.uSpotShadowVP[0], v_worldPos, normal, centre, right, up, gl_FragCoord.xy)
+                    : areaShadow(uSpotShadow1, shadows.uSpotShadowVP[1], v_worldPos, normal, centre, right, up, gl_FragCoord.xy);
+}
+
+// The highlight of an area light: the lobe at the point a mirror would show, never more than the light mirrored whole.
+float areaGlint(vec3 n, vec3 v, vec3 l, float roughness, float solidAngle) {
+    float a = max(roughness * roughness, 0.002);
+    float NoL = max(dot(n, l), 0.0);
+    float lobe = D_GGX(max(dot(n, normalize(v + l)), 0.0), a) * V_SmithGGXCorrelated(max(dot(n, v), 1e-4), NoL, a);
+    return min(lobe * NoL * solidAngle, 1.0);
+}
+
+void shadeArea(Surface s, int i, vec3 normal, float occlusion, inout vec3 diffuseOut, inout vec3 specularOut) {
+    vec3 centre = lights.uAreaCentre[i].xyz;
+    vec3 right = lights.uAreaRight[i].xyz;
+    vec3 up = lights.uAreaUp[i].xyz;
+    vec3 seen = areaVector(v_worldPos, centre, right, up);
+    if (seen == vec3(0.0)) return;
+    float form = areaForm(seen, s.n);
+    float through = s.translucency > 0.0 ? areaForm(seen, -s.n) : 0.0;
+    if (form + through <= 1e-5) return;
+    vec3 radiance = lights.uAreaColor[i].rgb * areaVisibility(i, normal) * occlusion;
+    if (through > 0.0) diffuseOut += transmittedColour(s) * s.translucency * through * 1.2 * radiance;
+
+    vec3 to = areaMirrorPoint(v_worldPos, reflect(-s.v, s.n), centre, right, up) - v_worldPos;
+    float dist = max(length(to), 1e-3);
+    vec3 l = to / dist;
+    float facing = max(-dot(l, areaDirection(right, up)), 0.0);
+    float solidAngle = 4.0 * length(right) * length(up) * facing / (dist * dist);
+    vec3 F = iridescentWeight(s, F_Schlick(s.F0, max(dot(s.v, normalize(s.v + l)), 0.0)));
+    vec3 diffuse = (1.0 - F) * (1.0 - s.metallic) * (1.0 - s.transmission) * s.albedo * s.ao;
+    vec3 spec = F * areaGlint(s.n, s.v, l, s.roughness, solidAngle);
+    if (s.clearcoat > 0.0) {
+        float Fc = (0.04 + 0.96 * pow(1.0 - max(dot(s.v, normalize(s.v + l)), 0.0), 5.0)) * s.clearcoat;
+        diffuse *= 1.0 - Fc;
+        spec = spec * (1.0 - Fc) + Fc * areaGlint(s.n, s.v, l, s.clearcoatRoughness, solidAngle);
+    }
+    diffuseOut += diffuse * radiance * form;
+    specularOut += spec * radiance;
+}
+
 bool environmentAvailable() {
     return lights.uExtra.z > 0.0;
 }
@@ -662,6 +718,11 @@ vec3 specularRadiance(vec3 R, float roughness) {
     return radiance;
 }
 
+// The share of this pixel that is reflection, left to post_reflect.frag when Photon traces it (0 = nothing left).
+float gReflectShare = 0.0;
+
+bool photonReflects() { return lights.uAreaCount.y > 0.5 && lights.uWater.x < 0.5 && int(lights.uMaterialFlags.x) != 2; }
+
 void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     // Diffuse IBL (sky as fill light) is gated by uIblParams.y.
     // Specular IBL (metals reflecting the sky / probes) stays on whenever an
@@ -669,8 +730,9 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     bool diffuseIbl = lights.uIblParams.y > 0.5;
     float specAmt = max(lights.uIblColor.a, 0.0);
     bool envBound = lights.uExtra.z > 0.0 || lights.uIblParams.z > 0.5;
-    if (!diffuseIbl && specAmt <= 0.0) return;
-    if (!diffuseIbl && !envBound) return;
+    bool traced = photonReflects();
+    if (!diffuseIbl && specAmt <= 0.0 && !traced) return;
+    if (!diffuseIbl && !envBound && !traced) return;
 
     float NoV = max(dot(s.n, s.v), 1e-4);
     vec3 R = reflect(-s.v, s.n);
@@ -694,7 +756,15 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     float specOcclusion =
         clamp(pow(NoV + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     vec3 spec = vec3(0.0);
-    if (specAmt > 0.0 && (diffuseIbl || envBound)) {
+    if (traced) {
+        // A coat keeps the reflection it had: the G-buffer holds one roughness, the base's.
+        float Fc = s.clearcoat > 0.0 ? (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * s.clearcoat : 0.0;
+        gReflectShare = dot(specWeight, vec3(0.2126, 0.7152, 0.0722)) * specOcclusion * (1.0 - Fc);
+        diffuse *= 1.0 - Fc;
+        if (Fc > 0.0 && envBound) {
+            spec = Fc * specularRadiance(reflect(-s.v, normalize(v_normal)), s.clearcoatRoughness) * specAmt * specOcclusion;
+        }
+    } else if (specAmt > 0.0 && (diffuseIbl || envBound)) {
         spec = specWeight * specularRadiance(R, s.roughness) * specAmt * specOcclusion;
         if (s.clearcoat > 0.0) {
             float Fc = (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * s.clearcoat;
@@ -848,7 +918,7 @@ void writePhotonGBuffer(vec3 albedo, vec3 normal, float roughness, float metalli
     gAlbedo = vec4(max(albedo, vec3(0.0)), 1.0);
     gNormalMaterial = vec4(octEncode(normal), clamp(roughness, 0.0, 1.0),
                            clamp(metallic, 0.0, 1.0));
-    gDirect = vec4(max(direct, vec3(0.0)), 1.0);
+    gDirect = vec4(max(direct, vec3(0.0)), gReflectShare);
 }
 
 // ---- water look: procedural ripple detail and foam breakup (no textures)
@@ -1101,9 +1171,10 @@ void main() {
         float rangeAtten = 1.0 - (dist / radius);
         float shadow = parallaxSelfShadow(-fromLight);
         if (lights.uFlags.x > 0.5) {
-            if (i == 0 && shadows.uSpotShadowValid.x > 0.5) {
+            int map = int(lights.uSpotAngle[i].y);
+            if (map == 0 && shadows.uSpotShadowValid.x > 0.5) {
                 shadow *= sampleSpotShadow(uSpotShadow0, shadows.uSpotShadowVP[0], v_worldPos, shadowNormal);
-            } else if (i == 1 && shadows.uSpotShadowValid.y > 0.5) {
+            } else if (map == 1 && shadows.uSpotShadowValid.y > 0.5) {
                 shadow *= sampleSpotShadow(uSpotShadow1, shadows.uSpotShadowVP[1], v_worldPos, shadowNormal);
             }
         }
@@ -1113,10 +1184,15 @@ void main() {
                    microAo, diffuse, specular);
     }
 
+    for (int i = 0; i < int(lights.uAreaCount.x); ++i) {
+        shadeArea(s, i, shadowNormal, microAo, diffuse, specular);
+    }
+
     // Emission and direct diffuse are captured before IBL/SSR/transmission.
     vec3 emission = lights.uEmission.rgb;
     if (lights.uMaterialFlags.y > 0.5) emission *= texture(uEmissionMap, uv).rgb;
-    vec3 directDiffuse = max(diffuse - ambient, vec3(0.0)) + emission;
+    // The lamp of an area light glows, but for Photon that light is already on the walls.
+    vec3 directDiffuse = max(diffuse - ambient, vec3(0.0)) + emission * (1.0 - lights.uEmission.a);
 
     vec3 diffuseBeforeIbl = diffuse;
     vec3 specularBeforeIbl = specular;
@@ -1125,6 +1201,7 @@ void main() {
     // height cavity so crevices stay dark even under pure sky light.
     diffuse = diffuseBeforeIbl + (diffuse - diffuseBeforeIbl) * microAo;
     specular = specularBeforeIbl + (specular - specularBeforeIbl) * microAo;
+    gReflectShare *= microAo;
     if (s.translucency > 0.0) {
         // The sky lights a leaf from both sides: what falls on the far one comes through. It is the scene's own sky, so
         // leaves keep the level of the ground and the bark next to them, and go dark at night.

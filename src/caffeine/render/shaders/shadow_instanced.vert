@@ -20,7 +20,7 @@ layout(set = 1, binding = 0) uniform ShadowUBO {
     vec4 uWind;
 } ubo;
 
-layout(location = 0) out float v_depth;
+layout(location = 0) out vec4 v_depth;  // xyz from the light, w 0 = store that distance, 1 = store the depth
 layout(location = 1) out vec2 v_uv;
 
 // Foliage wind (shared by the colour, instanced and shadow vertex shaders; keep in sync).
@@ -53,11 +53,7 @@ void main() {
         world.xyz += windOffset(world.xyz, model[3].xyz, ubo.uWind, 1.0);
     }
     vec4 clip = ubo.uMVP * world;
-    if (ubo.uMode == 0) {
-        v_depth = length(world.xyz - ubo.uLightPos.xyz);
-    } else {
-        v_depth = clip.z / clip.w;
-    }
+    v_depth = vec4(world.xyz - ubo.uLightPos.xyz, ubo.uMode == 0 ? 0.0 : 1.0);
     v_uv = aTexCoord;
     gl_Position = clip;
 }

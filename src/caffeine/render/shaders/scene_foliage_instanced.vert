@@ -18,6 +18,9 @@ layout(set = 1, binding = 0) uniform VertexUBO {
     vec4 uWind;
 } ubo;
 
+// The depth pass and the lit pass run this shader in two pipelines and must land on the same depth.
+invariant gl_Position;
+
 layout(location = 0) out vec3 v_worldPos;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out vec2 v_texCoord;
