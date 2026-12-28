@@ -3,6 +3,7 @@
 #include "micromesh/Micromesh.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <unordered_map>
@@ -72,6 +73,114 @@ bool weld(const Assets::Mesh3D& mesh, u32 firstIndex, u32 indexCount, Welded& ou
     return true;
 }
 
+/// A sub-mesh made of loose pieces (leaf cards, twigs, blades), in the order in which levels drop them from the end.
+struct Pieces {
+    std::vector<std::vector<u32>> indices;  ///< into the welded vertices
+    f32 size = 0.0f;                        ///< median length of a piece; 0 = the sub-mesh is not made of pieces
+};
+
+constexpr usize kMinPieces = 40;
+constexpr usize kMaxPieceTriangles = 32;
+
+Pieces findPieces(const Welded& mesh) {
+    // Vertices at one place belong together, whatever their normals and UVs.
+    std::vector<u32> parent(mesh.positions.size());
+    for (u32 i = 0; i < parent.size(); ++i) parent[i] = i;
+    const auto root = [&](u32 i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::unordered_map<WeldKey, u32, WeldHash> places;
+    for (u32 i = 0; i < parent.size(); ++i) {
+        const Vec3& p = mesh.positions[i];
+        const auto [it, inserted] = places.emplace(WeldKey{{p.x, p.y, p.z, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}}, i);
+        if (!inserted) parent[root(i)] = root(it->second);
+    }
+    for (usize t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        parent[root(mesh.indices[t])] = root(mesh.indices[t + 1]);
+        parent[root(mesh.indices[t + 1])] = root(mesh.indices[t + 2]);
+    }
+
+    Pieces found;
+    std::unordered_map<u32, u32> pieceOf;
+    for (usize t = 0; t + 2 < mesh.indices.size(); t += 3) {
+        const auto [it, inserted] = pieceOf.emplace(root(mesh.indices[t]), static_cast<u32>(found.indices.size()));
+        if (inserted) found.indices.emplace_back();
+        std::vector<u32>& piece = found.indices[it->second];
+        piece.insert(piece.end(), mesh.indices.begin() + static_cast<std::ptrdiff_t>(t),
+                     mesh.indices.begin() + static_cast<std::ptrdiff_t>(t + 3));
+        if (piece.size() > kMaxPieceTriangles * 3) return {};
+    }
+    if (found.indices.size() < kMinPieces) return {};
+
+    std::vector<f32> sizes;
+    for (const std::vector<u32>& piece : found.indices) {
+        Vec3 lo = mesh.positions[piece[0]], hi = lo;
+        for (const u32 i : piece) {
+            const Vec3& p = mesh.positions[i];
+            lo = Vec3(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+            hi = Vec3(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+        }
+        sizes.push_back((hi - lo).length());
+    }
+    std::nth_element(sizes.begin(), sizes.begin() + static_cast<std::ptrdiff_t>(sizes.size() / 2), sizes.end());
+    found.size = sizes[sizes.size() / 2];
+
+    // Shuffled, the same way every time: pieces come branch by branch, and dropping the last ones would bare a branch.
+    u64 state = 0x9e3779b97f4a7c15ull;
+    for (usize i = found.indices.size() - 1; i > 0; --i) {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        std::swap(found.indices[i], found.indices[state % (i + 1)]);
+    }
+    return found;
+}
+
+/// Appends `piece` to a level, larger by what the dropped ones leave uncovered: a long piece (a twig, a blade) only gets
+/// wider, any other grows both ways.
+void appendPiece(const Welded& from, const std::vector<u32>& piece, f32 share, bool coloured, Assets::Mesh3D& to) {
+    Vec3 centre(0.0f, 0.0f, 0.0f);
+    for (const u32 i : piece) centre = centre + from.positions[i];
+    centre = centre / static_cast<f32>(piece.size());
+    const auto farthest = [&](const Vec3& point) {
+        u32 best = piece[0];
+        for (const u32 i : piece) {
+            if ((from.positions[i] - point).lengthSquared() > (from.positions[best] - point).lengthSquared()) best = i;
+        }
+        return from.positions[best];
+    };
+    const Vec3 tip = farthest(centre);
+    const Vec3 span = farthest(tip) - tip;
+    const f32 length = span.length();
+    const Vec3 axis = length > 1e-6f ? span / length : Vec3(0.0f, 1.0f, 0.0f);
+    f32 halfWidth = 0.0f;
+    for (const u32 i : piece) {
+        const Vec3 arm = from.positions[i] - centre;
+        halfWidth = std::max(halfWidth, (arm - axis * arm.dot(axis)).length());
+    }
+    const bool longPiece = length > 6.0f * halfWidth;
+    const f32 across = std::min(longPiece ? 1.0f / share : std::sqrt(1.0f / share), 3.0f);
+    const f32 along = longPiece ? 1.0f : across;
+
+    std::unordered_map<u32, u32> placed;
+    for (const u32 i : piece) {
+        const auto [it, inserted] = placed.emplace(i, static_cast<u32>(to.vertices.size()));
+        if (inserted) {
+            const Vec3 arm = from.positions[i] - centre;
+            const Vec3 onAxis = axis * arm.dot(axis);
+            Assets::Vertex3D vertex;
+            vertex.position = centre + onAxis * along + (arm - onAxis) * across;
+            vertex.normal = from.normals[i];
+            vertex.texcoord = from.uvs[i];
+            vertex.tangent = from.tangents[i];
+            to.vertices.push_back(vertex);
+            if (coloured) to.vertexColors.push_back(from.colors[i]);
+        }
+        to.indices.push_back(it->second);
+    }
+}
+
 VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
     VegetationLods result;
     VegetationLodLevel base;
@@ -91,6 +200,7 @@ VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
     }
     std::vector<Welded> welded(ranges.size());
     std::vector<Micromesh::Data> hierarchies(ranges.size());
+    std::vector<Pieces> pieces(ranges.size());
     f32 radius = 0.0f;
     {
         const Vec3 lo = source.bounds.min, hi = source.bounds.max;
@@ -106,8 +216,19 @@ VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
     }
     if (radius <= 0.0f) return result;
     u32 levelCountMax = 0;
+    f32 pieceSize = 0.0f;
+    usize mostPieces = 0;
     for (usize r = 0; r < ranges.size(); ++r) {
         if (!weld(source, ranges[r].first, ranges[r].count, welded[r])) continue;
+        pieces[r] = findPieces(welded[r]);
+        if (pieces[r].size > 0.0f) {
+            // The sub-mesh with the most triangles in pieces says how far away the thinning can start.
+            if (welded[r].indices.size() > mostPieces) {
+                mostPieces = welded[r].indices.size();
+                pieceSize = pieces[r].size;
+            }
+            continue;
+        }
         Micromesh::Attributes attributes;
         attributes.normals = &welded[r].normals;
         attributes.uvs = &welded[r].uvs;
@@ -116,14 +237,19 @@ VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
         hierarchies[r] = Micromesh::build(welded[r].positions, welded[r].indices, attributes);
         levelCountMax = std::max(levelCountMax, hierarchies[r].levelCount);
     }
-    if (levelCountMax < 2) return result;
+    if (levelCountMax < 2 && pieceSize <= 0.0f) return result;
 
     // Cut at growing fractions of the bounding radius; keep a cut only if it removes a good share of what the last kept one had.
-    static const f32 kFractions[] = {0.015f, 0.05f, 0.12f};
+    // A plant of pieces measures its levels in pieces: `share` of them stay.
+    struct Cut {
+        f32 threshold, share;
+    };
+    const Cut byRadius[] = {{0.015f * radius, 1.0f}, {0.05f * radius, 1.0f}, {0.12f * radius, 1.0f}};
+    const Cut byPiece[] = {{0.06f * pieceSize, 0.6f}, {0.16f * pieceSize, 0.3f}, {0.4f * pieceSize, 0.12f}};
     u32 previous = result.levels[0].triangles;
-    for (const f32 fraction : kFractions) {
+    for (const Cut& level : pieceSize > 0.0f ? byPiece : byRadius) {
         if (result.levels.size() >= maxLevels) break;
-        const f32 threshold = fraction * radius;
+        const f32 threshold = level.threshold;
         auto lod = std::make_unique<Assets::Mesh3D>(source);
         lod->vertexBuffer = nullptr;
         lod->indexBuffer = nullptr;
@@ -144,6 +270,8 @@ VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
             if (source.subMeshes.size() > 1) sub = source.subMeshes[r];
             sub.materialIndex = ranges[r].material;
             sub.indexOffset = static_cast<u32>(lod->indices.size());
+            const usize kept = static_cast<usize>(std::ceil(static_cast<f32>(pieces[r].indices.size()) * level.share));
+            for (usize k = 0; k < kept; ++k) appendPiece(welded[r], pieces[r].indices[k], level.share, coloured, *lod);
             if (!data.clusters.empty()) {
                 const u32 offset = static_cast<u32>(lod->vertices.size());
                 for (usize v = 0; v < data.positions.size(); ++v) {
@@ -167,12 +295,12 @@ VegetationLods build(const Assets::Mesh3D& source, u32 maxLevels) {
             lod->subMeshes.push_back(sub);
         }
         if (triangles == 0 || triangles * 4 > previous * 3) continue;
-        VegetationLodLevel level;
-        level.mesh = std::move(lod);
-        level.error = threshold;
-        level.triangles = triangles;
+        VegetationLodLevel made;
+        made.mesh = std::move(lod);
+        made.error = threshold;
+        made.triangles = triangles;
         previous = triangles;
-        result.levels.push_back(std::move(level));
+        result.levels.push_back(std::move(made));
     }
     return result;
 }
