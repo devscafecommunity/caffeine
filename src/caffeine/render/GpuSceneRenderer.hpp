@@ -566,6 +566,13 @@ private:
     RHI::Pipeline* m_waterPipeline = nullptr;       ///< transmissive pass (depth write)
     RHI::Pipeline* m_waterBlendPipeline = nullptr;  ///< blended pass
     RHI::Pipeline* m_foliageInstancedPipeline = nullptr; ///< instanced + colour stream
+    /// Terrain plants, without and with a colour stream: their depth first, then the light on what is left in sight.
+    RHI::Shader*   m_plantDepthFrag = nullptr;
+    RHI::Pipeline* m_plantDepthPipelines[2] = {};
+    RHI::Pipeline* m_plantLitPipelines[2] = {};
+    bool m_plantDepthDrawn = false;
+    void drawPlantDepth(RHI::CommandBuffer* cmd, const std::vector<const MeshDraw*>& draws, const std::string& projectRoot,
+                        const GpuSceneRenderOptions& options, const ScenePassContext& pass);
     RHI::Pipeline* m_shadowFoliageCutoutPipeline = nullptr;
     RHI::Pipeline* m_shadowInstancedPipeline = nullptr;
     RHI::Pipeline* m_shadowInstancedCutoutPipeline = nullptr;

@@ -745,6 +745,11 @@ void GpuSceneRenderer::shutdown() {
         if (m_waterBlendPipeline) m_device->destroyPipeline(m_waterBlendPipeline);
         if (m_foliageInstancedVert) m_device->destroyShader(m_foliageInstancedVert);
         if (m_foliageInstancedPipeline) m_device->destroyPipeline(m_foliageInstancedPipeline);
+        for (int i = 0; i < 2; ++i) {
+            if (m_plantDepthPipelines[i]) m_device->destroyPipeline(m_plantDepthPipelines[i]);
+            if (m_plantLitPipelines[i]) m_device->destroyPipeline(m_plantLitPipelines[i]);
+        }
+        if (m_plantDepthFrag) m_device->destroyShader(m_plantDepthFrag);
         if (m_shadowFoliageVert) m_device->destroyShader(m_shadowFoliageVert);
         if (m_shadowInstancedVert) m_device->destroyShader(m_shadowInstancedVert);
         if (m_shadowFoliageInstancedVert) m_device->destroyShader(m_shadowFoliageInstancedVert);
@@ -808,6 +813,8 @@ void GpuSceneRenderer::shutdown() {
     m_waterBlendPipeline = nullptr;
     m_foliageInstancedVert = nullptr;
     m_foliageInstancedPipeline = nullptr;
+    m_plantDepthFrag = nullptr;
+    for (int i = 0; i < 2; ++i) m_plantDepthPipelines[i] = m_plantLitPipelines[i] = nullptr;
     m_shadowFoliageVert = nullptr;
     m_shadowInstancedVert = nullptr;
     m_shadowFoliageInstancedVert = nullptr;
@@ -894,6 +901,7 @@ bool GpuSceneRenderer::createPipelines() {
         createBuiltinShader(m_device, BuiltinShader::ShadowFoliageInstancedVertex, RHI::ShaderStage::Vertex, 1);
     m_shadowCutoutFrag = createBuiltinShader(m_device, BuiltinShader::ShadowCutoutFragment,
                                              RHI::ShaderStage::Fragment, 1, 1);
+    m_plantDepthFrag = createBuiltinShader(m_device, BuiltinShader::PlantDepthFragment, RHI::ShaderStage::Fragment, 1, 1);
     m_fullscreenVert = createBuiltinShader(m_device, BuiltinShader::FullscreenVertex,
                                            RHI::ShaderStage::Vertex, 0);
     m_skyFrag = createBuiltinShader(m_device, BuiltinShader::SkyFragment,
@@ -1081,6 +1089,17 @@ bool GpuSceneRenderer::createPipelines() {
         instancedDesc.attributes = instancedAttrs;
         instancedDesc.numAttributes = 8;
         m_instancedPipeline = m_device->createGraphicsPipeline(m_instancedVert, m_sceneFrag, instancedDesc);
+        const auto createPlantPipelines = [&](u32 slot, RHI::Shader* vertex, const RHI::GraphicsPipelineDesc& lit) {
+            if (!m_plantDepthFrag) return;
+            RHI::GraphicsPipelineDesc depthOnly = lit;
+            depthOnly.colorWrite = false;
+            m_plantDepthPipelines[slot] = m_device->createGraphicsPipeline(vertex, m_plantDepthFrag, depthOnly);
+            // Without a depth write the test runs before the shader, although the shader can discard.
+            RHI::GraphicsPipelineDesc inSight = lit;
+            inSight.depthWrite = false;
+            m_plantLitPipelines[slot] = m_device->createGraphicsPipeline(vertex, m_sceneFrag, inSight);
+        };
+        createPlantPipelines(0, m_instancedVert, instancedDesc);
 
         // The same with the per-vertex colour stream as a third buffer (location 8).
         if (m_foliageInstancedVert) {
@@ -1098,6 +1117,7 @@ bool GpuSceneRenderer::createPipelines() {
             colourDesc.numAttributes = 9;
             m_foliageInstancedPipeline =
                 m_device->createGraphicsPipeline(m_foliageInstancedVert, m_sceneFrag, colourDesc);
+            createPlantPipelines(1, m_foliageInstancedVert, colourDesc);
         }
     }
 
@@ -2359,7 +2379,9 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 VertexUBO instUbo{};
                 std::memcpy(instUbo.mvp, pass.viewProj.data(), sizeof(instUbo.mvp));
                 setWind(instUbo.wind, draw);
-                cmd->bindPipeline(coloured ? m_foliageInstancedPipeline : m_instancedPipeline);
+                RHI::Pipeline* instancedPipeline = coloured ? m_foliageInstancedPipeline : m_instancedPipeline;
+                if (m_plantDepthDrawn && draw.indirectArgs) instancedPipeline = m_plantLitPipelines[coloured ? 1 : 0];
+                cmd->bindPipeline(instancedPipeline);
                 cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &instUbo, sizeof(instUbo));
                 cmd->bindVertexBuffer(draw.mesh->vertexBuffer, 0);
                 cmd->bindVertexBuffer(instanceSource, 1, draw.batchByteOffset);
@@ -2395,6 +2417,47 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 draw.mesh->subMeshes.empty() ? 0u : draw.mesh->subMeshes[0].materialIndex;
             drawMeshRange(0, static_cast<u32>(draw.mesh->indices.size()), materialIndex, 0u);
         }
+    }
+}
+
+void GpuSceneRenderer::drawPlantDepth(RHI::CommandBuffer* cmd, const std::vector<const MeshDraw*>& draws,
+                                      const std::string& projectRoot, const GpuSceneRenderOptions& options,
+                                      const ScenePassContext& pass) {
+    for (int i = 0; i < 2; ++i) {
+        if (!m_plantDepthPipelines[i] || !m_plantLitPipelines[i]) return;
+    }
+    m_plantDepthDrawn = true;
+    RHI::Texture* whiteTex = GpuTextureCache::instance().whiteTexture(m_device);
+    for (const MeshDraw* drawPtr : draws) {
+        const MeshDraw& draw = *drawPtr;
+        if (!draw.indirectArgs || !draw.batchBuffer || !draw.mesh || !draw.mesh->vertexBuffer || !draw.mesh->indexBuffer) continue;
+        // The same texture, factor and cut-off as the lit pass (drawMeshRange).
+        const auto& subMeshes = draw.mesh->subMeshes;
+        const usize part = draw.onlySubMesh >= 0 ? static_cast<usize>(draw.onlySubMesh) : 0;
+        const u32 materialIndex = part < subMeshes.size() ? subMeshes[part].materialIndex : 0u;
+        const ResolvedMeshAlbedo albedo =
+            resolveMeshAlbedo(m_device, draw.mesh, draw.meshPath, projectRoot, draw.customTexturePath, materialIndex,
+                              textureQualityTier(draw.viewerDistance, options.textureQuality));
+        const bool ownMaterial = !draw.hasAuthoredMaterial && materialIndex < draw.mesh->materials.size();
+        const u8 alphaMode = ownMaterial ? albedo.alphaMode : draw.alphaMode;
+        const f32 cutoff = ownMaterial ? albedo.alphaCutoff : draw.alphaCutoff;
+        const float cutout[8] = {alphaMode == 1 ? cutoff : 0.0f,
+                                 draw.albedo.w * (draw.hasAuthoredMaterial ? 1.0f : albedo.factor.w),
+                                 0.0f, 0.0f, draw.uvTiling.x, draw.uvTiling.y, draw.uvOffset.x, draw.uvOffset.y};
+        const bool coloured = m_foliagePipeline && draw.mesh->colorBuffer;
+        VertexUBO ubo{};
+        std::memcpy(ubo.mvp, pass.viewProj.data(), sizeof(ubo.mvp));
+        setWind(ubo.wind, draw);
+        cmd->bindPipeline(m_plantDepthPipelines[coloured ? 1 : 0]);
+        cmd->bindTexture(albedo.texture ? albedo.texture : whiteTex, 0, m_repeatSampler);
+        cmd->pushUniformData(RHI::ShaderStage::Fragment, 0, cutout, sizeof(cutout));
+        cmd->pushUniformData(RHI::ShaderStage::Vertex, 0, &ubo, sizeof(ubo));
+        cmd->bindVertexBuffer(draw.mesh->vertexBuffer, 0);
+        cmd->bindVertexBuffer(draw.batchBuffer, 1, draw.batchByteOffset);
+        if (coloured) cmd->bindVertexBuffer(draw.mesh->colorBuffer, 2);
+        cmd->bindIndexBuffer(draw.mesh->indexBuffer);
+        cmd->drawIndexedIndirect(draw.indirectArgs, draw.indirectOffset, 1);
+        ++m_building.drawCalls;
     }
 }
 
@@ -2697,8 +2760,10 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
         cmd->setViewport(0, 0, static_cast<f32>(width), static_cast<f32>(height));
         cmd->pushUniformData(RHI::ShaderStage::Fragment, 1, &shadowUbo, sizeof(shadowUbo));
         cmd->bindFragmentStorageBuffers(&m_canopyBuffer, 0, 1);
+        if (!wireframe) drawPlantDepth(cmd, opaque, projectRoot, options, pass);
         drawMeshList(cmd, opaque, camera, lighting, projectRoot, options, pass,
                      wireframe ? m_wireframePipeline : m_scenePipeline);
+        m_plantDepthDrawn = false;
         if (options.drawSky) drawSky(cmd, camera, height);
         if (options.grid.enabled) drawGrid(cmd, camera, options.grid);
         cmd->endRenderPass();
