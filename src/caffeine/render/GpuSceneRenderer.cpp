@@ -1449,6 +1449,7 @@ u64 GpuSceneRenderer::sunShadowSceneKey(ECS::World& world, const std::vector<Mes
     add(m_shadowTextureQuality);
     add(Assets::MaterialCache::instance().revision());
     add(TerrainVegetationGpu::instance().changes());
+    add(vegetationLodsRevision());
     for (const MeshDraw& draw : draws) {
         if (!draw.castShadows || !draw.mesh) continue;
         mix(draw.worldMatrix.data(), sizeof(f32) * 16);
@@ -3995,7 +3996,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                 info.radius = (hi - lo).length() * 0.5f;
                 info.lods.clear();
                 // The full mesh and the coarser cuts of it (built once per mesh): each level draws with its own buffers.
-                const VegetationLods& levels = vegetationLods(mesh);
+                const VegetationLods& levels = vegetationLodsWhenReady(mesh);
                 for (const VegetationLodLevel& level : levels.levels) {
                     Assets::Mesh3D* levelMesh = level.mesh ? level.mesh.get() : mesh;
                     if (level.mesh && (!ensureMeshUploaded(levelMesh) || !levelMesh->vertexBuffer || !levelMesh->indexBuffer)) break;
@@ -4023,7 +4024,7 @@ void GpuSceneRenderer::appendVegetationDraws(RHI::CommandBuffer* cmd, ECS::World
                     // The level's own mesh (the same sub-meshes, fewer triangles); the materials are the species'.
                     Assets::Mesh3D* mesh = fullMesh;
                     if (group.lod > 0) {
-                        const VegetationLods& levels = vegetationLods(fullMesh);
+                        const VegetationLods& levels = vegetationLodsWhenReady(fullMesh);
                         if (group.lod >= levels.levels.size() || !levels.levels[group.lod].mesh) continue;
                         mesh = levels.levels[group.lod].mesh.get();
                     }

@@ -30,6 +30,47 @@ u64 classSeed(u64 worldSeed, const ScatterClass& cls) {
     return Core::hashCombine(worldSeed, cls.id);
 }
 
+/// The candidates of one class by the cell of its grid they came from (at most one each).
+struct ClassGrid {
+    f32 cell = 1.0f;
+    i32 x0 = 0, z0 = 0, width = 0, depth = 0;
+    std::vector<i32> at;  ///< index in `near`, -1 = none
+
+    ClassGrid(const ScatterClass& cls, const std::vector<Candidate>& near, usize first)
+        : cell(std::max(cls.cellSize, 0.05f)) {
+        if (first == near.size()) return;
+        i32 x1 = near[first].cellX, z1 = near[first].cellZ;
+        x0 = x1;
+        z0 = z1;
+        for (usize i = first; i < near.size(); ++i) {
+            x0 = std::min(x0, near[i].cellX);
+            z0 = std::min(z0, near[i].cellZ);
+            x1 = std::max(x1, near[i].cellX);
+            z1 = std::max(z1, near[i].cellZ);
+        }
+        width = x1 - x0 + 1;
+        depth = z1 - z0 + 1;
+        at.assign(static_cast<usize>(width) * static_cast<usize>(depth), -1);
+        for (usize i = first; i < near.size(); ++i) at[index(near[i].cellX, near[i].cellZ)] = static_cast<i32>(i);
+    }
+    usize index(i32 cx, i32 cz) const { return static_cast<usize>(cz - z0) * static_cast<usize>(width) + static_cast<usize>(cx - x0); }
+
+    /// Calls `test` with the index of each candidate in the cells within `reach` of a point, until it returns true.
+    template <typename F>
+    bool any(f32 x, f32 z, f32 reach, F test) const {
+        // A hair wider than the reach: a rounded position may sit on the edge of its cell.
+        const auto low = [&](f32 v) { return static_cast<i32>(std::floor((v - reach) / cell - 0.01f)); };
+        const auto high = [&](f32 v) { return static_cast<i32>(std::floor((v + reach) / cell + 0.01f)); };
+        for (i32 cz = std::max(low(z), z0); cz <= std::min(high(z), z0 + depth - 1); ++cz) {
+            for (i32 cx = std::max(low(x), x0); cx <= std::min(high(x), x0 + width - 1); ++cx) {
+                const i32 found = at[index(cx, cz)];
+                if (found >= 0 && test(static_cast<usize>(found))) return true;
+            }
+        }
+        return false;
+    }
+};
+
 /// Every accepted-by-density candidate of `cls` whose point lies in [minX,maxX) x [minZ,maxZ).
 void collect(u64 worldSeed, const ScatterClass& cls, const ScatterField& field, f32 minX, f32 minZ,
              f32 maxX, f32 maxZ, std::vector<Candidate>& out) {
@@ -84,8 +125,11 @@ std::vector<Instance> scatterChunk(u64 worldSeed, i32 chunkX, i32 chunkZ, f32 ch
 
     std::vector<Candidate> near;
     std::vector<Candidate> mine;
+    std::vector<ClassGrid> grids;
     for (const ScatterClass& cls : classes) {
+        const usize first = near.size();
         collect(worldSeed, cls, field, minX - margin, minZ - margin, maxX + margin, maxZ + margin, near);
+        grids.emplace_back(cls, near, first);
     }
     for (const Candidate& c : near) {
         if (c.x >= minX && c.x < maxX && c.z >= minZ && c.z < maxZ) mine.push_back(c);
@@ -93,21 +137,19 @@ std::vector<Instance> scatterChunk(u64 worldSeed, i32 chunkX, i32 chunkZ, f32 ch
 
     for (const Candidate& c : mine) {
         bool blocked = false;
-        for (const Candidate& other : near) {
-            if (&other == &c) continue;
-            const bool same = other.cls->id == c.cls->id && other.cellX == c.cellX && other.cellZ == c.cellZ;
-            if (same) continue;
-            const f32 dx = other.x - c.x;
-            const f32 dz = other.z - c.z;
-            const f32 reach = other.cls->radius + c.cls->radius;
-            if (dx * dx + dz * dz >= reach * reach) continue;
-            // The higher key wins; ties (identical keys) go to the smaller cell, never to both.
-            if (other.key > c.key ||
-                (other.key == c.key && (other.cellZ < c.cellZ ||
-                                        (other.cellZ == c.cellZ && other.cellX < c.cellX)))) {
-                blocked = true;
-                break;
-            }
+        for (usize k = 0; k < classes.size() && !blocked; ++k) {
+            if (classes[k].priority < c.cls->priority) continue;  // its keys are all lower
+            const f32 reach = classes[k].radius + c.cls->radius;
+            blocked = grids[k].any(c.x, c.z, reach, [&](usize index) {
+                const Candidate& other = near[index];
+                if (other.cls->id == c.cls->id && other.cellX == c.cellX && other.cellZ == c.cellZ) return false;
+                const f32 dx = other.x - c.x;
+                const f32 dz = other.z - c.z;
+                if (dx * dx + dz * dz >= reach * reach) return false;
+                // The higher key wins; ties (identical keys) go to the smaller cell, never to both.
+                return other.key > c.key || (other.key == c.key && (other.cellZ < c.cellZ ||
+                                                                    (other.cellZ == c.cellZ && other.cellX < c.cellX)));
+            });
         }
         if (blocked) continue;
 

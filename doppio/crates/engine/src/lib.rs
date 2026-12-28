@@ -2456,6 +2456,7 @@ struct Functions {
     veg_enable: Option<VegEnableFn>,
     veg_info: Option<VegInfoFn>,
     veg_gpu_stats: Option<VegGpuStatsFn>,
+    loading: Option<unsafe extern "C" fn(*const c_void) -> i32>,
     veg_species: Option<VegSpeciesFn>,
     veg_species_apply: Option<VegSpeciesApplyFn>,
     veg_paint_begin: Option<VegPaintBeginFn>,
@@ -2734,6 +2735,7 @@ impl Engine {
                 load_symbol(library, b"caffeine_session_terrain_vegetation_enable\0")
             },
             veg_info: unsafe { load_symbol(library, b"caffeine_session_terrain_vegetation\0") },
+            loading: unsafe { load_symbol(library, b"caffeine_session_loading\0") },
             veg_gpu_stats: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_veg_gpu_stats\0")
             },
@@ -3298,6 +3300,14 @@ impl Engine {
                 },
             )
         })
+    }
+
+    /// True while the engine prepares something the last frames asked for (a sharper texture, a plant's levels of
+    /// detail): a later frame will differ although the scene did not change (C ABI v38).
+    pub fn loading(&self) -> bool {
+        self.functions
+            .loading
+            .is_some_and(|loading| unsafe { loading(self.session) } != 0)
     }
 
     pub fn viewport_settings(&self) -> EngineResult<ViewportSettings> {

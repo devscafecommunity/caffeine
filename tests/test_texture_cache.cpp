@@ -148,3 +148,45 @@ TEST_CASE("Texture cache: quality tiers are separate entries", "[texturecache][g
     CHECK(cache.acquire(&gpu.device, path.string(), "", 1) == half);
     std::filesystem::remove(path);
 }
+
+TEST_CASE("Texture cache: another quality comes from a thread, and the one in memory stands in", "[texturecache][gpu]") {
+    Gpu gpu;
+    if (!gpu.ok) {
+        WARN("no GPU: skipped");
+        return;
+    }
+    auto& cache = GpuTextureCache::instance();
+    const auto path = scratch("tiers.png");
+    // Noise, so that the file is a large one: small ones are read at once.
+    std::vector<u8> noise(1024 * 1024 * 4, 255);
+    u32 state = 1;
+    for (size_t i = 0; i < noise.size(); ++i) {
+        state = state * 1664525u + 1013904223u;
+        if (i % 4 != 3) noise[i] = static_cast<u8>(state >> 24);
+    }
+    REQUIRE(stbi_write_png(path.string().c_str(), 1024, 1024, 4, noise.data(), 1024 * 4) != 0);
+
+    RHI::Texture* coarse = cache.acquire(&gpu.device, path.string(), "", 2);  // the first one is waited for
+    REQUIRE(coarse != nullptr);
+    CHECK(coarse->width == 256);
+    CHECK_FALSE(cache.loading());
+
+    CHECK(cache.acquire(&gpu.device, path.string(), "", 0) == coarse);
+    CHECK(cache.loading());
+    RHI::Texture* sharp = coarse;
+    for (int i = 0; i < 400 && sharp == coarse; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        sharp = cache.acquire(&gpu.device, path.string(), "", 0);
+    }
+    REQUIRE(sharp != nullptr);
+    CHECK(sharp->width == 1024);
+    CHECK_FALSE(cache.loading());
+    CHECK(cache.acquire(&gpu.device, path.string(), "", 2) == coarse);
+
+    // Asked for once and never again: it is not waited for for ever.
+    cache.acquire(&gpu.device, path.string(), "", 1);
+    CHECK(cache.loading());
+    for (int i = 0; i < 400 && cache.loading(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK_FALSE(cache.loading());
+    std::filesystem::remove(path);
+}

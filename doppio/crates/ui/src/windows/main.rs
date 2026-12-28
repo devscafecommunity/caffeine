@@ -7281,7 +7281,13 @@ impl App {
             // A stopped editor draws a frame only when something changed (and a few more while it settles):
             // clouds, wind and water stand still, so there is nothing to recompute.
             let resized = self.viewport_desired != self.viewport_render_size;
-            if !(self.playing || self.viewport_dirty || self.viewport_settle > 0 || resized) {
+            let loading = self.engine.as_ref().is_some_and(|engine| engine.loading());
+            if !(self.playing
+                || self.viewport_dirty
+                || self.viewport_settle > 0
+                || resized
+                || loading)
+            {
                 self.viewport_idle = true;
                 return;
             }

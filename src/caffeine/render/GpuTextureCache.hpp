@@ -6,6 +6,7 @@
 
 #include "rhi/RenderDevice.hpp"
 
+#include <future>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -23,6 +24,8 @@ public:
     /// qualityTier: 0=full, 1=half, 2=quarter, 3=eighth resolution.
     /// `srgb` = colour data (albedo, emission) decoded to linear by the sampler; leave it off
     /// for normals, ORM and splat weights.
+    /// A picture that is in memory at another tier comes back at that one while a thread decodes the tier asked for (unless the file is small):
+    /// going near a tree must not stop the frame.
     RHI::Texture* acquire(RHI::RenderDevice* device, const std::string& path,
                           const std::string& projectRoot, u32 qualityTier = 0, bool srgb = false);
 
@@ -67,6 +70,9 @@ public:
 
     usize cachedEntryCount() const { return m_cache.size(); }
 
+    /// True while a thread decodes a picture somebody asked for: a later frame will look sharper.
+    bool loading();
+
 private:
     struct Entry {
         RHI::Texture*       texture = nullptr;
@@ -80,8 +86,27 @@ private:
     std::string resolvePath(const std::string& path, const std::string& projectRoot) const;
     u64         fileTimestamp(const std::string& path) const;
     Entry*      findByTexture(RHI::Texture* texture);
-    RHI::Texture* loadTexture(RHI::RenderDevice* device, const std::string& resolved,
-                              u32 qualityTier, bool srgb);
+    /// A decoded picture with its mip chain, ready to upload.
+    struct Decoded {
+        std::vector<std::vector<u8>> levels;
+        u32 width = 0;
+        u32 height = 0;
+    };
+    static Decoded decode(const std::string& resolved, u32 qualityTier);
+    static RHI::Texture* upload(RHI::RenderDevice* device, const Decoded& picture, bool srgb);
+    /// The same picture at another tier, for the meantime; null when there is none.
+    Entry* otherTier(RHI::RenderDevice* device, const std::string& resolved, u32 qualityTier, bool srgb, u64 stamp);
+
+    struct Job {
+        u64 fileStamp = 0;
+        u64 doneAtMs = 0;  ///< when it was first seen finished
+        std::future<Decoded> picture;
+    };
+    std::unordered_map<std::string, Job> m_jobs;  ///< by cache key
+    static constexpr usize kMaxJobs = 3;
+    static constexpr u64 kSmallFile = 64 * 1024;  ///< decoded at once: not worth a thread
+    static constexpr u64 kJobRecheckMs = 30;
+
     static void downscaleRgba(std::vector<u8>& rgba, u32& width, u32& height, u32 qualityTier);
     void        destroyEntry(RHI::RenderDevice* device, Entry& entry);
 

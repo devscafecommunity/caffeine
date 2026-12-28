@@ -54,38 +54,43 @@ void halveRgbaImage(const u8* src, u32 srcW, u32 srcH, std::vector<u8>& dst, u32
     }
 }
 
-/// Uploads `rgba` with a full box-filtered mip chain so minified textures don't shimmer.
-RHI::Texture* createMippedTexture(RHI::RenderDevice* device, std::vector<u8> rgba, u32 width,
-                                  u32 height, bool srgb) {
-    u32 mipLevels = 1;
-    for (u32 size = std::max(width, height); size > 1; size >>= 1) ++mipLevels;
+/// The box-filtered mip chain of a picture, down to one texel, so minified textures don't shimmer.
+std::vector<std::vector<u8>> mipChain(std::vector<u8> rgba, u32 width, u32 height) {
+    std::vector<std::vector<u8>> levels;
+    levels.push_back(std::move(rgba));
+    while (std::max(width, height) > 1) {
+        std::vector<u8> next;
+        u32 nextW = 0;
+        u32 nextH = 0;
+        halveRgbaImage(levels.back().data(), width, height, next, nextW, nextH);
+        levels.push_back(std::move(next));
+        width = nextW;
+        height = nextH;
+    }
+    return levels;
+}
 
+RHI::Texture* uploadLevels(RHI::RenderDevice* device, const std::vector<std::vector<u8>>& levels, u32 width, u32 height, bool srgb) {
     RHI::TextureDesc desc;
     desc.width = width;
     desc.height = height;
     desc.format = srgb ? RHI::TextureFormat::R8G8B8A8_UNORM_SRGB : RHI::TextureFormat::R8G8B8A8_UNORM;
     desc.usage = RHI::TextureUsage::Sampler;
-    desc.mipLevels = mipLevels;
+    desc.mipLevels = static_cast<u32>(levels.size());
     RHI::Texture* texture = device->createTexture(desc);
     if (!texture) return nullptr;
-
-    u32 levelW = width;
-    u32 levelH = height;
-    for (u32 level = 0; level < mipLevels; ++level) {
-        if (!device->uploadTexture(texture, rgba.data(), levelW, levelH, 4, level)) {
+    for (u32 level = 0; level < levels.size(); ++level) {
+        if (!device->uploadTexture(texture, levels[level].data(), std::max(width >> level, 1u), std::max(height >> level, 1u), 4, level)) {
             device->destroyTexture(texture);
             return nullptr;
         }
-        if (level + 1 == mipLevels) break;
-        std::vector<u8> next;
-        u32 nextW = 0;
-        u32 nextH = 0;
-        halveRgbaImage(rgba.data(), levelW, levelH, next, nextW, nextH);
-        rgba = std::move(next);
-        levelW = nextW;
-        levelH = nextH;
     }
     return texture;
+}
+
+u64 steadyMs() {
+    return static_cast<u64>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
 std::string colorSpaceKey(const std::string& key, bool srgb) {
@@ -140,23 +145,53 @@ void GpuTextureCache::destroyEntry(RHI::RenderDevice* device, Entry& entry) {
     entry.refCount = 0;
 }
 
-RHI::Texture* GpuTextureCache::loadTexture(RHI::RenderDevice* device, const std::string& resolved,
-                                           u32 qualityTier, bool srgb) {
+GpuTextureCache::Decoded GpuTextureCache::decode(const std::string& resolved, u32 qualityTier) {
+    Decoded picture;
     int width = 0;
     int height = 0;
     int channels = 0;
     u8* pixels = stbi_load(resolved.c_str(), &width, &height, &channels, 4);
     if (!pixels || width < 1 || height < 1) {
         if (pixels) stbi_image_free(pixels);
-        return nullptr;
+        return picture;
     }
-
-    u32 uploadW = static_cast<u32>(width);
-    u32 uploadH = static_cast<u32>(height);
+    picture.width = static_cast<u32>(width);
+    picture.height = static_cast<u32>(height);
     std::vector<u8> rgba(pixels, pixels + static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
     stbi_image_free(pixels);
-    downscaleRgba(rgba, uploadW, uploadH, qualityTier);
-    return createMippedTexture(device, std::move(rgba), uploadW, uploadH, srgb);
+    downscaleRgba(rgba, picture.width, picture.height, qualityTier);
+    picture.levels = mipChain(std::move(rgba), picture.width, picture.height);
+    return picture;
+}
+
+RHI::Texture* GpuTextureCache::upload(RHI::RenderDevice* device, const Decoded& picture, bool srgb) {
+    return picture.levels.empty() ? nullptr : uploadLevels(device, picture.levels, picture.width, picture.height, srgb);
+}
+
+GpuTextureCache::Entry* GpuTextureCache::otherTier(RHI::RenderDevice* device, const std::string& resolved, u32 qualityTier, bool srgb,
+                                                   u64 stamp) {
+    // The nearest tier, the sharper one of two.
+    for (i32 step = 1; step <= static_cast<i32>(kTextureQualityMaxTier); ++step) {
+        for (const i32 tier : {static_cast<i32>(qualityTier) - step, static_cast<i32>(qualityTier) + step}) {
+            if (tier < 0 || tier > static_cast<i32>(kTextureQualityMaxTier)) continue;
+            const auto it = m_cache.find(colorSpaceKey(textureCacheKeyForTier(resolved, static_cast<u32>(tier)), srgb));
+            if (it == m_cache.end() || !it->second.texture || it->second.device != device) continue;
+            if (stamp != 0 && it->second.fileStamp == stamp) return &it->second;
+        }
+    }
+    return nullptr;
+}
+
+bool GpuTextureCache::loading() {
+    // A finished picture nobody came back for (the plant left the view) is not waited for.
+    constexpr u64 kForgetMs = 1000;
+    const u64 nowMs = steadyMs();
+    for (auto it = m_jobs.begin(); it != m_jobs.end();) {
+        Job& job = it->second;
+        if (job.doneAtMs == 0 && job.picture.wait_for(std::chrono::seconds(0)) == std::future_status::ready) job.doneAtMs = nowMs;
+        it = job.doneAtMs != 0 && nowMs > job.doneAtMs + kForgetMs ? m_jobs.erase(it) : std::next(it);
+    }
+    return !m_jobs.empty();
 }
 
 namespace {
@@ -359,7 +394,7 @@ RHI::Texture* GpuTextureCache::acquireFromPixels(RHI::RenderDevice* device,
     u32 uploadH = height;
     downscaleRgba(rgba, uploadW, uploadH, qualityTier);
 
-    RHI::Texture* texture = createMippedTexture(device, std::move(rgba), uploadW, uploadH, srgb);
+    RHI::Texture* texture = uploadLevels(device, mipChain(std::move(rgba), uploadW, uploadH), uploadW, uploadH, srgb);
     if (!texture) return nullptr;
 
     Entry entry;
@@ -386,10 +421,7 @@ RHI::Texture* GpuTextureCache::acquire(RHI::RenderDevice* device, const std::str
     fastKey.push_back('\0');
     fastKey.push_back(static_cast<char>('0' + std::min<u32>(qualityTier, 9u)));
     fastKey.push_back(srgb ? 's' : 'l');
-    const u64 nowMs = static_cast<u64>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch())
-            .count());
+    const u64 nowMs = steadyMs();
     if (auto fast = m_fast.find(fastKey); fast != m_fast.end()) {
         Entry* entry = fast->second.entry;
         if (nowMs < fast->second.recheckAtMs) {
@@ -433,7 +465,28 @@ RHI::Texture* GpuTextureCache::acquire(RHI::RenderDevice* device, const std::str
         }
     }
 
-    RHI::Texture* texture = loadTexture(device, resolved, qualityTier, srgb);
+    RHI::Texture* texture = nullptr;
+    std::error_code sizeError;
+    const bool small = std::filesystem::file_size(resolved, sizeError) < kSmallFile;
+    if (Entry* meantime = small ? nullptr : otherTier(device, resolved, qualityTier, srgb, stamp)) {
+        const auto job = m_jobs.find(cacheKey);
+        const bool done = job != m_jobs.end() && job->second.picture.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        if (!done) {
+            if (job == m_jobs.end() && m_jobs.size() < kMaxJobs) {
+                Job started;
+                started.fileStamp = stamp;
+                started.picture = std::async(std::launch::async, &GpuTextureCache::decode, resolved, qualityTier);
+                m_jobs.emplace(cacheKey, std::move(started));
+            }
+            meantime->refCount++;
+            m_fast[fastKey] = Fast{meantime, nowMs + kJobRecheckMs};
+            return meantime->texture;
+        }
+        const Decoded picture = job->second.picture.get();
+        if (job->second.fileStamp == stamp) texture = upload(device, picture, srgb);
+        m_jobs.erase(job);
+    }
+    if (!texture) texture = upload(device, decode(resolved, qualityTier), srgb);
     if (!texture) {
         m_fast[fastKey] = Fast{nullptr, nowMs + kRecheckMs};
         return nullptr;
@@ -523,6 +576,7 @@ void GpuTextureCache::invalidate(const std::string& resolvedPath) {
 
 void GpuTextureCache::releaseAll(RHI::RenderDevice* device) {
     m_fast.clear();
+    m_jobs.clear();  // waits for the threads
     for (auto it = m_cache.begin(); it != m_cache.end();) {
         if (!device || it->second.device == device) {
             destroyEntry(device, it->second);

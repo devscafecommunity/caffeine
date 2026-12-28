@@ -4,8 +4,11 @@
 #include "../src/caffeine/render/VegetationLod.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <set>
+#include <thread>
+#include <vector>
 
 using namespace Caffeine;
 using namespace Caffeine::Render;
@@ -109,6 +112,25 @@ TEST_CASE("a mesh with nothing to simplify keeps one level, and the cache follow
     CHECK(vegetationLods(&mesh, 3).levels.size() == first);
     clearVegetationLods();
     CHECK(vegetationLodMeshes().empty());
+}
+
+TEST_CASE("levels built on the thread are the ones built at once", "[vegetation][lod]") {
+    clearVegetationLods();
+    const u64 before = vegetationLodsRevision();
+    const Assets::Mesh3D mesh = sphereInTwoSubMeshes(32, 48);
+    CHECK(vegetationLodsWhenReady(&mesh).levels.size() == 1);  // does not wait
+    const auto start = std::chrono::steady_clock::now();
+    while (vegetationLodsWhenReady(&mesh).levels.size() == 1 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::vector<u32> onThread, atOnce;
+    for (const VegetationLodLevel& level : vegetationLodsWhenReady(&mesh).levels) onThread.push_back(level.triangles);
+    CHECK(vegetationLodsRevision() == before + 1);
+    clearVegetationLods();
+    for (const VegetationLodLevel& level : vegetationLods(&mesh).levels) atOnce.push_back(level.triangles);
+    CHECK(onThread.size() >= 2);
+    CHECK(onThread == atOnce);
+    clearVegetationLods();
 }
 
 TEST_CASE("A plant's colour travels in the unused row of its matrix", "[vegetation][render]") {

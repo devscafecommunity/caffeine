@@ -33,6 +33,16 @@ struct VegetationLods {
 /// geometry revision, so the first call for a mesh does the work (about a second for 80 000 triangles).
 const VegetationLods& vegetationLods(const Assets::Mesh3D* source, u32 maxLevels = 4);
 
+/// The same without waiting: a mesh seen for the first time has just level 0 while a thread builds the others, one mesh at a
+/// time. Ask again every frame.
+const VegetationLods& vegetationLodsWhenReady(const Assets::Mesh3D* source, u32 maxLevels = 4);
+
+/// True while the thread builds levels.
+bool vegetationLodsLoading();
+
+/// Moves whenever levels built on the thread come into use.
+u64 vegetationLodsRevision();
+
 /// Forgets what was built (the meshes it holds are owned here; the renderer drops their GPU buffers first).
 void clearVegetationLods();
 

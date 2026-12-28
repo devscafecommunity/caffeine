@@ -3,8 +3,10 @@
 #include "micromesh/Micromesh.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <future>
 #include <map>
 #include <unordered_map>
 
@@ -34,6 +36,16 @@ struct Cache {
         VegetationLods lods;
     };
     std::map<const Assets::Mesh3D*, Entry> entries;
+
+    /// The mesh the thread works on. It has a copy: the mesh itself may go away meanwhile.
+    struct Job {
+        const Assets::Mesh3D* source = nullptr;
+        u32 revision = 0;
+        u64 signature = 0;
+        std::future<VegetationLods> levels;
+    };
+    Job job;
+    u64 finished = 0;
 };
 
 Cache& cache() {
@@ -326,13 +338,52 @@ u64 signatureOf(const Assets::Mesh3D& mesh) {
 }
 }  // namespace
 
-const VegetationLods& vegetationLods(const Assets::Mesh3D* source, u32 maxLevels) {
+namespace {
+const VegetationLods& onlyTheSource() {
     static const VegetationLods none = [] {
         VegetationLods n;
         n.levels.emplace_back();
         return n;
     }();
-    if (!source) return none;
+    return none;
+}
+}  // namespace
+
+bool vegetationLodsLoading() {
+    Cache& c = cache();
+    if (!c.job.levels.valid()) return false;
+    if (c.job.levels.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return true;
+    Cache::Entry& entry = c.entries[c.job.source];
+    entry.lods = c.job.levels.get();
+    entry.revision = c.job.revision;
+    entry.signature = c.job.signature;
+    ++c.finished;
+    return false;
+}
+
+const VegetationLods& vegetationLodsWhenReady(const Assets::Mesh3D* source, u32 maxLevels) {
+    if (!source) return onlyTheSource();
+    Cache& c = cache();
+    vegetationLodsLoading();  // takes what is finished
+    const u64 signature = signatureOf(*source);
+    const auto known = c.entries.find(source);
+    if (known != c.entries.end() && known->second.revision == source->geometryRevision && known->second.signature == signature &&
+        !known->second.lods.levels.empty()) {
+        return known->second.lods;
+    }
+    if (!c.job.levels.valid()) {
+        c.job.source = source;
+        c.job.revision = source->geometryRevision;
+        c.job.signature = signature;
+        c.job.levels = std::async(std::launch::async, [mesh = Assets::Mesh3D(*source), maxLevels] { return build(mesh, maxLevels); });
+    }
+    return onlyTheSource();
+}
+
+u64 vegetationLodsRevision() { return cache().finished; }
+
+const VegetationLods& vegetationLods(const Assets::Mesh3D* source, u32 maxLevels) {
+    if (!source) return onlyTheSource();
     Cache::Entry& entry = cache().entries[source];
     const u64 signature = signatureOf(*source);
     if (entry.revision == source->geometryRevision && entry.signature == signature && !entry.lods.levels.empty()) return entry.lods;
@@ -342,7 +393,10 @@ const VegetationLods& vegetationLods(const Assets::Mesh3D* source, u32 maxLevels
     return entry.lods;
 }
 
-void clearVegetationLods() { cache().entries.clear(); }
+void clearVegetationLods() {
+    if (cache().job.levels.valid()) cache().job.levels.get();
+    cache().entries.clear();
+}
 
 std::vector<Assets::Mesh3D*> vegetationLodMeshes() {
     std::vector<Assets::Mesh3D*> meshes;

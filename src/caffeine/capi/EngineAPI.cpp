@@ -8,6 +8,7 @@
 #include "ecs/World.hpp"
 #include "animation/AnimationComponents.hpp"
 #include "animation/AnimationSystem.hpp"
+#include "render/VegetationLod.hpp"
 #include "render/Scene2DOverlay.hpp"
 #include "animation/Rig2DAsset.hpp"
 #include "animation/Rig2DSystem.hpp"
@@ -1937,6 +1938,17 @@ CaffeineResult caffeine_session_set_viewport_settings(
     settings.render_scale = std::clamp(settings.render_scale, 0.5f, 2.0f);
     session->viewportSettings = settings;
     return CAFFEINE_OK;
+}
+
+int caffeine_session_loading(const CaffeineSession* session) {
+#ifdef CF_HAS_SDL3
+    if (!session) return 0;
+    const bool textures = Caffeine::Render::GpuTextureCache::instance().loading();
+    return textures || Caffeine::Render::vegetationLodsLoading() ? 1 : 0;
+#else
+    (void)session;
+    return 0;
+#endif
 }
 
 CaffeineResult caffeine_session_get_viewport_settings(
