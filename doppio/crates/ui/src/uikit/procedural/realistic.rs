@@ -577,7 +577,7 @@ fn eval_trodden(a: &Args) -> Vec<Pixels> {
             }
         }
         let wet = smoothstep(0.05, -0.2, swell) * damp;
-        let tone = clamp01(0.62 + 0.3 * swell + 0.9 * grit + 0.35 * crumb - wet);
+        let tone = clamp01(0.62 + 0.75 * unevenness * swell + 0.9 * grit + 0.35 * crumb - wet);
         [clamp01(height), tone, stone, shade]
     });
     let (dark, light, rock) = (a.color(0), a.color(1), a.color(2));

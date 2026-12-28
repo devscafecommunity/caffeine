@@ -228,6 +228,7 @@ const FLAKES_P: &[ParamSpec] = &[
     float("moss", "Moss in the gaps", 0.0, 1.0, 0.15, 0.01),
     int("seed", "Seed", 0, 9999, 1),
     float("furrows", "Long furrows", 0.0, 1.0, 0.0, 0.01),
+    float("uneven", "Uneven widths", 0.0, 1.0, 0.0, 0.01),
 ];
 
 /// Bark as it grows: plates of dead bark lying over older ones, each broken off along its own edge and lifted at one side.
@@ -236,12 +237,14 @@ fn eval_flakes(a: &Args) -> Vec<Pixels> {
     let (columns, rows, layers) = (a.i(0).max(1), a.i(1).max(1), a.i(2).max(1));
     let (width, long, ragged, lift) = (a.f(3), a.f(4), a.f(5), a.f(6));
     let (fibres, weather, moss) = (a.f(7), a.f(8), a.f(9));
-    let furrows = a.f(11);
+    let (furrows, uneven) = (a.f(11), a.f(12));
     let seed = a.i(10).wrapping_mul(2741).wrapping_add(17);
     let unit = 1.0 / columns as f32;
     let planes = par_fill(a.res, |_, _, u, v| {
         // The whole trunk leans a little one way, then the other.
         let u = u + waves(u, v, (2, 2), 2, seed + 1) * unit * 1.4;
+        // Wide ridges beside narrow ones, widening and closing along the trunk. The push stays below a plate's own width.
+        let u = u + uneven * waves(u, v, ((columns / 3).max(2), 1), 2, seed + 3) * unit * 1.5;
         let fibre = waves(u, v, (columns * 9, rows * 3), 4, seed + 5);
         let grain = waves(u, v, (columns * 14, columns * 12), 3, seed + 7);
         // Broken edges: long bites along the grain and small crumbs.
@@ -470,5 +473,15 @@ mod flake_tests {
         // Narrower plates leave more of the furrow open.
         let low = |h: &[f32]| h.iter().filter(|v| **v < 0.2).count();
         assert!(low(&bake(&[("width", 0.3)])) > low(&bake(&[("width", 1.0)])));
+        // Uneven widths push the plates about, and the picture still closes on itself.
+        let uneven = bake(&[("uneven", 1.0)]);
+        let moved = uneven
+            .iter()
+            .zip(&height)
+            .filter(|(a, b)| (**a - **b).abs() > 0.05);
+        assert!(moved.count() > 128 * 128 / 10);
+        let gap = |x: usize, z: usize| mean(&|y| (uneven[y * 128 + x] - uneven[y * 128 + z]).abs());
+        let steps = (8..120).map(|x| gap(x, x + 1)).sum::<f32>() / 112.0;
+        assert!(gap(127, 0) < steps * 2.0 + 0.02, "{} {steps}", gap(127, 0));
     }
 }

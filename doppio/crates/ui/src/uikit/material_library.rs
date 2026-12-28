@@ -411,7 +411,8 @@ static PRESETS: &[Preset] = &[
         "Earth packed by feet, with grit and stones pressed into it.",
         layer(
             "trodden_soil",
-            &[],
+            // Damp patches repeat with the picture: seen along a path they are a row of blots.
+            &[("damp", 0.0), ("unevenness", 0.2)],
             &[
                 c(0.25, 0.20, 0.155),
                 c(0.44, 0.375, 0.30),
@@ -1486,12 +1487,13 @@ static PRESETS: &[Preset] = &[
         layer(
             "bark_flakes",
             &[
-                ("columns", 18.0),
+                ("columns", 16.0),
                 ("rows", 7.0),
                 ("width", 0.68),
                 ("length", 1.15),
                 ("lift", 0.4),
-                ("furrows", 0.85),
+                ("furrows", 0.7),
+                ("uneven", 0.6),
             ],
             &[
                 c(0.17, 0.13, 0.10),
@@ -1513,13 +1515,13 @@ static PRESETS: &[Preset] = &[
         layer(
             "bark_flakes",
             &[
-                ("columns", 20.0),
-                ("rows", 6.0),
+                ("columns", 22.0),
+                ("rows", 11.0),
                 ("layers", 5.0),
-                ("width", 0.86),
-                ("length", 1.3),
-                ("lift", 0.6),
-                ("weather", 0.2),
+                ("width", 0.8),
+                ("length", 1.05),
+                ("lift", 0.9),
+                ("weather", 0.35),
             ],
             &[
                 c(0.25, 0.18, 0.14),

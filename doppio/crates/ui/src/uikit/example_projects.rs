@@ -28,7 +28,7 @@ pub const EXAMPLES: &[ExampleInfo] = &[ExampleInfo {
                   cameras.",
     systems: "Terrain Generator · Material Generator · Terrain Paint · Terrain Path · Nature Generator · Terrain Vegetation · Sky · Lights · \
               Cameras",
-    version: 19,
+    version: 20,
 }];
 
 #[derive(Serialize, Deserialize)]

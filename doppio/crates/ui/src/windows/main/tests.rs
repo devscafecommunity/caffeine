@@ -9376,7 +9376,7 @@ fn low_poly_crowns_stay_solid_in_a_project_and_twig_atlases_bake() {
     let Some(mut harness) = engine_harness() else {
         return;
     };
-    let root = test_temp_root("nature-lowpoly");
+    let root = test_temp_root("lp");
     harness.app.asset_root_override = Some(root.clone());
     let index = |harness: &Harness, name: &str| {
         harness
