@@ -825,7 +825,7 @@ static PRESETS: &[Preset] = &[
         "Old granite: rounded masses, broken faces, a few long fractures.",
         layer(
             "weathered_rock",
-            &[("chips", 0.6)],
+            &[("chips", 0.6), ("grain", 220.0), ("speckle", 0.35)],
             &[c(0.33, 0.32, 0.31),
                     c(0.60, 0.58, 0.55),
                     c(0.44, 0.38, 0.31),
@@ -1818,6 +1818,123 @@ const ALBEDO: &[(&str, f32, f32)] = &[
     ("Pine Bark", 1.4, 0.85),
 ];
 
+/// The last steps of a natural surface, all of them taken from its own relief: what separates a photograph of bark from a
+/// drawing of it is less the pattern than how each spot of it answers the light.
+#[derive(Debug, Clone, Copy)]
+struct Finish {
+    /// How far edges crumble along the slope of a noise (Slope Blur), in picture widths.
+    chips: f32,
+    /// Fine grain in the relief and the roughness; the colour does not get it.
+    grain: f32,
+    /// How pale worn edges are.
+    wear: f32,
+    /// Roughness of the ridges, polished by wind and touch, and of the hollows, full of dust.
+    roughness: (f32, f32),
+    /// Depth of the shade in the hollows.
+    occlusion: f32,
+    /// How deep the relief is, as a share of the picture's width.
+    depth: f32,
+}
+
+#[rustfmt::skip]
+const FINISHES: &[(&str, Finish)] = &[
+    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 1.6, depth: 0.022 }),
+    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 1.6, depth: 0.014 }),
+    ("Birch Bark", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.45, 0.85), occlusion: 1.2, depth: 0.005 }),
+    ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
+    ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 1.5, depth: 0.035 }),
+    ("Lichen Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.20, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
+    ("Forest Floor", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.48, 0.96), occlusion: 1.5, depth: 0.020 }),
+    ("Dead Grass", Finish { chips: 0.0, grain: 0.02, wear: 0.0, roughness: (0.55, 0.96), occlusion: 1.5, depth: 0.012 }),
+    ("Trodden Path", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.60, 0.97), occlusion: 1.3, depth: 0.012 }),
+];
+
+/// Wires a finish between the raw colour and height and the output. Returns the nodes that carry colour, roughness, height
+/// and occlusion.
+fn add_finish(
+    graph: &mut MaterialGraph,
+    f: &Finish,
+    colour: NodeId,
+    height: NodeId,
+    seed: i32,
+) -> [NodeId; 4] {
+    let seed = (31 + seed).clamp(0, 9999) as f32;
+    let at = |column: f32, row: f32| Point::new(520.0 + column * 250.0, row);
+    let mut relief = height;
+    if f.chips > 0.0 {
+        let slope = math(
+            graph,
+            "perlin_fbm",
+            &[("scale", 20.0), ("octaves", 4.0), ("seed", seed)],
+            at(-1.0, 360.0),
+        );
+        let chipped = math(
+            graph,
+            "slope_blur",
+            &[("intensity", f.chips), ("mode", 1.0)],
+            at(0.0, 160.0),
+        );
+        graph.connect(relief, 0, chipped, 0);
+        graph.connect(slope, 1, chipped, 1);
+        relief = chipped;
+    }
+    let grain = math(
+        graph,
+        "perlin_fbm",
+        &[("scale", 64.0), ("octaves", 5.0), ("seed", seed + 1.0)],
+        at(0.0, 460.0),
+    );
+    let grained = math(graph, "math_lerp", &[("factor", f.grain)], at(1.0, 160.0));
+    graph.connect(relief, 0, grained, 0);
+    graph.connect(grain, 1, grained, 1);
+
+    let (smooth, coarse) = f.roughness;
+    let from_relief = math(
+        graph,
+        "roughness_from_height",
+        &[
+            ("base", (smooth + coarse) * 0.5),
+            ("range", coarse - smooth),
+            ("cavity", 0.15),
+            ("invert", 1.0),
+        ],
+        at(2.0, 60.0),
+    );
+    let rough = math(
+        graph,
+        "math_lerp",
+        &[("factor", f.grain * 4.0)],
+        at(3.0, 60.0),
+    );
+    graph.connect(grained, 0, from_relief, 0);
+    graph.connect(from_relief, 0, rough, 0);
+    graph.connect(grain, 1, rough, 1);
+
+    let shade = math(
+        graph,
+        "ao_multiscale",
+        &[("radius", 0.012), ("intensity", f.occlusion)],
+        at(3.0, 360.0),
+    );
+    graph.connect(grained, 0, shade, 0);
+
+    let mut worn = colour;
+    if f.wear > 0.0 {
+        let edges = math(
+            graph,
+            "edge_wear",
+            &[("width", 0.006), ("amount", f.wear), ("scale", 24.0)],
+            at(2.0, -260.0),
+        );
+        let paler = math(graph, "math_lerp", &[("b_value", 0.62)], at(3.0, -160.0));
+        graph.connect(relief, 0, edges, 0);
+        graph.connect(colour, 0, paler, 0);
+        graph.connect(edges, 0, paler, 2);
+        worn = paler;
+    }
+    [worn, rough, grained, shade]
+}
+
 /// Scales every colour of a graph's patterns by `gain` in linear light.
 fn calibrate(graph: &mut MaterialGraph, layers: &[NodeId], gain: f32, saturation: f32) {
     for node in graph.nodes.iter_mut().filter(|n| layers.contains(&n.id)) {
@@ -2046,15 +2163,33 @@ impl Preset {
             }
             None => colour,
         };
+        let finish = FINISHES.iter().find(|(name, _)| *name == self.name);
+        let (colour, rough, height, occlusion) = match finish {
+            Some((_, finish)) => {
+                let [colour, rough, height, shade] =
+                    add_finish(&mut graph, finish, colour, height, params.seed);
+                (colour, rough, height, Some(shade))
+            }
+            None => (colour, rough, height, None),
+        };
+        let right = match (finish.is_some(), self.vary.is_some()) {
+            (true, _) => 1560.0,
+            (_, true) => 1040.0,
+            _ => 260.0,
+        };
         let output = graph.add_node(
             NodeKind::Output {
                 roughness: 0.5,
                 metallic: self.metallic,
                 height: 0.5,
                 ao: 1.0,
-                options: OutputOptions::default(),
+                options: OutputOptions {
+                    relief_depth: finish
+                        .map_or(OutputOptions::default().relief_depth, |(_, f)| f.depth),
+                    ..OutputOptions::default()
+                },
             },
-            Point::new(if self.vary.is_some() { 1040.0 } else { 260.0 }, -20.0),
+            Point::new(right, -20.0),
         );
         // Pattern ops: 0 = colour, 1 = value (relief).
         graph.connect(base, 0, shade, 0);
@@ -2070,6 +2205,9 @@ impl Preset {
         graph.connect(colour, 0, output, 0);
         graph.connect(rough, 0, output, 1);
         graph.connect(height, 0, output, 3);
+        if let Some(occlusion) = occlusion {
+            graph.connect(occlusion, 0, output, 4);
+        }
         if let Some((_, gain, saturation)) = ALBEDO.iter().find(|(name, ..)| *name == self.name) {
             calibrate(&mut graph, &coloured, *gain, *saturation);
         }
@@ -2210,6 +2348,54 @@ mod varied_tests {
         let mut graph = preset.build(&PresetParams::default());
         graph.resolution = 128;
         crate::uikit::nature::surface::mean_luminance(&graph.bake().unwrap().base)
+    }
+
+    #[test]
+    fn relief_is_as_steep_at_every_resolution_and_follows_its_depth() {
+        let preset = presets().iter().find(|p| p.name == "Oak Bark").unwrap();
+        // The mean lean of the surface, in degrees.
+        let lean = |resolution: u32, depth: Option<f32>| {
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = resolution;
+            for node in &mut graph.nodes {
+                if let (NodeKind::Output { options, .. }, Some(depth)) = (&mut node.kind, depth) {
+                    options.relief_depth = depth;
+                }
+            }
+            let normal = graph.bake().expect("bakes").normal_rgba8(false);
+            let up = |p: &[u8]| (f32::from(p[2]) / 127.5 - 1.0).clamp(0.0, 1.0).acos();
+            normal.chunks(4).map(up).sum::<f32>().to_degrees() / (resolution * resolution) as f32
+        };
+        let (small, large) = (lean(256, None), lean(1024, None));
+        assert!(small > 8.0, "{small}");
+        assert!(
+            large > small * 0.9,
+            "more pixels flatten it: {small} {large}"
+        );
+        assert!(lean(256, Some(0.002)) < small * 0.4);
+    }
+
+    #[test]
+    fn finished_materials_are_smoother_on_the_ridges_than_in_the_hollows() {
+        for (name, _) in FINISHES {
+            let preset = presets().iter().find(|p| p.name == *name).expect(name);
+            let mut graph = preset.build(&PresetParams::default());
+            graph.resolution = 256;
+            let baked = graph.bake().expect("bakes");
+            let mut spots: Vec<(u8, u8)> = baked
+                .height
+                .iter()
+                .copied()
+                .zip(baked.roughness.iter().copied())
+                .collect();
+            spots.sort_unstable();
+            let mean = |part: &[(u8, u8)]| {
+                part.iter().map(|(_, r)| f32::from(*r) / 255.0).sum::<f32>() / part.len() as f32
+            };
+            let fifth = spots.len() / 5;
+            let (hollow, ridge) = (mean(&spots[..fifth]), mean(&spots[spots.len() - fifth..]));
+            assert!(hollow - ridge > 0.06, "{name}: {hollow:.2} {ridge:.2}");
+        }
     }
 
     #[test]

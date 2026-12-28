@@ -5427,10 +5427,10 @@ impl App {
             self.generator_status = Some("Could not write the generated base colour".to_owned());
             return;
         };
-        let Some(height_path) = height_path else {
+        if height_path.is_none() {
             self.generator_status = Some("Could not write the generated height map".to_owned());
             return;
-        };
+        }
         let packed_path = if bits == 16 {
             save16(&packed_name, &packing.packed16(&baked))
         } else {
@@ -5440,32 +5440,17 @@ impl App {
             .join(format!("{stem}_gen_normal.png"))
             .to_string_lossy()
             .to_string();
-        let normal_options = doppio_engine::TextureMapOptions {
-            strength: 1.0,
-            directx: self.material_directx,
-            wrap: true,
-            min_value: 0.0,
-            max_value: 1.0,
-            invert: false,
-            radius: 8,
-        };
-        // An authored Normal input (OpenGL convention) wins over the height-derived one.
+        // An authored Normal input (OpenGL convention) wins over the height-derived one. The height goes in the alpha
+        // channel: the renderer's parallax occlusion mapping reads it from there (no extra texture sampler).
         let authored_normal = baked.normal.is_some();
-        let normal = if let Some(authored) = &baked.normal {
-            let pixels: Vec<u8> = authored.iter().flat_map(|pixel| *pixel).collect();
-            engine
-                .save_texture_rgba(&normal_path, baked.resolution, baked.resolution, &pixels)
-                .is_ok()
-        } else {
-            engine
-                .generate_texture_map(
-                    &height_path,
-                    &normal_path,
-                    doppio_engine::TextureMapKind::Normal,
-                    normal_options,
-                )
-                .is_ok()
-        };
+        let normal = engine
+            .save_texture_rgba(
+                &normal_path,
+                baked.resolution,
+                baked.resolution,
+                &baked.normal_rgba8(self.material_directx),
+            )
+            .is_ok();
         let emissive_name = format!("{stem}_gen_emissive_{suffix}.png");
         let emissive_path = if baked.has_emissive {
             if bits == 16 {
@@ -5476,26 +5461,6 @@ impl App {
         } else {
             None
         };
-        // Depth: store the height in the normal map's alpha channel. The renderer's
-        // parallax occlusion mapping reads it from there (no extra texture sampler).
-        let mut has_depth = false;
-        if normal {
-            if let Ok((width, height, mut pixels)) = engine.load_texture_rgba(&normal_path) {
-                let expected = baked.resolution as usize;
-                if width as usize == expected
-                    && height as usize == expected
-                    && baked.height.len() == expected * expected
-                    && pixels.len() == expected * expected * 4
-                {
-                    for (index, value) in baked.height.iter().enumerate() {
-                        pixels[index * 4 + 3] = *value;
-                    }
-                    has_depth = engine
-                        .save_texture_rgba(&normal_path, width, height, &pixels)
-                        .is_ok();
-                }
-            }
-        }
         let height_range = baked
             .height
             .iter()
@@ -5541,12 +5506,12 @@ impl App {
                     self.material_directx
                 };
                 document.surface.ao_strength = 1.0;
-                if has_depth && has_relief {
+                if has_relief {
                     // Real parallax depth; keep a value the user already tuned.
                     if document.surface.height_scale <= 0.0 {
                         document.surface.height_scale = 0.035;
                     }
-                } else if has_depth {
+                } else {
                     document.surface.height_scale = 0.0;
                 }
             }
@@ -10750,6 +10715,9 @@ fn apply_generator_param(kind: &mut generators::NodeKind, param: material_genera
         }
         (NodeKind::Output { options, .. }, Param::OutputHeightContrast(value)) => {
             options.height_contrast = value.clamp(0.1, 4.0);
+        }
+        (NodeKind::Output { options, .. }, Param::OutputReliefDepth(value)) => {
+            options.relief_depth = value.clamp(0.0, 0.1);
         }
         (NodeKind::TextureOutput { mode }, Param::TextureOutputMode(index)) => {
             *mode = generators::TextureOutputMode::from_index(index);

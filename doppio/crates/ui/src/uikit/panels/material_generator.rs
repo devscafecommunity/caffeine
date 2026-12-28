@@ -77,6 +77,7 @@ pub enum Param {
     OutputAutoHeight(bool),
     OutputNormalizeHeight(bool),
     OutputHeightContrast(f32),
+    OutputReliefDepth(f32),
     /// Texture Output node: index into `TextureOutputMode::ALL`.
     TextureOutputMode(usize),
 }
@@ -141,6 +142,7 @@ impl Param {
             Param::OutputAutoHeight(_) => "auto height",
             Param::OutputNormalizeHeight(_) => "normalise height",
             Param::OutputHeightContrast(_) => "height contrast",
+            Param::OutputReliefDepth(_) => "relief depth",
             Param::TextureOutputMode(_) => "texture output mode",
         }
     }
@@ -204,6 +206,7 @@ impl Param {
             Param::OutputAutoHeight(_) => "output_auto_height".to_owned(),
             Param::OutputNormalizeHeight(_) => "output_normalize_height".to_owned(),
             Param::OutputHeightContrast(_) => "output_height_contrast".to_owned(),
+            Param::OutputReliefDepth(_) => "output_relief_depth".to_owned(),
             Param::TextureOutputMode(_) => "texture_output_mode".to_owned(),
         }
     }
@@ -1718,6 +1721,16 @@ pub(crate) fn properties_panel<'a, Message: Clone + 'a>(
                 0.05,
                 options.height_contrast,
                 Param::OutputHeightContrast,
+            ));
+            body = body.push(parameter_slider(
+                emit.clone(),
+                node_id,
+                "output_relief_depth",
+                "Relief depth (of the width)",
+                0.0..=0.1,
+                0.001,
+                options.relief_depth,
+                Param::OutputReliefDepth,
             ));
             body = body.push(
                 text("Unconnected Height uses the colour's luminance so depth is never flat.")

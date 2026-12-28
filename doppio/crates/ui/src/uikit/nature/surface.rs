@@ -241,22 +241,12 @@ pub fn rock(maps: &MeshMaps, spec: &SurfaceSpec) -> SurfaceMaps {
 pub fn material_maps(baked: &crate::uikit::generators::BakedMaterial) -> SurfaceMaps {
     let res = baked.resolution as usize;
     let wrap = |v: i32| v.rem_euclid(res as i32) as usize;
-    // The picture tiles, so the slopes do not break at the seam.
     let height = |x: i32, y: i32| baked.height[wrap(y) * res + wrap(x)] as f32 / 255.0;
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    // The same slope at every resolution: the height changes less per texel in a bigger picture.
-    let strength = res as f32 / 256.0 * 0.45;
-    let mut normal = Vec::with_capacity(res * res * 4);
+    let normal = baked.normal_rgba8(false);
     let mut orm = Vec::with_capacity(res * res * 4);
     for o in 0..res * res {
         let (x, y) = ((o % res) as i32, (o / res) as i32);
-        let n = normalize([
-            (height(x - 1, y) - height(x + 1, y)) * strength,
-            (height(x, y - 1) - height(x, y + 1)) * strength,
-            1.0,
-        ]);
-        normal.extend(n.map(|v| byte(v * 0.5 + 0.5)));
-        normal.push(baked.height[o]);
         let hollow = 0.5 + 0.5 * smoothstep(0.0, 0.5, height(x, y));
         let occlusion = (baked.ao[o] as f32 / 255.0).min(hollow);
         orm.extend([byte(occlusion), baked.roughness[o], baked.metallic[o], 255]);

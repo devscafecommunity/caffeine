@@ -302,6 +302,9 @@ pub struct OutputOptions {
     pub normalize_height: bool,
     /// Contrast around mid-grey applied after normalising.
     pub height_contrast: f32,
+    /// How deep the relief is from its lowest to its highest point, as a share of the picture's width. The normal map
+    /// follows from it, the same at every resolution.
+    pub relief_depth: f32,
 }
 
 impl Default for OutputOptions {
@@ -310,6 +313,7 @@ impl Default for OutputOptions {
             auto_height: true,
             normalize_height: true,
             height_contrast: 1.0,
+            relief_depth: 0.01,
         }
     }
 }
@@ -1410,7 +1414,7 @@ impl MaterialGraph {
                     ao,
                     options,
                 } => format!(
-                    "node {} {} {} output {} {} {} {} {} {} {}",
+                    "node {} {} {} output {} {} {} {} {} {} {} {}",
                     node.id,
                     node.position.x,
                     node.position.y,
@@ -1420,7 +1424,8 @@ impl MaterialGraph {
                     ao,
                     options.auto_height as i32,
                     options.normalize_height as i32,
-                    options.height_contrast
+                    options.height_contrast,
+                    options.relief_depth
                 ),
                 NodeKind::TextureOutput { mode } => format!(
                     "node {} {} {} texoutput {}",
@@ -1695,6 +1700,10 @@ impl MaterialGraph {
                                         .get(11)
                                         .and_then(|v| v.parse().ok())
                                         .unwrap_or(defaults.height_contrast),
+                                    relief_depth: words
+                                        .get(12)
+                                        .and_then(|v| v.parse().ok())
+                                        .unwrap_or(defaults.relief_depth),
                                 },
                             }
                         }
@@ -1947,6 +1956,7 @@ impl MaterialGraph {
             opacity16,
             has_opacity,
             normal,
+            relief_depth: options.relief_depth,
         })
     }
 
@@ -2993,6 +3003,8 @@ pub struct BakedMaterial {
     /// from the Output's Normal input. `None` means "derive the normal from
     /// `height`".
     pub normal: Option<Vec<[u8; 4]>>,
+    /// `OutputOptions::relief_depth` of the graph.
+    pub relief_depth: f32,
 }
 
 /// Result of baking a Texture Generator graph.
@@ -3053,6 +3065,39 @@ impl PreviewChannel {
 }
 
 impl BakedMaterial {
+    /// The normal map that goes to disk: the authored one, or the slopes of the height at `relief_depth`. Alpha holds the
+    /// height, for parallax. The slope is measured in picture widths, so more pixels add detail and never flatten it.
+    pub fn normal_rgba8(&self, directx: bool) -> Vec<u8> {
+        if let Some(authored) = &self.normal {
+            let with_height = authored.iter().zip(&self.height);
+            return with_height
+                .flat_map(|(p, h)| [p[0], p[1], p[2], *h])
+                .collect();
+        }
+        let res = self.resolution as usize;
+        let wrap = |v: i32| v.rem_euclid(res as i32) as usize;
+        let at = |x: i32, y: i32| f32::from(self.height16[wrap(y) * res + wrap(x)]) / 65535.0;
+        let scale = self.relief_depth * res as f32 / 8.0;
+        let byte = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+        (0..res * res)
+            .flat_map(|index| {
+                let (x, y) = ((index % res) as i32, (index / res) as i32);
+                let column = |x: i32| at(x, y - 1) + 2.0 * at(x, y) + at(x, y + 1);
+                let row = |y: i32| at(x - 1, y) + 2.0 * at(x, y) + at(x + 1, y);
+                let nx = (column(x - 1) - column(x + 1)) * scale;
+                let ny = (row(y - 1) - row(y + 1)) * scale;
+                let length = (nx * nx + ny * ny + 1.0).sqrt();
+                let ny = if directx { -ny } else { ny };
+                [
+                    byte(nx / length),
+                    byte(ny / length),
+                    byte(1.0 / length),
+                    self.height[index],
+                ]
+            })
+            .collect()
+    }
+
     /// RGBA8 pixels of one channel for display. The normal map is the authored
     /// one when present, otherwise derived from the height (strength 2).
     pub fn channel_rgba(&self, channel: PreviewChannel) -> Vec<u8> {
@@ -4309,6 +4354,7 @@ mod tests {
                     auto_height: false,
                     normalize_height: false,
                     height_contrast: 1.0,
+                    relief_depth: 0.01,
                 },
             };
         }
@@ -4935,6 +4981,7 @@ mod tests {
             opacity16: vec![65535],
             has_opacity: false,
             normal: None,
+            relief_depth: 0.01,
         };
         let mut packing = ChannelPacking::default();
         let orm = packing.packed8(&baked);

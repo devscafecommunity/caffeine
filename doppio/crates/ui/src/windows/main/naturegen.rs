@@ -318,8 +318,8 @@ fn leaf_reflectance(name: &str) -> (f32, f32) {
         .map_or((0.10, 0.58), |(_, light, saturation)| (*light, *saturation))
 }
 
-/// Side of the baked library surfaces (bark, ground, rock): 1024 px keeps a trunk sharp up close.
-const SURFACE_RESOLUTION: usize = 1024;
+/// Side of the baked library surfaces (bark, ground, rock): the grain of a trunk seen from a step away needs 2048 px.
+const SURFACE_RESOLUTION: usize = 2048;
 
 /// Whether the picture at `path` is missing or smaller than what this build writes (a 1024 px
 /// square, or the 2048 x 1024 leaf atlas): materials from older builds are rebuilt once.
