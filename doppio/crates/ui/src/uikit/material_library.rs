@@ -1814,7 +1814,7 @@ const ALBEDO: &[(&str, f32, f32)] = &[
     ("Forest Floor", 2.5, 0.7),
     ("Rich Soil", 2.1, 0.85),
     ("Forest Mud", 3.3, 0.85),
-    ("Oak Bark", 1.6, 0.85),
+    ("Oak Bark", 1.25, 0.85),
     ("Pine Bark", 1.4, 0.85),
 ];
 

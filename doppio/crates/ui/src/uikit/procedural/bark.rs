@@ -124,14 +124,17 @@ fn eval_plates(a: &Args) -> Vec<Pixels> {
         // Furrows wander slowly, and their walls are a little ragged.
         let sway = |k: i32| {
             waves(u, v, (4, 3), 2, seed + k) * 0.9
-                + waves(u, v, (columns * 2, columns), 3, seed + k + 3) * 0.2
+                + waves(u, v, (columns * 2, columns), 3, seed + k + 3) * 0.1
         };
         let wu = u + sway(1) * unit * meander;
         let wv = v + sway(21) * unit * meander;
+        // One furrow to a ridge, all the way along the trunk: noise pushes them sideways by less than they stand apart, so they never close into
+        // cells the way the zero lines of plain noise do.
         let long = to_line(
             |x, y| {
-                waves(x, y, (columns, rows), 1, seed + 41)
-                    + 0.22 * waves(x, y, (columns * 2, rows * 3), 1, seed + 43)
+                let push = 1.7 * waves(x, y, (columns / 4 + 1, rows), 1, seed + 41)
+                    + 0.45 * waves(x, y, (columns, rows * 4), 1, seed + 43);
+                (std::f32::consts::PI * (x * columns as f32 + push)).sin() / 3.0
             },
             wu,
             wv,
@@ -144,7 +147,13 @@ fn eval_plates(a: &Args) -> Vec<Pixels> {
             wv,
             unit,
         );
-        let border = long.min(short * 1.3 + 0.05);
+        // Only here and there, and shallower than the long ones.
+        let joins = smoothstep(
+            0.02,
+            0.2,
+            waves(u, v, (columns / 2 + 1, rows * 2), 2, seed + 71),
+        );
+        let border = long.min(short * 1.3 + 0.08 + 0.6 * (1.0 - joins));
         // Deep and wide here, hardly open there.
         let open = furrow * (0.75 + 1.3 * waves(u, v, (5, 4), 2, seed + 81)).max(0.3);
         let ridge = 1.0 - (-(1.9 * border / open.max(0.01)).powf(1.5)).exp();

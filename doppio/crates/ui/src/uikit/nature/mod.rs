@@ -791,13 +791,15 @@ struct Twig<'a> {
     leaf: &'a [(&'a str, f32)],
     variation: f32,
     bark: &'a str,
+    /// How dark the wood is next to its bark material.
+    young: f32,
 }
 
 /// A shoot with leaves turned to the viewer, ready for Bake Card. `foliage` adds the material node of the leaves.
 fn twig(t: Twig, foliage: impl Fn(&mut NatureGraph) -> NodeId) -> NatureGraph {
     let mut g = NatureGraph::new();
     let shoot = g.add_with("shoot", at(0.0, 0.0), t.shoot);
-    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", 5.0)]);
+    let tubes = g.add_with("tubes", at(1.0, 0.0), &[("sides", 5.0), ("young", t.young)]);
     let wood = part(&mut g, 3.0, 0.0, "branches", t.bark);
     chain(&mut g, &[shoot, tubes, wood]);
     let sites = g.add_with("leaf_sites", at(1.0, 1.5), t.sites);
@@ -903,6 +905,7 @@ fn leafy_twig(picture: &'static str, seed: f32) -> NatureGraph {
             ],
             variation: 0.7,
             bark: "Bark · Oak",
+            young: 0.0,
         },
         |g| material_node_at(g, picture, at(2.0, 3.5)),
     )
@@ -921,6 +924,7 @@ fn needle_twig(
             leaf,
             variation: 0.8,
             bark: "Bark · Pine",
+            young: 0.7,
         },
         |g| {
             g.add_with(
@@ -1201,9 +1205,9 @@ pub fn presets() -> Vec<NaturePreset> {
             Quality::Balanced,
             || {
                 needle_twig(
-                    &[("shoots", 18.0), ("shoot_length", 0.62), ("shoot_angle", 52.0), ("bend", 0.15), ("depth", 0.15), ("start", 0.12), ("seed", 2.0)],
-                    &[("arrangement", 0.0), ("density", 520.0), ("angle", 58.0), ("light", 0.6), ("start", 0.02), ("budget", 16000.0), ("face", 1.0), ("seed", 2.0)],
-                    &[("outline", 1.0), ("length", 0.034), ("width", 0.13), ("fold", 0.0), ("droop", 0.1), ("stalk", 0.0)],
+                    &[("shoots", 15.0), ("shoot_length", 0.66), ("shoot_angle", 52.0), ("bend", 0.15), ("depth", 0.3), ("start", 0.1), ("uneven", 0.7), ("seed", 2.0)],
+                    &[("arrangement", 3.0), ("density", 420.0), ("angle", 50.0), ("light", 0.6), ("start", 0.02), ("budget", 16000.0), ("face", 1.0), ("seed", 2.0)],
+                    &[("outline", 1.0), ("length", 0.021), ("width", 0.085), ("fold", 0.0), ("droop", 0.1), ("stalk", 0.0)],
                     [0.19, 0.29, 0.15],
                 )
             },

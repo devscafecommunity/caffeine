@@ -1217,6 +1217,7 @@ const SHOOT_P: &[crate::uikit::procedural::ParamSpec] = &[
     float("depth", "Depth", 0.0, 1.0, 0.35, 0.01),
     float("start", "Bare base", 0.0, 0.9, 0.2, 0.01),
     int("seed", "Seed", 0, 9999, 1),
+    float("uneven", "Uneven side shoots", 0.0, 1.0, 0.0, 0.01),
 ];
 
 fn eval_shoot(a: &Args) -> Vec<Value> {
@@ -1230,6 +1231,7 @@ fn eval_shoot(a: &Args) -> Vec<Value> {
         depth: a.f(6),
         start: a.f(7),
         seed: a.u(8).wrapping_add(a.salt),
+        uneven: a.f(9),
     }))]
 }
 

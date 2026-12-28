@@ -58,6 +58,8 @@ pub struct ShootParams {
     pub depth: f32,
     pub start: f32,
     pub seed: u32,
+    /// How much side shoots differ in length and angle, and how many are missing, 0..1.
+    pub uneven: f32,
 }
 
 /// One shoot standing on the origin with side shoots left and right: the wood of a twig to look at from the front.
@@ -103,6 +105,14 @@ pub fn shoot(p: &ShootParams) -> Skeleton {
         let out = normalize([side, 0.0, p.depth * turns.range(-1.0, 1.0)]);
         let dir = normalize(add(mul(along, angle.cos()), mul(out, angle.sin())));
         let length = p.length * p.shoot_length * (1.0 - 0.65 * t) * turns.range(0.8, 1.15);
+        // Its own dice, so an even shoot stays what it was.
+        let mut odds = Rng::new(p.seed.wrapping_add(409 + k * 37));
+        if odds.next() < p.uneven * 0.25 {
+            continue;
+        }
+        let length = length * (1.0 - p.uneven * 0.65 * odds.next());
+        let stray = mul(odds.direction(), p.uneven * 0.3);
+        let dir = normalize(add(dir, stray));
         branches.push(grow(from, dir, length, radius, mul(along, 0.35), 1));
     }
     Skeleton {
