@@ -193,6 +193,15 @@ float samplePointShadow(samplerCube shadowCube, vec3 worldPos, vec3 lightPos, fl
     return (dist - 0.05 > stored) ? 0.0 : 1.0;
 }
 
+// How much each of the three projections shows. Steep weights: on a slope one picture is seen, not two over each other.
+vec3 projectionWeights(vec3 n) {
+    vec3 w = max(abs(normalize(n)), vec3(0.0001));
+    w *= w;
+    w *= w;
+    w *= w;
+    return w / (w.x + w.y + w.z);
+}
+
 vec3 triplanarSample(sampler2D tex, vec3 localPos, vec3 blend, float tileScale) {
     vec3 scaled = localPos / max(tileScale, 0.1);
     vec3 xProj = texture(tex, scaled.yz).rgb;
@@ -213,13 +222,22 @@ mat2 layerTurn(int slice) {
     return mat2(cos(a), sin(a), -sin(a), cos(a));
 }
 
-vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
-    vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
-    mat2 turn = layerTurn(slice);
+vec3 projectLayer(int slice, vec3 scaled, mat2 turn, vec3 blend) {
     float s = float(slice);
     return texture(uLayerArray, vec3(turn * scaled.yz, s)).rgb * blend.x +
            texture(uLayerArray, vec3(turn * scaled.xz, s)).rgb * blend.y +
            texture(uLayerArray, vec3(turn * scaled.xy, s)).rgb * blend.z;
+}
+
+vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
+    vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
+    mat2 turn = layerTurn(slice);
+    vec3 fine = projectLayer(slice, scaled, turn, blend);
+    // From afar the repeats of one picture line up into a grid: a larger, turned copy of it breaks them up.
+    const mat2 kAside = mat2(0.8, 0.6, -0.6, 0.8);
+    vec3 broad = projectLayer(slice, scaled * 0.23, kAside * turn, blend);
+    float away = smoothstep(10.0, 45.0, length(lights.uCameraPos.xyz - v_worldPos));
+    return mix(fine, broad, 0.55 * away);
 }
 
 // The relief of a layer: xyz the slope it adds, w its height. A picture without an alpha channel has no height.
@@ -302,9 +320,7 @@ vec3 applyDetailVariation(vec3 albedo, vec3 localPos) {
 
 vec3 sampleTerrainAlbedo(vec3 n) {
     const float tileScale = max(terrainMat.uWorldSize.z, 0.1);
-    vec3 blend = abs(normalize(n));
-    blend = max(blend, vec3(0.0001));
-    blend /= (blend.x + blend.y + blend.z);
+    vec3 blend = projectionWeights(n);
     vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
 
     if (terrainMat.uFlags.x > 0.5) {
@@ -328,9 +344,7 @@ vec3 sampleTerrainAlbedo(vec3 n) {
 vec3 sampleTerrainNormal(vec3 n) {
     if (lights.uFlags.y < 0.5) return normalize(n);
     const float tileScale = max(terrainMat.uWorldSize.z, 0.1);
-    vec3 blend = abs(normalize(n));
-    blend = max(blend, vec3(0.0001));
-    blend /= (blend.x + blend.y + blend.z);
+    vec3 blend = projectionWeights(n);
     vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
     vec3 map = triplanarSample(uNormalMap, local, blend, tileScale) * 2.0 - 1.0;
     vec3 T = normalize(v_tangent);
@@ -398,8 +412,7 @@ void main() {
     float hollow = 1.0;
     if (terrainMat.uFlags.z > 0.5) {
         vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
-        vec3 blend = max(abs(n), vec3(0.0001));
-        blend /= blend.x + blend.y + blend.z;
+        vec3 blend = projectionWeights(n);
         Ground ground = sampleLayers(local, blend);
         surfaceAlbedo = applyDetailVariation(ground.albedo, local) * lights.uAlbedo.rgb;
         // The relief is in terrain space; its slope leans the ground's own normal.

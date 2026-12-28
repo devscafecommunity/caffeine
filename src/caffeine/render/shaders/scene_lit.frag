@@ -975,8 +975,10 @@ void main() {
         s.albedo = mix(vec3(luma), s.albedo, 0.72) * 1.3;
         s.roughness = max(s.roughness, 0.78);
     }
-    // A leaf is one sheet seen from both sides: the side in view is the one to light.
-    if (lights.uFoliage.x > 0.0 && dot(s.n, s.v) < 0.0) s.n = -s.n;
+    // A leaf is one sheet seen from both sides: the side in view is the one to light. So is everything cut out of a
+    // picture, whether light gets through it or not: a dry leaf lit from its far side only mirrors the sky.
+    bool sheet = lights.uFoliage.x > 0.0 || int(lights.uMaterialFlags.x + 0.5) == 1;
+    if (sheet && dot(s.n, s.v) < 0.0) s.n = -s.n;
     s.transmission *= 1.0 - waterFoam;
     s.sheen = max(lights.uSheen.rgb, vec3(0.0));
     s.sheenRoughness = clamp(lights.uSheen.a, 0.0, 1.0);
