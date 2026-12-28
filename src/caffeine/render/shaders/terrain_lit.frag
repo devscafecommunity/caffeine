@@ -748,6 +748,6 @@ void main() {
     // D_t excludes the ambient/IBL term accumulated at the start.
     gAlbedo = vec4(max(surfaceAlbedo, vec3(0.0)), 1.0);
     gNormalMaterial = vec4(octEncode(n), roughness, 0.0);
-    gDirect = vec4(max(color - ambient * surfaceAlbedo, vec3(0.0)), 1.0);
+    gDirect = vec4(max(color - ambient * surfaceAlbedo, vec3(0.0)), 0.0);  // a: no reflection to trace
     outColor = vec4(max(color + mirrored, vec3(0.0)), 1.0);
 }

@@ -87,6 +87,16 @@ struct PostFogLight {
     Vec4 areaColor[kMaxLamps];
 };
 
+/// Photon's voxels and the sky, for the reflections of what is not on the screen.
+struct PostReflections {
+    RHI::Texture* voxels = nullptr;  ///< nullptr = the passes do not run
+    RHI::Texture* radiance[3] = {};
+    Vec4 levels[4];                  ///< xyz origin, w cell size
+    RHI::Texture* environment = nullptr;
+    f32 exposure = 0.0f;
+    f32 lastLod = 0.0f;
+};
+
 /// What the scene pass produced for one view, plus where the display image goes.
 struct PostProcessInputs {
     RHI::Texture* sceneColor = nullptr;  ///< RGBA16F linear HDR
@@ -118,7 +128,7 @@ struct PostProcessInputs {
     RHI::Texture* gbufferAlbedo = nullptr;
     /// RGBA8: rg = octahedral world normal, b = roughness, a = metallic.
     RHI::Texture* gbufferNormalMaterial = nullptr;
-    /// RGBA16F: D_t = direct diffuse + emissive (no IBL/SSR).
+    /// RGBA16F: D_t = direct diffuse + emissive (no IBL/SSR), a = share of the pixel left to the traced reflections.
     RHI::Texture* gbufferDirect = nullptr;
     /// Cascade-0 SH atlas produced by PhotonCascades (nullptr → screen fallback).
     /// Layout: 2×2 RGBA16F texels per probe, `photonGridW × photonGridH` probes.
@@ -131,6 +141,7 @@ struct PostProcessInputs {
     RHI::Texture* photonS = nullptr;
     /// S(t-1), when valid: the resolve averages it into this frame (nullptr after a cut or a resize).
     RHI::Texture* photonSPrev = nullptr;
+    PostReflections reflections;
     /// Weight of the present frame in the resolve's temporal average (high while the scene changes).
     f32 photonTemporalWeight = 0.15f;
 };
@@ -149,6 +160,7 @@ public:
     bool init(RHI::RenderDevice* device);
     void shutdown();
     bool ready() const { return m_ready; }
+    bool canReflect() const { return m_reflect && m_reflectApply; }
 
     /// Tone maps `inputs.sceneColor` into `inputs.output`. Call outside a render pass.
     void execute(RHI::CommandBuffer* cmd, const ECS::PostProcessComponent& settings,
@@ -177,6 +189,7 @@ private:
         RHI::Texture* ao = nullptr;
         RHI::Texture* aoBlur = nullptr;
         RHI::Texture* fogLight = nullptr;
+        RHI::Texture* reflect = nullptr;
         RHI::Texture* luminance = nullptr;
         u32 luminanceMips = 0;
         RHI::Texture* adapted[2] = {nullptr, nullptr};
@@ -230,6 +243,8 @@ private:
     RHI::Pipeline* m_ssao = nullptr;
     RHI::Pipeline* m_ssaoBlur = nullptr;
     RHI::Pipeline* m_fogLight = nullptr;
+    RHI::Pipeline* m_reflect = nullptr;
+    RHI::Pipeline* m_reflectApply = nullptr;
     RHI::Pipeline* m_dof = nullptr;
     RHI::Pipeline* m_motionBlur = nullptr;
     RHI::Pipeline* m_taa = nullptr;

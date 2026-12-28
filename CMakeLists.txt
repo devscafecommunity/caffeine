@@ -260,6 +260,8 @@ else()
                 "post_ssao_frag|fragment|post_ssao.frag"
                 "post_ssao_blur_frag|fragment|post_ssao_blur.frag"
                 "post_fog_light_frag|fragment|post_fog_light.frag"
+                "post_reflect_frag|fragment|post_reflect.frag"
+                "post_reflect_apply_frag|fragment|post_reflect_apply.frag"
                 "post_dof_frag|fragment|post_dof.frag"
                 "post_motion_blur_frag|fragment|post_motion_blur.frag"
                 "post_composite_frag|fragment|post_composite.frag"

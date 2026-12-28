@@ -400,6 +400,7 @@ private:
         f32 ssrMaxRoughness = 0.0f;
         u32 ssrSteps = 0;
         f32 ssrMaxDistance = 0.0f;
+        bool photonReflects = false;  ///< the post stack traces the reflections (PhotonGIComponent::reflections)
         bool opaqueCopyBound = false;
         /// Cube faces must not cycle: that would discard the faces already rendered.
         bool cycleTargets = true;

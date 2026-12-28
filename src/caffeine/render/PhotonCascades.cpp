@@ -194,7 +194,7 @@ bool PhotonCascades::init(RHI::RenderDevice* device) {
             desc.threadCountX = 8;
             desc.threadCountY = 8;
             desc.threadCountZ = 1;
-            desc.numSamplers = 2;
+            desc.numSamplers = 3;
             desc.numReadwriteStorageTextures = 3;
             desc.numUniformBuffers = 1;
             m_injectPipeline = device->createComputePipeline(desc);
@@ -533,8 +533,10 @@ struct InjectUBO {
     Vec4 areaRight[PhotonLights::kMaxArea];
     Vec4 areaUp[PhotonLights::kMaxArea];
     Vec4 areaColor[PhotonLights::kMaxArea];
+    f32  sunVP[4][16];
+    Vec4 sunShadow;  // cascades (0 = none)
 };
-static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3 + 16),
+static_assert(sizeof(InjectUBO) == 176 + 16 * (1 + 2 + 2 + 8 + 8 + 4 + 4 + 4 + 3 + 16 + 17),
               "InjectUBO must match the GLSL std140 layout");
 
 }  // namespace
@@ -953,9 +955,12 @@ bool PhotonCascades::dispatchInject(RHI::CommandBuffer* cmd, f32 skyIntensity) {
     RHI::Texture* storage[3] = {m_voxelRadiance[0], m_voxelRadiance[1], m_voxelRadiance[2]};
     cmd->beginComputePass(storage, 3);
     cmd->bindComputePipeline(m_injectPipeline);
-    RHI::Texture* textures[2] = {m_voxelAlbedo, m_probeSH};
-    RHI::Sampler* samplers[2] = {m_point, m_point};
-    cmd->bindComputeTextures(textures, samplers, 0, 2);
+    const bool sunMap = m_lights.sunShadow && m_lights.sunCascades > 0;
+    ubo.sunShadow = Vec4(sunMap ? static_cast<f32>(m_lights.sunCascades) : 0.0f, 0.0f, 0.0f, 0.0f);
+    for (u32 i = 0; i < 4; ++i) std::memcpy(ubo.sunVP[i], m_lights.sunVP[i].data(), sizeof(ubo.sunVP[i]));
+    RHI::Texture* textures[3] = {m_voxelAlbedo, m_probeSH, sunMap ? m_lights.sunShadow : m_voxelAlbedo};
+    RHI::Sampler* samplers[3] = {m_point, m_point, m_point};
+    cmd->bindComputeTextures(textures, samplers, 0, 3);
     cmd->pushComputeUniformData(0, &ubo, sizeof(ubo));
     cmd->dispatch(ceilDiv(2048u, 8u), ceilDiv(512u, 8u), 1u);
     cmd->endComputePass();
@@ -1058,6 +1063,7 @@ bool PhotonCascades::execute(RHI::CommandBuffer* cmd, RHI::Texture* depth, RHI::
                 mixInto(inputs, &m_lights.spotColor[i], sizeof(Vec4));
             }
             mixInto(inputs, &m_lights.areaCount, sizeof(u32));
+            mixInto(inputs, &m_lights.sunCascades, sizeof(u32));
             for (u32 i = 0; i < m_lights.areaCount; ++i) {
                 mixInto(inputs, &m_lights.areaCentre[i], sizeof(Vec4));
                 mixInto(inputs, &m_lights.areaRight[i], sizeof(Vec4));

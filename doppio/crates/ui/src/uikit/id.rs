@@ -249,6 +249,7 @@ pub const PHOTON_INTENSITY: UiId = UiId::fixed("photon.lighting.intensity");
 pub const PHOTON_BOUNCE_GAIN: UiId = UiId::fixed("photon.lighting.bounce_gain");
 pub const PHOTON_SKY: UiId = UiId::fixed("photon.lighting.sky");
 pub const PHOTON_AMBIENT: UiId = UiId::fixed("photon.lighting.ambient");
+pub const PHOTON_REFLECTIONS: UiId = UiId::fixed("photon.lighting.reflections");
 pub const PHOTON_RADIUS: UiId = UiId::fixed("photon.lighting.radius");
 pub const PHOTON_VOXEL_SKINNED: UiId = UiId::fixed("photon.voxels.skinned");
 pub const PHOTON_VOXEL_CUTOUT: UiId = UiId::fixed("photon.voxels.cutout");
@@ -1504,6 +1505,11 @@ pub const CATALOG: &[UiMeta] = &[
         id: PHOTON_AMBIENT,
         description: "Extra ambient bounce added to the sky fallback.",
         kind: "slider",
+    },
+    UiMeta {
+        id: PHOTON_REFLECTIONS,
+        description: "Surfaces mirror the lit scene, also what is off the screen, instead of the probes and the sky.",
+        kind: "checkbox",
     },
     UiMeta {
         id: PHOTON_RADIUS,

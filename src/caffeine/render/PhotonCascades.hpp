@@ -138,6 +138,11 @@ struct PhotonLights {
     /// shaders do: x strength (0 = none), y coverage, z density / xyz wind offset of the noise, w base altitude /
     /// xyz direction toward the sun, w top altitude. All zero = the sun is not shaded.
     Vec4 cloudShadow[3];
+    /// The shadow atlas of the first directional light (nullptr = march the voxels instead). It is far finer than the
+    /// voxels, which close a narrow window or a gap in a roof.
+    RHI::Texture* sunShadow = nullptr;
+    u32 sunCascades = 0;
+    Mat4 sunVP[4];
 };
 
 class PhotonCascades {

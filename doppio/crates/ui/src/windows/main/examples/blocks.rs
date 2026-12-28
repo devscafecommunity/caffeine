@@ -48,6 +48,17 @@ pub(super) fn new_material(paint: Paint) -> Vec<Act> {
     acts
 }
 
+/// The open material as a polished one: `metallic` 0 or 1, saved again.
+pub(super) fn polish(metallic: f32, roughness: f32) -> Vec<Act> {
+    use material::Edit;
+    vec![
+        mix(Edit::Metallic(metallic)),
+        mix(Edit::Roughness(roughness)),
+        mix(Edit::Reflectance(0.04)),
+        mix(Edit::Save),
+    ]
+}
+
 pub(super) fn transform(kind: usize, values: [f32; 3]) -> impl Iterator<Item = Act> {
     values.into_iter().enumerate().map(move |(axis, value)| {
         send(Message::Inspector(inspector::Edit::TransformText {
@@ -60,8 +71,13 @@ pub(super) fn transform(kind: usize, values: [f32; 3]) -> impl Iterator<Item = A
 
 /// A cube of the palette, sized in the Inspector, with the open material. `group` is its name prefix and place along x.
 pub(super) fn build(group: (&str, f32), block: &Block) -> Vec<Act> {
+    shape("Cube", group, block)
+}
+
+/// The same with another shape of the palette.
+pub(super) fn shape(label: &'static str, group: (&str, f32), block: &Block) -> Vec<Act> {
     let mut acts = vec![
-        prefab("Cube"),
+        prefab(label),
         rename(&format!("{} · {}", group.0, block.name)),
     ];
     let [x, y, z] = block.at;

@@ -43,9 +43,9 @@ pub const EXAMPLES: &[ExampleInfo] = &[
         key: "sun_hall",
         name: "Sun Hall",
         description: "A hall with a low sun through tall windows and a slatted roof, haze in the air and a lamp in the dark \
-                      end: the place to judge light rays and fog.",
+                      end: the place to judge light rays, fog and reflections.",
         systems: "Material · Inspector · Environment · Photon · Performance · Cameras",
-        version: 1,
+        version: 2,
     },
 ];
 

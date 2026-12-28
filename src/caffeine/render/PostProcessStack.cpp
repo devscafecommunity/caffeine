@@ -47,6 +47,17 @@ struct BlurUBO {
     Vec4f texel;
 };
 
+/// Must match ReflectUBO in post_reflect.frag.
+struct ReflectUBO {
+    float viewProj[16];
+    float invViewProj[16];
+    Vec4f camera;
+    Vec4f proj;
+    Vec4 levels[4];
+    Vec4f sky;
+    Vec4f skyLod;
+};
+
 /// Must match FogLightUBO in post_fog_light.frag.
 struct FogLightUBO {
     float invViewProj[16];
@@ -252,6 +263,8 @@ bool PostProcessStack::init(RHI::RenderDevice* device) {
     m_bloomUp = createPass(frag(BuiltinShader::PostBloomUpFragment, 1), kHdr, true);
     m_ssao = createPass(frag(BuiltinShader::PostSsaoFragment, 1), kHdr, false);
     m_ssaoBlur = createPass(frag(BuiltinShader::PostSsaoBlurFragment, 1), kHdr, false);
+    m_reflect = createPass(frag(BuiltinShader::PostReflectFragment, 9), kHdr, false);
+    m_reflectApply = createPass(frag(BuiltinShader::PostReflectApplyFragment, 6), kHdr, false);
     m_fogLight = createPass(frag(BuiltinShader::PostFogLightFragment, 4), kHdr, false);
     m_dof = createPass(frag(BuiltinShader::PostDofFragment, 2), kHdr, false);
     m_motionBlur = createPass(frag(BuiltinShader::PostMotionBlurFragment, 2), kHdr, false);
@@ -286,7 +299,7 @@ void PostProcessStack::shutdown() {
     if (m_device) {
         for (ViewResources& view : m_views) releaseView(view);
         RHI::Pipeline* pipelines[] = {m_luminance, m_adapt, m_bloomPrefilter, m_bloomDown,
-                                      m_bloomUp, m_ssao, m_ssaoBlur, m_fogLight, m_dof, m_motionBlur,
+                                      m_bloomUp, m_ssao, m_ssaoBlur, m_fogLight, m_reflect, m_reflectApply, m_dof, m_motionBlur,
                                       m_taa, m_photon, m_photonResolve, m_composite, m_fxaa};
         for (RHI::Pipeline* p : pipelines) {
             if (p) m_device->destroyPipeline(p);
@@ -306,7 +319,7 @@ void PostProcessStack::shutdown() {
     m_neutralLut = nullptr;
     m_vertex = nullptr;
     m_luminance = m_adapt = m_bloomPrefilter = m_bloomDown = m_bloomUp = nullptr;
-    m_ssao = m_ssaoBlur = m_fogLight = m_dof = m_motionBlur = m_taa = m_composite = m_fxaa = nullptr;
+    m_ssao = m_ssaoBlur = m_fogLight = m_reflect = m_reflectApply = m_dof = m_motionBlur = m_taa = m_composite = m_fxaa = nullptr;
     m_linear = nullptr;
     m_point = nullptr;
     m_device = nullptr;
@@ -351,6 +364,7 @@ void PostProcessStack::releaseView(ViewResources& view) {
     drop(view.ao);
     drop(view.aoBlur);
     drop(view.fogLight);
+    drop(view.reflect);
     drop(view.luminance);
     drop(view.adapted[0]);
     drop(view.adapted[1]);
@@ -548,6 +562,46 @@ void PostProcessStack::execute(RHI::CommandBuffer* cmd, const ECS::PostProcessCo
                 runPass(cmd, m_photonResolve, target, w, h, tex, 6, &ubo, sizeof(ubo),
                         false, inputs.photonS);
                 source = target;
+            }
+            const PostReflections& mirror = inputs.reflections;
+            const u32 halfW = (w + 1) / 2;
+            const u32 halfH = (h + 1) / 2;
+            if (mirror.voxels && inputs.gbufferDirect && canReflect() && ensure(view->reflect, halfW, halfH, kHdr)) {
+                CF_GPU_SCOPE(cmd, "Post::reflections");
+                constexpr f32 kSmallestShare = 0.004f;  // less than one step of the display at white
+                ReflectUBO ubo{};
+                std::memcpy(ubo.viewProj, inputs.viewProj.data(), sizeof(ubo.viewProj));
+                std::memcpy(ubo.invViewProj, invViewProj.data(), sizeof(ubo.invViewProj));
+                ubo.camera = {inputs.cameraPos.x, inputs.cameraPos.y, inputs.cameraPos.z, kSmallestShare};
+                ubo.proj = {inputs.proj(2, 2), inputs.proj(2, 3), 30.0f, 0.0f};
+                std::copy_n(mirror.levels, 4, ubo.levels);
+                const f32 sky = std::max(inputs.photon.skyIntensity, 0.0f);
+                ubo.sky = {ECS::kPhotonSkyRadiance[0] * inputs.photonSkyTint.x * sky,
+                           ECS::kPhotonSkyRadiance[1] * inputs.photonSkyTint.y * sky,
+                           ECS::kPhotonSkyRadiance[2] * inputs.photonSkyTint.z * sky,
+                           mirror.environment ? mirror.exposure : 0.0f};
+                ubo.skyLod = {mirror.lastLod, 0.0f, 0.0f, 0.0f};
+                const PassTexture rays[9] = {{source, false},
+                                             {inputs.sceneDepth, true},
+                                             {inputs.gbufferNormalMaterial, true},
+                                             {inputs.gbufferDirect, true},
+                                             {mirror.voxels, true},
+                                             {mirror.radiance[0], true},
+                                             {mirror.radiance[1], true},
+                                             {mirror.radiance[2], true},
+                                             {mirror.environment ? mirror.environment : source, false}};
+                runPass(cmd, m_reflect, view->reflect, halfW, halfH, rays, 9, &ubo, sizeof(ubo));
+
+                RHI::Texture* mirrored = nextTemp();
+                const Vec4f terms{inputs.proj(2, 2), inputs.proj(2, 3), kSmallestShare, 0.0f};
+                const PassTexture apply[6] = {{source, true},
+                                              {inputs.sceneDepth, true},
+                                              {inputs.gbufferNormalMaterial, true},
+                                              {inputs.gbufferDirect, true},
+                                              {inputs.gbufferAlbedo, true},
+                                              {view->reflect, true}};
+                runPass(cmd, m_reflectApply, mirrored, w, h, apply, 6, &terms, sizeof(terms));
+                source = mirrored;
             }
         } else if (m_photon) {
             CF_GPU_SCOPE(cmd, "Post::photon");

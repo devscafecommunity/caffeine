@@ -718,6 +718,11 @@ vec3 specularRadiance(vec3 R, float roughness) {
     return radiance;
 }
 
+// The share of this pixel that is reflection, left to post_reflect.frag when Photon traces it (0 = nothing left).
+float gReflectShare = 0.0;
+
+bool photonReflects() { return lights.uAreaCount.y > 0.5 && lights.uWater.x < 0.5 && int(lights.uMaterialFlags.x) != 2; }
+
 void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     // Diffuse IBL (sky as fill light) is gated by uIblParams.y.
     // Specular IBL (metals reflecting the sky / probes) stays on whenever an
@@ -725,8 +730,9 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     bool diffuseIbl = lights.uIblParams.y > 0.5;
     float specAmt = max(lights.uIblColor.a, 0.0);
     bool envBound = lights.uExtra.z > 0.0 || lights.uIblParams.z > 0.5;
-    if (!diffuseIbl && specAmt <= 0.0) return;
-    if (!diffuseIbl && !envBound) return;
+    bool traced = photonReflects();
+    if (!diffuseIbl && specAmt <= 0.0 && !traced) return;
+    if (!diffuseIbl && !envBound && !traced) return;
 
     float NoV = max(dot(s.n, s.v), 1e-4);
     vec3 R = reflect(-s.v, s.n);
@@ -750,7 +756,15 @@ void applyIbl(Surface s, inout vec3 diffuseOut, inout vec3 specularOut) {
     float specOcclusion =
         clamp(pow(NoV + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     vec3 spec = vec3(0.0);
-    if (specAmt > 0.0 && (diffuseIbl || envBound)) {
+    if (traced) {
+        // A coat keeps the reflection it had: the G-buffer holds one roughness, the base's.
+        float Fc = s.clearcoat > 0.0 ? (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * s.clearcoat : 0.0;
+        gReflectShare = dot(specWeight, vec3(0.2126, 0.7152, 0.0722)) * specOcclusion * (1.0 - Fc);
+        diffuse *= 1.0 - Fc;
+        if (Fc > 0.0 && envBound) {
+            spec = Fc * specularRadiance(reflect(-s.v, normalize(v_normal)), s.clearcoatRoughness) * specAmt * specOcclusion;
+        }
+    } else if (specAmt > 0.0 && (diffuseIbl || envBound)) {
         spec = specWeight * specularRadiance(R, s.roughness) * specAmt * specOcclusion;
         if (s.clearcoat > 0.0) {
             float Fc = (0.04 + 0.96 * pow(1.0 - NoV, 5.0)) * s.clearcoat;
@@ -904,7 +918,7 @@ void writePhotonGBuffer(vec3 albedo, vec3 normal, float roughness, float metalli
     gAlbedo = vec4(max(albedo, vec3(0.0)), 1.0);
     gNormalMaterial = vec4(octEncode(normal), clamp(roughness, 0.0, 1.0),
                            clamp(metallic, 0.0, 1.0));
-    gDirect = vec4(max(direct, vec3(0.0)), 1.0);
+    gDirect = vec4(max(direct, vec3(0.0)), gReflectShare);
 }
 
 // ---- water look: procedural ripple detail and foam breakup (no textures)
@@ -1187,6 +1201,7 @@ void main() {
     // height cavity so crevices stay dark even under pure sky light.
     diffuse = diffuseBeforeIbl + (diffuse - diffuseBeforeIbl) * microAo;
     specular = specularBeforeIbl + (specular - specularBeforeIbl) * microAo;
+    gReflectShare *= microAo;
     if (s.translucency > 0.0) {
         // The sky lights a leaf from both sides: what falls on the far one comes through. It is the scene's own sky, so
         // leaves keep the level of the ground and the bark next to them, and go dark at night.

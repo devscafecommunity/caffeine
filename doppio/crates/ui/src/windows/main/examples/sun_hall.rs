@@ -1,7 +1,7 @@
 //! The Sun Hall: a hall open to a low sun through a row of tall windows and a slatted roof, with haze in the air and one
 //! lamp in the dark end. The place to judge light rays, fog and shadows.
 
-use super::blocks::{block, build, new_material, transform, Block, Paint};
+use super::blocks::{block, build, new_material, polish, shape, transform, Block, Paint};
 use super::{field, prefab, rename, rotate, send, step, Act, Message, Step};
 use crate::uikit::panels::{environment, performance, photon};
 use doppio_engine::{Camera, FieldValue};
@@ -14,6 +14,17 @@ const STONE: Paint = Paint {
 const WOOD: Paint = Paint {
     name: "Sun Hall Wood",
     rgb: [0.36, 0.23, 0.14],
+    glow: 0.0,
+};
+
+const METAL: Paint = Paint {
+    name: "Sun Hall Metal",
+    rgb: [0.95, 0.93, 0.88],
+    glow: 0.0,
+};
+const TILES: Paint = Paint {
+    name: "Sun Hall Tiles",
+    rgb: [0.3, 0.29, 0.28],
     glow: 0.0,
 };
 
@@ -107,6 +118,15 @@ pub(super) fn steps() -> Vec<Step> {
     let mut wood = new_material(WOOD);
     wood.extend(roof().iter().flat_map(|b| build(HALL, b)));
 
+    let mut mirrors = new_material(METAL);
+    mirrors.extend(polish(1.0, 0.05));
+    let ball = block("Metal Ball", [-1.6, 1.7, -3.0], [1.4, 1.4, 1.4], 0.0);
+    mirrors.extend(shape("Sphere", HALL, &ball));
+    mirrors.extend(new_material(TILES));
+    mirrors.extend(polish(0.0, 0.12));
+    let tiles = block("Tiles", [0.0, 0.01, 0.0], [9.0, 0.02, LENGTH], 0.0);
+    mirrors.extend(build(HALL, &tiles));
+
     let mut sun = vec![prefab("Directional Light"), rename("Low Sun")];
     sun.extend(rotate([-35.0, 80.0, 0.0]));
     sun.push(field("Light", "Intensity", FieldValue::F32(6.0)));
@@ -124,12 +144,19 @@ pub(super) fn steps() -> Vec<Step> {
     vec![
         step("build the walls and the floor", stone),
         step("build the roof", wood),
+        step("lay polished tiles and a metal ball", mirrors),
         step("set a low sun", sun),
         step("hang a lamp in the dark end", lamp),
         step("fill the air with haze", haze()),
         step(
-            "turn on Photon",
-            vec![send(Message::Photon(photon::Edit::Add))],
+            "turn on Photon and its reflections",
+            vec![
+                send(Message::Photon(photon::Edit::Add)),
+                send(Message::Photon(photon::Edit::Flag(
+                    photon::Flag::Reflections,
+                    true,
+                ))),
+            ],
         ),
         step(
             "turn on shadows in the Performance panel",

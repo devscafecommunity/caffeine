@@ -1938,6 +1938,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
     }
     const usize areaCount = std::min(lighting.lights.areas.size(), kMaxAreaLights);
     base.areaCount[0] = static_cast<f32>(areaCount);
+    base.areaCount[1] = pass.photonReflects ? 1.0f : 0.0f;
     for (usize i = 0; i < areaCount; ++i) {
         const auto& a = lighting.lights.areas[i];
         const Vec3 c = srgbToLinear(Vec3(a.color.x, a.color.y, a.color.z)) * a.intensity;
@@ -2269,6 +2270,10 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 probeTex = probe.cube;
                 lights.iblParams[2] = 1.0f;
                 lights.projParams[2] = static_cast<f32>(probe.mipLevels > 0 ? probe.mipLevels - 1 : 0);
+                // A small object sits at the centre of its probe, whose picture is sharper than Photon's voxels. On a
+                // floor or a wall that picture is out of place: there Photon traces.
+                constexpr f32 kSmallObject = 4.0f;  // metres, corner to corner
+                if (draw.hasAabb && (draw.aabbMax - draw.aabbMin).length() < kSmallObject) lights.areaCount[1] = 0.0f;
             }
         }
 
@@ -4823,6 +4828,11 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         pass.ssrMaxDistance = std::max(opts.features.ssrMaxDistance, 1.0f);
     }
 
+    pass.photonReflects = photon.enabled && photon.reflections && photon.quality != ECS::PhotonQuality::Off &&
+                          photon.path == ECS::PhotonPath::ComputeC0 && !opts.wireframeMeshes && view->gbuffer.valid() &&
+                          std::abs(camera.proj(3, 2)) > 0.5f && m_post.canReflect() &&
+                          photonViewFor(viewId).cascades.ready();
+
     RHI::Texture* hdr = view->color[view->current];
     RHI::Texture* depth = view->depth[view->current];
     const u32 drawn = renderSceneHdr(cmd, world, camera, hdr, depth, sceneW, sceneH, projectRoot,
@@ -4883,6 +4893,11 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
                 lights.areaColor[lights.areaCount++] = Vec4(c.x, c.y, c.z, 0.0f);
             }
             areaLights = gi.lights.areas;
+            if (m_directionalShadows.valid(0)) {
+                lights.sunShadow = m_directionalShadows.texture(0);
+                lights.sunCascades = m_directionalShadows.cascadeCount(0);
+                for (u32 i = 0; i < lights.sunCascades; ++i) lights.sunVP[i] = m_directionalShadows.cascadeVP(0, i);
+            }
             {
                 // The clouds' shadow on the sun, so what bounces off the ground follows it (the near field already
                 // does: it reads the forward pass's direct light).
@@ -4997,6 +5012,17 @@ u32 GpuSceneRenderer::renderWithCamera(RHI::CommandBuffer* cmd, ECS::World& worl
         in.photonS = photonSH ? view->sBuffer[view->sIndex ^ 1] : nullptr;
         in.photonSPrev = photonSH ? feedbackPrev : nullptr;
         in.photonTemporalWeight = giTemporalWeight;
+        if (pass.photonReflects && photonSH) {
+            in.reflections.voxels = m_pv->cascades.voxelAlbedo();
+            for (u32 axis = 0; axis < 3; ++axis) in.reflections.radiance[axis] = m_pv->cascades.voxelRadiance(axis);
+            for (u32 level = 0; level < 4; ++level) {
+                const Vec3 origin = m_pv->cascades.farClipOrigin(level);
+                in.reflections.levels[level] = Vec4(origin.x, origin.y, origin.z, m_pv->cascades.farCellSize(level));
+            }
+            in.reflections.environment = m_environmentExposure > 0.0f ? m_environment.texture() : nullptr;
+            in.reflections.exposure = m_environmentExposure * m_weather.skyScale;
+            in.reflections.lastLod = static_cast<f32>(std::max(m_environment.mipCount(), 1u) - 1u);
+        }
         if (post.colorLut.path[0] != '\0') {
             in.lutFile = Assets::MeshCache::resolveTexturePath(post.colorLut.path, projectRoot);
         }

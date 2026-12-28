@@ -3227,6 +3227,7 @@ fn photon_json(app: &App) -> Value {
             "voxel_cutout": settings.voxel_cutout,
             "voxel_terrain": settings.voxel_terrain,
             "full_rebuilds": settings.full_rebuilds,
+            "reflections": settings.reflections,
         },
         "stats": stats.map(|s| json!({
             "objects": s.objects,
@@ -3252,6 +3253,7 @@ pub(super) fn photon_edit(field: &str, value: &Value) -> Result<photon_panel::Ed
         Flag::VoxelCutout,
         Flag::VoxelTerrain,
         Flag::FullRebuilds,
+        Flag::Reflections,
     ] {
         if same(which.field()) {
             let on = value

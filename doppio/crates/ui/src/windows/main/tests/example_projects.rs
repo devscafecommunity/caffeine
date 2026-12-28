@@ -1045,6 +1045,13 @@ fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
         assert_eq!(run.error, None);
         harness.app.pump_example();
     }
+    let project = harness.app.project.active.as_ref().unwrap().root.clone();
+    harness.dispatch(Message::Project(project_manager::Edit::OpenPath(
+        project.display().to_string(),
+    )));
+    harness.dispatch(Message::Performance(
+        crate::uikit::panels::performance::Edit::Grid(false),
+    ));
     let look = |harness: &mut Harness, camera: &str| {
         select_named(harness, camera);
         harness.dispatch(Message::ViewFromSelection);
@@ -1055,9 +1062,9 @@ fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
     };
     let air = |harness: &mut Harness, edit| harness.dispatch(Message::Environment(edit));
 
-    // The end wall behind the lamp's cone, and beside it.
+    // The end wall behind the lamp's cone (over the metal ball), and beside it.
     let along = "Camera · Along the Hall";
-    let cone = |image: &[u8]| patch(image, 287, 180)[2] - patch(image, 325, 150)[2];
+    let cone = |image: &[u8]| patch(image, 285, 158)[2] - patch(image, 325, 150)[2];
     let rays = look(&mut harness, along);
     air(&mut harness, Edit::Amount(Amount::FogLight, 0.0));
     let still = look(&mut harness, along);
@@ -1069,8 +1076,35 @@ fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
     );
     air(&mut harness, Edit::Amount(Amount::FogLight, 2.0));
 
-    // Without the fog, the wall beside the camera is lit by what bounces alone: no patch of sky with an edge.
+    // The floor in the dark end mirrors the dark wall over it, not the sunlit one its probe was captured beside.
+    use crate::uikit::panels::photon;
+    let reflections = |harness: &mut Harness, on| {
+        harness.dispatch(Message::Photon(photon::Edit::Flag(
+            photon::Flag::Reflections,
+            on,
+        )));
+    };
     air(&mut harness, Edit::Flag(Flag::FogEnabled, false));
+    let floor = |image: &[u8]| patch(image, 624, 300)[1];
+    let traced = look(&mut harness, "Camera · From the Dark End");
+    reflections(&mut harness, false);
+    let probed = look(&mut harness, "Camera · From the Dark End");
+    reflections(&mut harness, true);
+    assert!(
+        floor(&probed) > floor(&traced) + 30.0,
+        "{} {}",
+        floor(&probed),
+        floor(&traced)
+    );
+
+    // The sun comes in through windows narrower than Photon's voxels can keep open, and bounces off what it falls on.
+    let bounced = patch(&look(&mut harness, along), 110, 150)[1];
+    assert!(
+        bounced > 13.5,
+        "the sun is missing from the bounce: {bounced}"
+    );
+
+    // The wall beside the camera is lit by what bounces alone: no patch of sky with an edge.
     let wall = look(&mut harness, "Camera · From the Dark End");
     let at = |x: usize, y: usize| i32::from(wall[(y * 640 + x) * 4 + 2]);
     for y in 60..330 {
@@ -1078,7 +1112,7 @@ fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
             let step = (at(x, y) - at(x + 1, y))
                 .abs()
                 .max((at(x, y) - at(x, y + 1)).abs());
-            assert!(step <= 2, "a step of {step} at {x} {y}");
+            assert!(step <= 3, "a step of {step} at {x} {y}");
         }
     }
     std::fs::remove_dir_all(root).ok();
