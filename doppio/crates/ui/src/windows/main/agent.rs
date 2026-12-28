@@ -4103,6 +4103,7 @@ fn terrain_paint_json(app: &App) -> Value {
             "albedo": l.albedo,
             "tile_size_m": l.tile_size_m,
             "rotation_degrees": l.rotation_degrees,
+            "depth_m": l.depth_m,
             "tint": l.tint,
             "resolution": l.resolution,
             "locked": l.locked,

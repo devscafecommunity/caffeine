@@ -39,6 +39,7 @@ struct TerrainGpuTextures {
     std::string arrayKey;                 // what the array was built from (paths, tints, size)
     f32 layerTile[64] = {};               // metres per repeat, by slice
     f32 layerRotation[64] = {};           // radians, by slice
+    f32 layerDepth[64] = {};              // metres of relief seen as volume, by slice
     u64 arrayBytes = 0;                   // VRAM the array takes
     std::string cachedLayerPaths[ECS::kTerrainSplatLayerCount];
     std::string cachedAlbedoPath;

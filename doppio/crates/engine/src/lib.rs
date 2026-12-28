@@ -1784,6 +1784,8 @@ pub struct PaletteLayer {
     pub normal: String,
     /// Occlusion / roughness / metallic picture: the ground takes its roughness from it (C ABI 36).
     pub orm: String,
+    /// Metres of relief seen as volume near the camera, 0 for a flat picture (C ABI 37).
+    pub depth_m: f32,
     pub tile_size_m: f32,
     pub rotation_degrees: f32,
     pub tint: [f32; 3],
@@ -2134,6 +2136,7 @@ type VegInstancesFn = unsafe extern "C" fn(
 type LayersEnableFn = unsafe extern "C" fn(*mut c_void, u32, i32) -> i32;
 type LayersInfoFn = unsafe extern "C" fn(*const c_void, u32, *mut RawTerrainLayers) -> i32;
 type PaletteLayerFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut RawPaletteLayer) -> i32;
+type PaletteDepthFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut f32) -> i32;
 type PaletteOrmFn = unsafe extern "C" fn(*const c_void, u32, u32, *mut c_char, usize) -> i32;
 type PaletteTextFn =
     unsafe extern "C" fn(*const c_void, u32, *mut c_char, usize, *mut usize) -> i32;
@@ -2464,6 +2467,7 @@ struct Functions {
     layers_info: Option<LayersInfoFn>,
     palette_layer: Option<PaletteLayerFn>,
     palette_orm: Option<PaletteOrmFn>,
+    palette_depth: Option<PaletteDepthFn>,
     palette_text: Option<PaletteTextFn>,
     palette_apply: Option<PaletteApplyFn>,
     palette_remove: Option<PaletteRemoveFn>,
@@ -2756,6 +2760,9 @@ impl Engine {
                 load_symbol(library, b"caffeine_session_terrain_palette_layer\0")
             },
             palette_orm: unsafe { load_symbol(library, b"caffeine_session_terrain_palette_orm\0") },
+            palette_depth: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_palette_depth\0")
+            },
             palette_text: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_palette_text\0")
             },
@@ -3883,6 +3890,14 @@ impl Engine {
         let Some(layer) = self.functions.palette_layer else {
             return Vec::new();
         };
+        let depth_of = |index: u32| {
+            let mut metres = 0.0f32;
+            if let Some(depth) = self.functions.palette_depth {
+                // SAFETY: the engine writes one number, and leaves it alone when the layer does not exist.
+                unsafe { depth(self.session, entity, index, &mut metres) };
+            }
+            metres
+        };
         let orm_of = |index: u32| {
             let mut path = [0 as c_char; 256];
             let read = self.functions.palette_orm.is_some_and(|orm| {
@@ -3905,6 +3920,7 @@ impl Engine {
                         albedo: c_char_array(&raw.albedo),
                         normal: c_char_array(&raw.normal),
                         orm: orm_of(index),
+                        depth_m: depth_of(index),
                         tile_size_m: raw.tile_size_m,
                         rotation_degrees: raw.rotation_degrees,
                         tint: raw.tint,

@@ -149,12 +149,15 @@ bool TerrainGpuTextureCache::syncLayers(RHI::RenderDevice* device, TerrainGpuTex
     // Tiling and turn of every slice, read by the shader.
     std::fill(std::begin(gpu.layerTile), std::end(gpu.layerTile), 8.0f);
     std::fill(std::begin(gpu.layerRotation), std::end(gpu.layerRotation), 0.0f);
+    std::fill(std::begin(gpu.layerDepth), std::end(gpu.layerDepth), 0.0f);
     std::vector<u8> sliceOfLayer(TerrainLayerMap::kMaxLayers, 0);
     for (u32 slot = 0; slot < gpu.slotLayers.size() && slot < 64; ++slot) {
         sliceOfLayer[gpu.slotLayers[slot]] = static_cast<u8>(slot);
         if (const PaletteLayer* l = palette.find(gpu.slotLayers[slot])) {
             gpu.layerTile[slot] = l->tileSizeM;
             gpu.layerRotation[slot] = l->rotationDegrees * 3.14159265f / 180.0f;
+            // Without a relief picture there is no height to see.
+            gpu.layerDepth[slot] = l->normal.empty() ? 0.0f : l->depthM;
         }
     }
 

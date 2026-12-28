@@ -77,6 +77,7 @@ layout(set = 3, binding = 2) uniform TerrainMaterialUBO {
     mat4 uModelInv;
     vec4 uLayerTile[16];  // metres per repeat of each array slice, four to a vec4
     vec4 uLayerRot[16];   // radians
+    vec4 uLayerDepth[16]; // metres of relief seen as volume near the camera, 0 = flat
 } terrainMat;
 
 layout(set = 2, binding = 0) uniform sampler2D uSplatMap;
@@ -218,25 +219,40 @@ struct Ground {
     float roughness;
 };
 
+// How the point of the ground moves from one pixel to the next, in terrain space. Taken once, before any point is moved
+// along the relief: there the step between two pixels says nothing about the size of either.
+vec3 g_localDx = vec3(0.0);
+vec3 g_localDy = vec3(0.0);
+
 mat2 layerTurn(int slice) {
     float a = terrainMat.uLayerRot[slice >> 2][slice & 3];
     return mat2(cos(a), sin(a), -sin(a), cos(a));
 }
 
-vec3 projectLayer(int slice, vec3 scaled, mat2 turn, vec3 blend) {
-    float s = float(slice);
-    return texture(uLayerArray, vec3(turn * scaled.yz, s)).rgb * blend.x +
-           texture(uLayerArray, vec3(turn * scaled.xz, s)).rgb * blend.y +
-           texture(uLayerArray, vec3(turn * scaled.xy, s)).rgb * blend.z;
+vec4 readLayer(sampler2DArray maps, int slice, vec2 at, vec2 dx, vec2 dy) {
+    return textureGrad(maps, vec3(at, float(slice)), dx, dy);
+}
+
+vec3 projectLayer(int slice, vec3 scaled, float scale, mat2 turn, vec3 blend) {
+    vec3 dx = g_localDx * scale;
+    vec3 dy = g_localDy * scale;
+    return readLayer(uLayerArray, slice, turn * scaled.yz, turn * dx.yz, turn * dy.yz).rgb * blend.x +
+           readLayer(uLayerArray, slice, turn * scaled.xz, turn * dx.xz, turn * dy.xz).rgb * blend.y +
+           readLayer(uLayerArray, slice, turn * scaled.xy, turn * dx.xy, turn * dy.xy).rgb * blend.z;
+}
+
+float layerScale(int slice) {
+    return 1.0 / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
 }
 
 vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
-    vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
+    float scale = layerScale(slice);
+    vec3 scaled = localPos * scale;
     mat2 turn = layerTurn(slice);
-    vec3 fine = projectLayer(slice, scaled, turn, blend);
+    vec3 fine = projectLayer(slice, scaled, scale, turn, blend);
     // From afar the repeats of one picture line up into a grid: a larger, turned copy of it breaks them up.
     const mat2 kAside = mat2(0.8, 0.6, -0.6, 0.8);
-    vec3 broad = projectLayer(slice, scaled * 0.23, kAside * turn, blend);
+    vec3 broad = projectLayer(slice, scaled * 0.23, scale * 0.23, kAside * turn, blend);
     float away = smoothstep(10.0, 45.0, length(lights.uCameraPos.xyz - v_worldPos));
     return mix(fine, broad, 0.55 * away);
 }
@@ -244,12 +260,14 @@ vec3 triplanarLayer(int slice, vec3 localPos, vec3 blend) {
 // The relief of a layer: xyz the slope it adds, w its height. A picture without an alpha channel has no height. The blue
 // channel is the roughness: a plain normal map has its z there, close to 1, which is a matt ground.
 vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend, out float roughness) {
-    vec3 scaled = localPos / max(terrainMat.uLayerTile[slice >> 2][slice & 3], 0.1);
+    float scale = layerScale(slice);
+    vec3 scaled = localPos * scale;
+    vec3 dx = g_localDx * scale;
+    vec3 dy = g_localDy * scale;
     mat2 turn = layerTurn(slice);
-    float s = float(slice);
-    vec4 px = texture(uReliefArray, vec3(turn * scaled.yz, s));
-    vec4 py = texture(uReliefArray, vec3(turn * scaled.xz, s));
-    vec4 pz = texture(uReliefArray, vec3(turn * scaled.xy, s));
+    vec4 px = readLayer(uReliefArray, slice, turn * scaled.yz, turn * dx.yz, turn * dy.yz);
+    vec4 py = readLayer(uReliefArray, slice, turn * scaled.xz, turn * dx.xz, turn * dy.xz);
+    vec4 pz = readLayer(uReliefArray, slice, turn * scaled.xy, turn * dx.xy, turn * dy.xy);
     // Slopes turn back with the picture.
     vec2 gx = (px.xy * 2.0 - 1.0) * turn;
     vec2 gy = (py.xy * 2.0 - 1.0) * turn;
@@ -260,9 +278,15 @@ vec4 triplanarRelief(int slice, vec3 localPos, vec3 blend, out float roughness) 
     return vec4(slope, h > 0.999 ? 0.5 : h);
 }
 
-// The painted layers at a point of the terrain. The four layers of the nearest texel are blended by their
+// Which layers are painted at a point, and how much of each.
+struct Painted {
+    vec4 slice;
+    vec4 weight;
+};
+
+// The four layers of the nearest texel are blended by their
 // weights, smoothed over the four texels around the point so a painted edge is not a staircase of squares.
-Ground sampleLayers(vec3 local, vec3 blend) {
+Painted paintedLayers(vec3 local) {
     float halfX = terrainMat.uWorldSize.x * 0.5;
     float halfZ = terrainMat.uWorldSize.y * 0.5;
     vec2 uv = vec2(clamp((local.x + halfX) / max(terrainMat.uWorldSize.x, 0.0001), 0.0, 1.0),
@@ -287,8 +311,97 @@ Ground sampleLayers(vec3 local, vec3 blend) {
         }
     }
     float total = acc.x + acc.y + acc.z + acc.w;
-    acc = total < 1e-4 ? vec4(1.0, 0.0, 0.0, 0.0) : acc / total;
+    return Painted(own, total < 1e-4 ? vec4(1.0, 0.0, 0.0, 0.0) : acc / total);
+}
 
+// ---- Volume of the relief (parallax occlusion). The ground is a surface with the relief hanging below it, as deep as
+// each layer says; the ray from the eye goes on through it until it meets a height. What stands up hides what lies behind.
+const int kVolumeSteps = 28;
+const float kVolumeNear = 9.0;   // metres from the camera with all of it
+const float kVolumeFar = 18.0;   // and with none
+
+struct Volume {
+    vec4 slice;
+    vec4 depth;   // metres of each painted layer here
+    vec4 lod;
+    vec3 blend;
+    float deepest;
+};
+
+Volume volumeAt(vec3 local, vec3 blend) {
+    Volume vol = Volume(vec4(0.0), vec4(0.0), vec4(0.0), blend, 0.0);
+    float share = 1.0 - smoothstep(kVolumeNear, kVolumeFar, length(lights.uCameraPos.xyz - v_worldPos));
+    if (terrainMat.uFlags.w < 0.5 || share <= 0.0) return vol;
+    Painted painted = paintedLayers(local);
+    vol.slice = painted.slice;
+    // One sharpness for the whole ray, between the long and the short side of the pixel on the ground.
+    float footprint = sqrt(max(length(g_localDx) * length(g_localDy), 1e-12));
+    float texels = float(textureSize(uReliefArray, 0).x);
+    for (int k = 0; k < 4; ++k) {
+        int slice = int(painted.slice[k]);
+        vol.depth[k] = painted.weight[k] * terrainMat.uLayerDepth[slice >> 2][slice & 3] * share;
+        vol.lod[k] = max(log2(footprint * layerScale(slice) * texels), 0.0);
+    }
+    vol.deepest = dot(vol.depth, vec4(1.0));
+    return vol;
+}
+
+// Metres the relief lies below the surface at a point.
+float reliefBelow(Volume vol, vec3 local) {
+    float below = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        if (vol.depth[k] <= 0.0005) continue;
+        int slice = int(vol.slice[k]);
+        vec3 scaled = local * layerScale(slice);
+        mat2 turn = layerTurn(slice);
+        float s = vol.slice[k];
+        float h = 0.0;
+        if (vol.blend.x > 0.02) h += textureLod(uReliefArray, vec3(turn * scaled.yz, s), vol.lod[k]).a * vol.blend.x;
+        if (vol.blend.y > 0.02) h += textureLod(uReliefArray, vec3(turn * scaled.xz, s), vol.lod[k]).a * vol.blend.y;
+        if (vol.blend.z > 0.02) h += textureLod(uReliefArray, vec3(turn * scaled.xy, s), vol.lod[k]).a * vol.blend.z;
+        below += vol.depth[k] * (1.0 - min(h, 1.0));
+    }
+    return below;
+}
+
+// Where the ray from the eye meets the relief; `below` is how deep that is. `toEye` and `up` are in terrain space.
+vec3 marchRelief(Volume vol, vec3 local, vec3 toEye, vec3 up, out float below) {
+    // At the lowest angles the ray would run on for metres: it is held to a length the steps can cover.
+    vec3 path = -toEye / max(dot(toEye, up), 0.12);
+    float stride = vol.deepest / float(kVolumeSteps);
+    float at = 0.0;
+    float ground = reliefBelow(vol, local);
+    float lastAt = 0.0;
+    float lastGround = ground;
+    for (int i = 0; i < kVolumeSteps && at < ground; ++i) {
+        lastAt = at;
+        lastGround = ground;
+        at += stride;
+        ground = reliefBelow(vol, local + path * at);
+    }
+    float over = at - ground;
+    float under = lastGround - lastAt;
+    below = mix(lastAt, at, under / max(over + under, 1e-5));
+    return local + path * below;
+}
+
+// How much of the sun reaches a point of the relief past what stands around it.
+float reliefSunlight(Volume vol, vec3 local, float below, vec3 toSun, vec3 up) {
+    const int kSteps = 8;
+    vec3 path = toSun / max(dot(toSun, up), 0.2);
+    float blocked = 0.0;
+    for (int i = 1; i <= kSteps; ++i) {
+        float climbed = below * float(i) / float(kSteps + 1);
+        blocked = max(blocked, (below - climbed) - reliefBelow(vol, local + path * climbed));
+    }
+    return 1.0 - 0.85 * smoothstep(0.0, 0.12 * vol.deepest, blocked);
+}
+
+// The painted layers at a point of the terrain.
+Ground sampleLayers(vec3 local, vec3 blend) {
+    Painted painted = paintedLayers(local);
+    vec4 own = painted.slice;
+    vec4 acc = painted.weight;
     Ground ground = Ground(vec3(0.0), vec3(0.0), 0.5, 1.0);
     vec4 relief[4];
     float rough[4];
@@ -445,9 +558,22 @@ void main() {
     vec3 surfaceAlbedo;
     float hollow = 1.0;
     float roughness = 1.0;
+    Volume volume = Volume(vec4(0.0), vec4(0.0), vec4(0.0), vec3(0.0), 0.0);
+    vec3 reliefPoint = vec3(0.0);
+    vec3 localUp = vec3(0.0, 1.0, 0.0);
+    float sunk = 0.0;
     if (terrainMat.uFlags.z > 0.5) {
         vec3 local = (terrainMat.uModelInv * vec4(v_worldPos, 1.0)).xyz;
         vec3 blend = projectionWeights(n);
+        g_localDx = dFdx(local);
+        g_localDy = dFdy(local);
+        volume = volumeAt(local, blend);
+        if (volume.deepest > 0.001) {
+            mat3 toLocal = mat3(terrainMat.uModelInv);
+            localUp = normalize(transpose(inverse(toLocal)) * normalize(v_normal));
+            local = marchRelief(volume, local, normalize(toLocal * (lights.uCameraPos.xyz - v_worldPos)), localUp, sunk);
+            reliefPoint = local;
+        }
         Ground ground = sampleLayers(local, blend);
         surfaceAlbedo = applyDetailVariation(ground.albedo, local) * lights.uAlbedo.rgb;
         // The relief is in terrain space; its slope leans the ground's own normal.
@@ -487,6 +613,9 @@ void main() {
             } else if (i == 1 && shadows.uDirShadowValid.y > 0.5) {
                 shadow *= sampleDirShadow(uShadowMap1, 1, v_worldPos, shadowNormal);
             }
+        }
+        if (i == 0 && volume.deepest > 0.001 && ndotl > 0.0) {
+            shadow *= reliefSunlight(volume, reliefPoint, sunk, normalize(mat3(terrainMat.uModelInv) * dir), localUp);
         }
         color += diffuse * surfaceAlbedo * shadow;
         if (shines) mirrored += diffuse * groundSpecular(n, view, dir, roughness) * shadow * hollow;

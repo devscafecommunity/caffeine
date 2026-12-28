@@ -788,12 +788,14 @@ fn forest() -> Vec<Step> {
                 .ok_or_else(|| format!("the palette has {layers} layers, not 4"))
         }),
     ];
-    for index in 0..4 {
+    // Leaves lie loose, soil is trodden flat: grass, rock, dirt and mud of the palette, in metres of relief.
+    for (index, depth) in [0.015, 0.04, 0.015, 0.012].into_iter().enumerate() {
         steps.push(step(
             format!("set the size of layer {}", index + 1),
             vec![
                 paint(Paint::SelectLayer(index)),
                 paint(Paint::LayerNumber(terrain_paint::LayerNumber::Tile, 1.5)),
+                paint(Paint::LayerNumber(terrain_paint::LayerNumber::Depth, depth)),
             ],
         ));
     }

@@ -95,6 +95,9 @@ pub fn format_palette(layers: &[PaletteLayer]) -> String {
         }
         out.push_str(&format!("  tile {}\n", layer.tile_size_m));
         out.push_str(&format!("  rotation {}\n", layer.rotation_degrees));
+        if layer.depth_m > 0.0 {
+            out.push_str(&format!("  depth {}\n", layer.depth_m));
+        }
         out.push_str(&format!(
             "  tint {} {} {}\n",
             layer.tint[0], layer.tint[1], layer.tint[2]
@@ -136,6 +139,7 @@ fn new_layer(name: String) -> PaletteLayer {
         albedo: String::new(),
         normal: String::new(),
         orm: String::new(),
+        depth_m: 0.0,
         tile_size_m: 8.0,
         rotation_degrees: 0.0,
         tint: [0.55, 0.55, 0.55],
@@ -945,6 +949,7 @@ mod tests {
             albedo: "Textures/rock one.png".to_owned(),
             normal: String::new(),
             orm: String::new(),
+            depth_m: 0.0,
             tile_size_m: 4.5,
             rotation_degrees: 30.0,
             tint: [0.5, 0.25, 1.0],

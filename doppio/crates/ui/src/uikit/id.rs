@@ -360,6 +360,7 @@ pub const TP_RESOLUTION: UiId = UiId::fixed("terrain_paint.layer.resolution");
 pub const TP_LOCKED: UiId = UiId::fixed("terrain_paint.layer.locked");
 pub const TP_TILE: UiId = UiId::fixed("terrain_paint.layer.tile");
 pub const TP_ROTATION: UiId = UiId::fixed("terrain_paint.layer.rotation");
+pub const TP_DEPTH: UiId = UiId::fixed("terrain_paint.layer.depth");
 pub const TP_TINT_R: UiId = UiId::fixed("terrain_paint.layer.tint_r");
 pub const TP_TINT_G: UiId = UiId::fixed("terrain_paint.layer.tint_g");
 pub const TP_TINT_B: UiId = UiId::fixed("terrain_paint.layer.tint_b");
@@ -2043,6 +2044,11 @@ pub const CATALOG: &[UiMeta] = &[
     UiMeta {
         id: TP_ROTATION,
         description: "Terrain Paint: Turns the layer's picture on the ground, degrees.",
+        kind: "slider",
+    },
+    UiMeta {
+        id: TP_DEPTH,
+        description: "Terrain Paint: Metres of the layer's relief seen as volume near the camera; 0 keeps the picture flat.",
         kind: "slider",
     },
     UiMeta {

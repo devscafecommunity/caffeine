@@ -237,6 +237,7 @@ struct TerrainMaterialUBO {
     // Layered painting: metres per repeat and turn (radians) of each of up to 64 array slices (std140: four to a vec4).
     float layerTile[64];
     float layerRot[64];
+    float layerDepth[64];  // metres of relief seen as volume
 };
 
 Mat4 buildLocalMatrix(const ECS::Transform& t) {
@@ -2027,6 +2028,7 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
                 mat.flags[3] = gpu->reliefArray ? 1.0f : 0.0f;
                 std::memcpy(mat.layerTile, gpu->layerTile, sizeof(mat.layerTile));
                 std::memcpy(mat.layerRot, gpu->layerRotation, sizeof(mat.layerRot));
+                std::memcpy(mat.layerDepth, gpu->layerDepth, sizeof(mat.layerDepth));
             } else if (gpu && gpu->useSplatmap) {
                 mat.flags[0] = 1.0f;
             } else if (gpu && (!gpu->cachedAlbedoPath.empty() || gpu->albedo)) {

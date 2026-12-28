@@ -77,15 +77,17 @@ impl BrushAmount {
 pub enum LayerNumber {
     Tile,
     Rotation,
+    Depth,
     TintR,
     TintG,
     TintB,
 }
 
 impl LayerNumber {
-    pub const ALL: [LayerNumber; 5] = [
+    pub const ALL: [LayerNumber; 6] = [
         LayerNumber::Tile,
         LayerNumber::Rotation,
+        LayerNumber::Depth,
         LayerNumber::TintR,
         LayerNumber::TintG,
         LayerNumber::TintB,
@@ -95,6 +97,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => "tile",
             LayerNumber::Rotation => "rotation",
+            LayerNumber::Depth => "depth",
             LayerNumber::TintR => "tint_r",
             LayerNumber::TintG => "tint_g",
             LayerNumber::TintB => "tint_b",
@@ -111,6 +114,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => "Tile (m)",
             LayerNumber::Rotation => "Rotation",
+            LayerNumber::Depth => "Relief depth (m)",
             LayerNumber::TintR => "Tint red",
             LayerNumber::TintG => "Tint green",
             LayerNumber::TintB => "Tint blue",
@@ -121,6 +125,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => 0.5..=100.0,
             LayerNumber::Rotation => -180.0..=180.0,
+            LayerNumber::Depth => 0.0..=0.3,
             _ => 0.0..=1.0,
         }
     }
@@ -129,6 +134,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => 0.1,
             LayerNumber::Rotation => 1.0,
+            LayerNumber::Depth => 0.005,
             _ => 0.01,
         }
     }
@@ -137,6 +143,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => id::TP_TILE,
             LayerNumber::Rotation => id::TP_ROTATION,
+            LayerNumber::Depth => id::TP_DEPTH,
             LayerNumber::TintR => id::TP_TINT_R,
             LayerNumber::TintG => id::TP_TINT_G,
             LayerNumber::TintB => id::TP_TINT_B,
@@ -147,6 +154,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => layer.tile_size_m,
             LayerNumber::Rotation => layer.rotation_degrees,
+            LayerNumber::Depth => layer.depth_m,
             LayerNumber::TintR => layer.tint[0],
             LayerNumber::TintG => layer.tint[1],
             LayerNumber::TintB => layer.tint[2],
@@ -159,6 +167,7 @@ impl LayerNumber {
         match self {
             LayerNumber::Tile => layer.tile_size_m = value,
             LayerNumber::Rotation => layer.rotation_degrees = value,
+            LayerNumber::Depth => layer.depth_m = value,
             LayerNumber::TintR => layer.tint[0] = value,
             LayerNumber::TintG => layer.tint[1] = value,
             LayerNumber::TintB => layer.tint[2] = value,
@@ -814,6 +823,7 @@ mod tests {
             albedo: String::new(),
             normal: String::new(),
             orm: String::new(),
+            depth_m: 0.0,
             tile_size_m: 8.0,
             rotation_degrees: 0.0,
             tint: [1.0, 1.0, 1.0],

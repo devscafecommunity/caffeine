@@ -595,3 +595,118 @@ fn the_ground_lights_what_faces_down() {
     let with = red_over_blue(&mut harness);
     assert!(with > without * 1.5, "{without} {with}");
 }
+
+/// With a depth, what stands up in a layer's relief hides what lies behind it: seen from the side, white tops cover part of
+/// the black pits between them. Seen flat, tops and pits keep their share.
+#[test]
+fn deep_ground_hides_its_pits_from_the_side() {
+    use crate::uikit::panels::{terrain_generator, terrain_paint, terrain_paint::Edit as Paint};
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("deep-ground");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Deep".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    harness.dispatch(Message::TerrainGen(terrain_generator::Edit::Place));
+    harness.dispatch(Message::ShowTerrainPaint);
+    harness.dispatch(Message::TerrainPaint(Paint::EnableLayers(true)));
+    let assets = harness.app.asset_root_dir().unwrap();
+    let top = |x: u32, y: u32| (x / 32 + y / 32).is_multiple_of(2);
+    image::RgbaImage::from_fn(256, 256, |x, y| {
+        let level = if top(x, y) { 230 } else { 0 };
+        image::Rgba([level, level, level, 255])
+    })
+    .save(assets.join("tops.png"))
+    .unwrap();
+    image::RgbaImage::from_fn(256, 256, |x, y| {
+        image::Rgba([128, 128, 255, if top(x, y) { 250 } else { 0 }])
+    })
+    .save(assets.join("tops_n.png"))
+    .unwrap();
+    let engine = harness.app.engine.as_ref().unwrap();
+    let paths = ["tops.png", "tops_n.png"].map(|file| engine.asset_project_path(file).unwrap());
+    let depth = |harness: &mut Harness, metres: f32| {
+        for index in 0..4 {
+            harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
+            harness.dispatch(Message::TerrainPaint(Paint::LayerNumber(
+                terrain_paint::LayerNumber::Depth,
+                metres,
+            )));
+            assert_eq!(harness.app.terrain_paint.palette[index].depth_m, metres);
+        }
+    };
+    for index in 0..4 {
+        harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
+        harness.dispatch(Message::TerrainPaint(Paint::LayerAlbedo(paths[0].clone())));
+        harness.dispatch(Message::TerrainPaint(Paint::LayerNormal(paths[1].clone())));
+        harness.dispatch(Message::TerrainPaint(Paint::LayerNumber(
+            terrain_paint::LayerNumber::Tile,
+            1.0,
+        )));
+    }
+    let terrain = harness.app.terrain_paint.entity.unwrap();
+    // A high sun: pits are black because of their colour, not of a shadow.
+    create_prefab_labelled(&mut harness, "Directional Light");
+    harness.dispatch(Message::Inspector(panels::inspector::Edit::TransformText {
+        kind: 1,
+        axis: 0,
+        value: "-80".to_owned(),
+    }));
+    let engine = harness.app.engine.as_mut().unwrap();
+    let mut settings = engine.viewport_settings().unwrap();
+    settings.show_grid = false;
+    engine.set_viewport_settings(settings).unwrap();
+    let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
+    // The most level spot away from the border.
+    let height = |x: f32, z: f32| engine.terrain_height(terrain, x, z).unwrap();
+    let steepness = |[x, z]: [f32; 2]| {
+        let around = [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)];
+        let steps = around.map(|(dx, dz)| (height(x + dx, z + dz) - height(x, z)).abs());
+        steps.into_iter().fold(0.0, f32::max)
+    };
+    let spots = (2..19).flat_map(|i| (2..19).map(move |j| [i, j].map(|k| k as f32 * 0.1)));
+    let [x, z] = spots
+        .map(|[u, v]| [u * half[0], v * half[1]])
+        .min_by(|a, b| steepness(*a).total_cmp(&steepness(*b)))
+        .unwrap();
+    let focus = [x - half[0], height(x, z), z - half[1]];
+    // The share of the middle of the picture that is pit.
+    let pits = |harness: &mut Harness, name: &str, pitch: f32| {
+        harness.dispatch(Message::SetCamera(doppio_engine::Camera {
+            focus,
+            distance: 3.0,
+            pitch,
+            ..doppio_engine::Camera::default()
+        }));
+        let engine = harness.app.engine.as_mut().unwrap();
+        let pixels = (0..8).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 320, 200)
+        });
+        if let Ok(out) = std::env::var("DEEP_OUT") {
+            let file = format!("{out}/{name}.png");
+            image::save_buffer(file, &pixels, 320, 200, image::ColorType::Rgba8).unwrap();
+        }
+        let middle = (70..130).flat_map(|y| (100..220).map(move |x| (y * 320 + x) * 4));
+        let dark = middle.clone().filter(|o| pixels[o + 1] < 40).count();
+        dark as f32 / middle.count() as f32
+    };
+    let flat = pits(&mut harness, "flat_side", 0.45);
+    let flat_above = pits(&mut harness, "flat_above", 1.4);
+    depth(&mut harness, 0.08);
+    let deep = pits(&mut harness, "deep_side", 0.45);
+    let deep_above = pits(&mut harness, "deep_above", 1.4);
+    assert!(deep < flat * 0.75, "from the side: {flat} {deep}");
+    assert!(
+        deep_above > flat_above * 0.8,
+        "from above: {flat_above} {deep_above}"
+    );
+    depth(&mut harness, 0.0);
+    let again = pits(&mut harness, "flat_again", 0.45);
+    assert!((again - flat).abs() < 0.02, "{flat} {again}");
+    std::fs::remove_dir_all(root).ok();
+}
