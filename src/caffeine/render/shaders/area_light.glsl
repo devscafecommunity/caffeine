@@ -60,7 +60,8 @@ float areaShadow(sampler2D map, mat4 lightVP, vec3 P, vec3 n, vec3 centre, vec3 
     float z = dot(rel, dir);
     if (z <= 0.1) return 1.0;
     vec2 at = vec2(dot(rel, x), dot(rel, y)) / z;
-    if (any(greaterThan(abs(at), vec2(kAreaShadowTan)))) return 1.0;
+    // Past the edge of the map, what is seen at the edge stands in: a wall beside the light goes on up to its height.
+    at = clamp(at, vec2(-kAreaShadowTan * 0.99), vec2(kAreaShadowTan * 0.99));
 
     // Depth in the map is (a + b z) / z.
     float a = (lightVP * vec4(centre, 1.0)).z;

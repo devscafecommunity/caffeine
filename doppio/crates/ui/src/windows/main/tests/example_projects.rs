@@ -252,6 +252,30 @@ fn an_area_light_and_a_glowing_material_light_the_light_room() {
         red[0] / red[1] > green[0] / green[1] * 1.1,
         "{red:?} {green:?}"
     );
+    // The other room's light stays behind its wall: the outside of the red wall is as dark with that light as without.
+    let outside = |harness: &mut Harness| {
+        select_named(harness, "Camera · White");
+        harness.dispatch(Message::ViewFromSelection);
+        harness.dispatch(Message::Photon(crate::uikit::panels::photon::Edit::Flag(
+            crate::uikit::panels::photon::Flag::Enabled,
+            false,
+        )));
+        let engine = harness.app.engine.as_mut().unwrap();
+        let image = (0..4).fold(Vec::new(), |_, _| {
+            render_entity_view_sized(engine, 640, 360)
+        });
+        [patch(&image, 555, 195)[0], patch(&image, 600, 130)[0]]
+    };
+    let with_light = outside(&mut harness);
+    select_named(&mut harness, "White · Panel Light");
+    harness.dispatch(Message::Inspector(
+        crate::uikit::panels::inspector::Edit::Delete,
+    ));
+    let without = outside(&mut harness);
+    for (a, b) in with_light.iter().zip(without) {
+        assert!((a - b).abs() < 2.0, "{with_light:?} {without:?}");
+    }
+
     // The back wall is a smooth ramp, without blotches or grain.
     for y in (140..165).step_by(5) {
         for x in 322..372 {
