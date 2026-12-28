@@ -227,6 +227,7 @@ const FLAKES_P: &[ParamSpec] = &[
     float("weather", "Weathering", 0.0, 1.0, 0.5, 0.01),
     float("moss", "Moss in the gaps", 0.0, 1.0, 0.15, 0.01),
     int("seed", "Seed", 0, 9999, 1),
+    float("furrows", "Long furrows", 0.0, 1.0, 0.0, 0.01),
 ];
 
 /// Bark as it grows: plates of dead bark lying over older ones, each broken off along its own edge and lifted at one side.
@@ -235,6 +236,7 @@ fn eval_flakes(a: &Args) -> Vec<Pixels> {
     let (columns, rows, layers) = (a.i(0).max(1), a.i(1).max(1), a.i(2).max(1));
     let (width, long, ragged, lift) = (a.f(3), a.f(4), a.f(5), a.f(6));
     let (fibres, weather, moss) = (a.f(7), a.f(8), a.f(9));
+    let furrows = a.f(11);
     let seed = a.i(10).wrapping_mul(2741).wrapping_add(17);
     let unit = 1.0 / columns as f32;
     let planes = par_fill(a.res, |_, _, u, v| {
@@ -263,8 +265,8 @@ fn eval_flakes(a: &Args) -> Vec<Pixels> {
         let (mut shade, mut shade_from) = (0.0f32, 0.0f32);
         for layer in 0..layers {
             let lseed = seed + 101 + layer * 211;
-            // Every other column starts half a plate higher, and every layer elsewhere.
-            let x = u * columns as f32 + layer as f32 * 0.37;
+            // Every layer starts elsewhere, unless the gaps are to line up into furrows that run on.
+            let x = u * columns as f32 + layer as f32 * 0.37 * (1.0 - furrows);
             let column = x.floor() as i32;
             for ox in -1..=1 {
                 let cx = column + ox;
@@ -281,7 +283,8 @@ fn eval_flakes(a: &Args) -> Vec<Pixels> {
                     }
                     let half_w = 0.5 * width * (0.65 + 0.7 * random(1));
                     let half_l = 0.5 * long * (0.6 + 0.8 * random(2));
-                    let px = x - (cx as f32 + 0.5 + (random(3) - 0.5) * 0.55);
+                    let px =
+                        x - (cx as f32 + 0.5 + (random(3) - 0.5) * 0.55 * (1.0 - 0.7 * furrows));
                     let py = y - (cy as f32 + 0.5 + (random(4) - 0.5) * 0.5);
                     let px = px + py * (random(5) - 0.5) * 0.35;
                     let (sx, sy) = (px / half_w, py / half_l);

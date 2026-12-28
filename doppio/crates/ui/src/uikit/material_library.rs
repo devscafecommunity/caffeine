@@ -1366,8 +1366,8 @@ static PRESETS: &[Preset] = &[
         accent(
             layer(
                 "moss",
-                &[("scale", 6.0), ("coverage", 0.3)],
-                &[c(0.05, 0.12, 0.03), c(0.24, 0.40, 0.09)],
+                &[("scale", 9.0), ("coverage", 0.22), ("contrast", 2.0)],
+                &[c(0.08, 0.10, 0.04), c(0.22, 0.25, 0.10)],
             ),
             0.55,
             0.9,
@@ -1491,6 +1491,7 @@ static PRESETS: &[Preset] = &[
                 ("width", 0.68),
                 ("length", 1.15),
                 ("lift", 0.4),
+                ("furrows", 0.85),
             ],
             &[
                 c(0.17, 0.13, 0.10),
