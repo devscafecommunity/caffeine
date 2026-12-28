@@ -437,7 +437,10 @@ float groundSkyShare(float roughness, float NoV) {
 }
 
 void main() {
-    vec3 n = sampleTerrainNormal(v_normal);
+    // Painted layers bring their own relief. The terrain's one normal map belongs to another ground: over theirs it drew
+    // black streaks across soil and leaves.
+    bool ownRelief = terrainMat.uFlags.z > 0.5 && terrainMat.uFlags.w > 0.5;
+    vec3 n = ownRelief ? normalize(v_normal) : sampleTerrainNormal(v_normal);
     vec3 shadowNormal = normalize(v_normal);
     vec3 surfaceAlbedo;
     float hollow = 1.0;

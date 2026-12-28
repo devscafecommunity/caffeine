@@ -413,6 +413,13 @@ fn a_terrain_layer_wears_a_material_with_its_relief() {
     let moved = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(a, b)| a.abs_diff(**b) > 3).count();
     let (noise, shine) = (moved(&glossy, &again), moved(&glossy, &with));
     assert!(shine > 1000 && shine > noise * 3, "{shine} against {noise}");
+    // The terrain's own normal map is of another ground: it stays out of layers that have relief.
+    let own = "Normal Map Path";
+    let strange = doppio_engine::FieldValue::String(material.normal_map.clone());
+    let engine = harness.app.engine.as_mut().unwrap();
+    super::forest_benchmark::set(engine, terrain, "Terrain", own, strange);
+    let mixed = moved(&with, &shot(&mut harness));
+    assert!(mixed <= noise * 2 + 100, "{mixed} against {noise}");
     for index in 0..4 {
         harness.dispatch(Message::TerrainPaint(Paint::SelectLayer(index)));
         harness.dispatch(Message::TerrainPaint(Paint::LayerNormal(String::new())));
