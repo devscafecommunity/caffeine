@@ -1484,8 +1484,14 @@ static PRESETS: &[Preset] = &[
         "Realistic Wood",
         "Deep-furrowed oak bark.",
         layer(
-            "bark_plates",
-            &[],
+            "bark_flakes",
+            &[
+                ("columns", 18.0),
+                ("rows", 7.0),
+                ("width", 0.68),
+                ("length", 1.15),
+                ("lift", 0.4),
+            ],
             &[
                 c(0.17, 0.13, 0.10),
                 c(0.46, 0.42, 0.37),
@@ -1504,17 +1510,15 @@ static PRESETS: &[Preset] = &[
         "Realistic Wood",
         "Plated, reddish pine bark.",
         layer(
-            "bark_plates",
+            "bark_flakes",
             &[
-                ("columns", 24.0),
-                ("rows", 5.0),
-                ("furrow", 0.34),
-                ("cracks", 0.9),
-                ("scales", 1.0),
-                ("fibre", 0.7),
-                ("warp", 0.6),
+                ("columns", 20.0),
+                ("rows", 6.0),
+                ("layers", 5.0),
+                ("width", 0.86),
+                ("length", 1.3),
+                ("lift", 0.6),
                 ("weather", 0.2),
-                ("moss", 0.15),
             ],
             &[
                 c(0.25, 0.18, 0.14),
@@ -1815,7 +1819,7 @@ const ALBEDO: &[(&str, f32, f32)] = &[
     ("Rich Soil", 2.1, 0.85),
     ("Forest Mud", 3.3, 0.85),
     ("Oak Bark", 1.25, 0.85),
-    ("Pine Bark", 1.4, 0.85),
+    ("Pine Bark", 1.0, 0.85),
 ];
 
 /// The last steps of a natural surface, all of them taken from its own relief: what separates a photograph of bark from a
@@ -1838,8 +1842,8 @@ struct Finish {
 
 #[rustfmt::skip]
 const FINISHES: &[(&str, Finish)] = &[
-    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 1.6, depth: 0.022 }),
-    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 1.6, depth: 0.014 }),
+    ("Oak Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.35, roughness: (0.55, 0.95), occlusion: 1.0, depth: 0.022 }),
+    ("Pine Bark", Finish { chips: 0.003, grain: 0.03, wear: 0.30, roughness: (0.52, 0.94), occlusion: 1.0, depth: 0.014 }),
     ("Birch Bark", Finish { chips: 0.0, grain: 0.03, wear: 0.0, roughness: (0.45, 0.85), occlusion: 1.2, depth: 0.005 }),
     ("Cliff Granite", Finish { chips: 0.004, grain: 0.02, wear: 0.25, roughness: (0.48, 0.92), occlusion: 1.5, depth: 0.035 }),
     ("Mossy Boulder", Finish { chips: 0.004, grain: 0.02, wear: 0.15, roughness: (0.50, 0.96), occlusion: 1.5, depth: 0.035 }),

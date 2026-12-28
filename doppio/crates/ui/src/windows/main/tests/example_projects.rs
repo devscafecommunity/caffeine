@@ -267,7 +267,7 @@ fn library_materials_and_own_leaves_are_edited_with_the_generators() {
         .open_material_path("Materials/Nature/oak_bark.mat");
     let document = harness.app.material.as_ref().unwrap();
     let plates = document.generator.nodes.iter().find(
-        |n| matches!(&n.kind, generators::NodeKind::Proc { op, .. } if op.0.id == "bark_plates"),
+        |n| matches!(&n.kind, generators::NodeKind::Proc { op, .. } if op.0.id == "bark_flakes"),
     );
     assert!(
         plates.is_some(),

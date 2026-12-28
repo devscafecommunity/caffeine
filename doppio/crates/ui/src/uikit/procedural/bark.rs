@@ -215,6 +215,142 @@ fn tint_by(c: [f32; 4], k: f32) -> [f32; 4] {
     ]
 }
 
+const FLAKES_P: &[ParamSpec] = &[
+    int("columns", "Plates around", 3, 40, 10),
+    int("rows", "Plates along", 2, 40, 6),
+    int("layers", "Layers", 1, 6, 4),
+    float("width", "Plate width", 0.2, 1.2, 0.62, 0.01),
+    float("length", "Plate length", 0.2, 1.6, 0.85, 0.01),
+    float("ragged", "Ragged edges", 0.0, 1.0, 0.6, 0.01),
+    float("lift", "Lifted edges", 0.0, 1.0, 0.5, 0.01),
+    float("fibre", "Fibres", 0.0, 1.0, 0.5, 0.01),
+    float("weather", "Weathering", 0.0, 1.0, 0.5, 0.01),
+    float("moss", "Moss in the gaps", 0.0, 1.0, 0.15, 0.01),
+    int("seed", "Seed", 0, 9999, 1),
+];
+
+/// Bark as it grows: plates of dead bark lying over older ones, each broken off along its own edge and lifted at one side.
+/// Where none is left the furrow shows. Nothing here is a line that was drawn; the lines are the edges of the plates.
+fn eval_flakes(a: &Args) -> Vec<Pixels> {
+    let (columns, rows, layers) = (a.i(0).max(1), a.i(1).max(1), a.i(2).max(1));
+    let (width, long, ragged, lift) = (a.f(3), a.f(4), a.f(5), a.f(6));
+    let (fibres, weather, moss) = (a.f(7), a.f(8), a.f(9));
+    let seed = a.i(10).wrapping_mul(2741).wrapping_add(17);
+    let unit = 1.0 / columns as f32;
+    let planes = par_fill(a.res, |_, _, u, v| {
+        // The whole trunk leans a little one way, then the other.
+        let u = u + waves(u, v, (2, 2), 2, seed + 1) * unit * 1.4;
+        let fibre = waves(u, v, (columns * 9, rows * 3), 4, seed + 5);
+        let grain = waves(u, v, (columns * 14, columns * 12), 3, seed + 7);
+        // Broken edges: long bites along the grain and small crumbs.
+        let bite = waves(u, v, (columns * 2, rows * 3), 4, seed + 11);
+        let crumb = waves(u, v, (columns * 7, columns * 5), 3, seed + 13);
+        // The face of a plate: splits along the grain, and thin sheets with a sharp edge where one came off.
+        let split_line = waves(u, v, (columns * 4, rows * 2), 3, seed + 17).abs();
+        let split_here = smoothstep(
+            -0.05,
+            0.2,
+            waves(u, v, (columns * 2, rows * 2), 2, seed + 19),
+        );
+        let split = (1.0 - smoothstep(0.0, 0.045, split_line)) * split_here;
+        let sheets = (0.5 + waves(u, v, (columns * 2, rows * 2), 5, seed + 23)) * 5.0;
+        let sheet = (sheets.floor() + smoothstep(0.0, 0.12, fract(sheets))) / 5.0 - 0.5;
+        let sheet_edge = 1.0 - smoothstep(0.0, 0.25, fract(sheets));
+        let mut height = 0.06 + 0.08 * (fibre + grain);
+        let (mut tone, mut fresh) = (0.35 + 0.4 * fibre, 0.0f32);
+        let mut on_plate = 0.0f32;
+        // The dirt and shade a plate leaves on what lies right beside it, and how high that plate is.
+        let (mut shade, mut shade_from) = (0.0f32, 0.0f32);
+        for layer in 0..layers {
+            let lseed = seed + 101 + layer * 211;
+            // Every other column starts half a plate higher, and every layer elsewhere.
+            let x = u * columns as f32 + layer as f32 * 0.37;
+            let column = x.floor() as i32;
+            for ox in -1..=1 {
+                let cx = column + ox;
+                let shift = rand01(wrap_i(cx, columns), 3, lseed + 1);
+                let y = v * rows as f32 + shift;
+                let row = y.floor() as i32;
+                for oy in -1..=1 {
+                    let cy = row + oy;
+                    let (wx, wy) = (wrap_i(cx, columns), wrap_i(cy, rows));
+                    let random = |k: i32| rand01(wx, wy, lseed + 10 + k);
+                    // The upper layers have lost more of their plates.
+                    if random(0) < 0.12 + 0.42 * layer as f32 / layers as f32 {
+                        continue;
+                    }
+                    let half_w = 0.5 * width * (0.65 + 0.7 * random(1));
+                    let half_l = 0.5 * long * (0.6 + 0.8 * random(2));
+                    let px = x - (cx as f32 + 0.5 + (random(3) - 0.5) * 0.55);
+                    let py = y - (cy as f32 + 0.5 + (random(4) - 0.5) * 0.5);
+                    let px = px + py * (random(5) - 0.5) * 0.35;
+                    let (sx, sy) = (px / half_w, py / half_l);
+                    // Straight sides and blunt ends rather than an ellipse.
+                    let reach = (sx.abs().powf(2.6) + sy.abs().powf(3.4)).powf(1.0 / 3.0);
+                    let inside = 1.0 - reach + ragged * (0.95 * bite + 0.45 * crumb);
+                    let base = (layer as f32 + 0.55 + 0.6 * random(6)) / (layers as f32 + 0.6);
+                    if inside <= 0.0 {
+                        let near = smoothstep(-0.22, 0.0, inside);
+                        if near > 0.0 {
+                            (shade, shade_from) = (shade.max(near), shade_from.max(base));
+                        }
+                        continue;
+                    }
+                    let curl = lift * (sx * (random(7) - 0.5) + sy * (random(8) - 0.5)) * 0.45;
+                    let step = smoothstep(0.0, 0.07, inside);
+                    let dome = (1.0 - reach.min(1.0)).sqrt();
+                    let face =
+                        curl + 0.30 * dome + 0.55 * sheet + 0.10 * bite + 0.45 * fibres * fibre
+                            - 0.40 * split;
+                    let own = 0.12 + 0.66 * base + face / layers as f32 + 0.03 * grain;
+                    let top = height + (own - height) * step;
+                    if top <= height {
+                        continue;
+                    }
+                    height = top;
+                    // What lies on top is not in the shade of what lies under it.
+                    shade *= 1.0 - step;
+                    let shade = 0.36
+                        + 0.30 * random(9)
+                        + 0.7 * fibres * fibre
+                        + 0.10 * grain
+                        + 0.25 * sheet
+                        - 0.35 * split;
+                    tone += (shade - tone) * step;
+                    // A plate that lost the one above it lately is redder, and so is every fresh break.
+                    let young =
+                        0.25 * smoothstep(0.7, 0.95, random(10)) + 0.35 * sheet_edge + 0.3 * split;
+                    fresh = fresh
+                        + (young + 0.55 * (1.0 - smoothstep(0.03, 0.16, inside)) - fresh) * step;
+                    on_plate = on_plate.max(step);
+                }
+            }
+        }
+        let patch = 0.5 + waves(u, v, (4, 3), 4, seed + 31);
+        let crust = smoothstep(0.45, 0.9, patch + 0.35 * grain + 0.4 * crumb) * weather * on_plate;
+        let damp = smoothstep(0.5, 0.7, 0.5 + waves(u, v, (3, 3), 3, seed + 37));
+        let mossy = (1.0 - smoothstep(0.2, 0.55, height)) * damp * moss;
+        [
+            clamp01(height),
+            clamp01(
+                (tone + 0.25 * (patch - 0.5)) * (0.78 + 0.3 * smoothstep(0.1, 0.8, height))
+                    - 0.22 * shade * shade * smoothstep(0.0, 0.4, shade_from),
+            ),
+            clamp01(fresh),
+            (mossy * 100.0).floor() + clamp01(crust) * 0.99,
+        ]
+    });
+    let (dark, light, green, inner) = (a.color(0), a.color(1), a.color(2), a.color(3));
+    let pale = mix4(light, [0.62, 0.63, 0.57, 1.0], 0.55);
+    outputs(planes, |p| {
+        let (mossy, crust) = (p[3].floor() / 100.0, fract(p[3]));
+        let outer = mix4(light, pale, crust);
+        let face = tint_by(mix4(outer, inner, p[2] * 0.7), 0.55 + 0.85 * p[1]);
+        let floor = mix4(dark, face, 0.6);
+        mix4(mix4(floor, face, smoothstep(0.05, 0.5, p[0])), green, mossy)
+    })
+}
+
 /// Smooth pale bark with dark marks across it and papery strips.
 fn eval_paper(a: &Args) -> Vec<Pixels> {
     let (rows, marks, curls, stains) = (a.i(0), a.f(1), a.f(2), a.f(3));
@@ -254,6 +390,17 @@ pub const OPS: &[OpDef] = &[
         eval_plates
     ),
     op!(
+        "bark_flakes",
+        "Bark Flakes",
+        "Realistic",
+        true,
+        NO_PORTS,
+        OUT_BARK,
+        FLAKES_P,
+        PLATES_C,
+        eval_flakes
+    ),
+    op!(
         "bark_paper",
         "Papery Bark",
         "Realistic",
@@ -289,5 +436,36 @@ mod tests {
             let (round, along) = (change(4, 0), change(0, 4));
             assert!(round > along * 1.35, "{name}: {round} against {along}");
         }
+    }
+}
+
+#[cfg(test)]
+mod flake_tests {
+    use super::*;
+
+    fn bake(set: &[(&str, f32)]) -> Vec<f32> {
+        let op = crate::uikit::procedural::find("bark_flakes").expect("the op");
+        let mut params: Vec<f32> = op.0.params.iter().map(|p| p.default).collect();
+        for (key, value) in set {
+            let at = op.0.params.iter().position(|p| p.key == *key).expect(key);
+            params[at] = *value;
+        }
+        let colors: Vec<[f32; 4]> = op.0.colors.iter().map(|c| c.default).collect();
+        let args = Args::new(128, &params, &colors, &[]);
+        (op.0.eval)(&args)[1].iter().map(|p| p[0]).collect()
+    }
+
+    #[test]
+    fn plates_tile_and_leave_furrows_between_them() {
+        let height = bake(&[]);
+        let at = |x: usize, y: usize| height[y * 128 + x];
+        // The step across the seam is no bigger than the steps inside.
+        let mean = |f: &dyn Fn(usize) -> f32| (0..128).map(f).sum::<f32>() / 128.0;
+        let seam = mean(&|y| (at(127, y) - at(0, y)).abs());
+        let inside = mean(&|y| (at(63, y) - at(64, y)).abs() + (at(31, y) - at(32, y)).abs());
+        assert!(seam < inside * 1.5 + 0.02, "{seam} {inside}");
+        // Narrower plates leave more of the furrow open.
+        let low = |h: &[f32]| h.iter().filter(|v| **v < 0.2).count();
+        assert!(low(&bake(&[("width", 0.3)])) > low(&bake(&[("width", 1.0)])));
     }
 }
