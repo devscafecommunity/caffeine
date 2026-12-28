@@ -6507,7 +6507,7 @@ mod tests {
             render(&mut engine);
         }
         let kept = engine.render_stats().unwrap().shadow_draws;
-        let mut settles_at_once = |engine: &mut Engine, what: &str| {
+        let settles_at_once = |engine: &mut Engine, what: &str| {
             let first = engine.render(320, 240).expect("a frame");
             let draws = engine.render_stats().unwrap().shadow_draws;
             let settled = render(engine);
