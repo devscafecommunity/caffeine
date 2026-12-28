@@ -273,6 +273,8 @@ const CLEARING: [f32; 2] = [30.0, 22.0];
 
 /// A preset of the Nature Generator as a species of the terrain.
 struct Plant {
+    /// What the species is called: two species may grow from one preset.
+    name: &'static str,
     preset: &'static str,
     variants: u32,
     per_ha: f32,
@@ -310,6 +312,7 @@ const fn plant(
     jitter: f32,
 ) -> Plant {
     Plant {
+        name: preset,
         preset,
         variants,
         per_ha,
@@ -322,8 +325,12 @@ const fn plant(
     }
 }
 
+const fn named(name: &'static str, plant: Plant) -> Plant {
+    Plant { name, ..plant }
+}
+
 /// The biggest first: where two want the same spot, the earlier one gets it.
-const PLANTS: [Plant; 13] = [
+const PLANTS: [Plant; 14] = [
     plant(
         "Natural Oak",
         4,
@@ -467,6 +474,21 @@ const PLANTS: [Plant; 13] = [
         [0.96, 0.9, 0.74],
         0.12,
     ),
+    // At a low angle a picture of litter is a smear: around the camera the ground is covered with real leaves instead.
+    named(
+        "Leaf Carpet",
+        plant(
+            "Fallen Leaves",
+            4,
+            50000.0,
+            0.0, // leaves lie under grass and against trunks
+            [0.8, 1.2],
+            18.0,
+            Home::Drifts,
+            [0.74, 0.66, 0.62],
+            0.12,
+        ),
+    ),
 ];
 
 /// The sky picture the example ships with (ambientCG, CC0).
@@ -568,7 +590,8 @@ fn forest_plants() -> Vec<Step> {
     use terrain_paint::RuleCorner;
     use terrain_vegetation::{Edit, SpeciesNumber as Number};
     let mut steps = Vec::new();
-    for kind in &PLANTS {
+    let modelled = |k: usize| PLANTS[..k].iter().any(|p| p.preset == PLANTS[k].preset);
+    for (_, kind) in PLANTS.iter().enumerate().filter(|(k, _)| !modelled(*k)) {
         steps.push(
             step(
                 format!("model the {} in the Nature Generator", kind.preset),
@@ -601,7 +624,7 @@ fn forest_plants() -> Vec<Step> {
         };
         let mut acts = vec![
             plants(Edit::AddSpecies),
-            plants(Edit::Name(kind.preset.to_owned())),
+            plants(Edit::Name(kind.name.to_owned())),
             plants(Edit::RecipeVariants(kind.variants)),
             Box::new(|app: &App| {
                 recipe_of(app, kind.preset).map(|p| Message::TerrainVegetation(Edit::Recipe(p)))
@@ -618,6 +641,20 @@ fn forest_plants() -> Vec<Step> {
             (Number::TintG, kind.tint[1]),
             (Number::TintB, kind.tint[2]),
             (Number::Jitter, kind.jitter),
+            // What lies on the ground lies along it, also on a slope; what grows stands up.
+            (
+                Number::Tilt,
+                if kind.home == Home::Drifts { 1.0 } else { 0.15 },
+            ),
+            // The ground is not as smooth as a patch of leaves: they lie on its bumps, not in them.
+            (
+                Number::Sink,
+                if kind.home == Home::Drifts {
+                    -0.015
+                } else {
+                    0.0
+                },
+            ),
         ] {
             acts.push(plants(Edit::Number(number, value)));
         }
@@ -641,7 +678,7 @@ fn forest_plants() -> Vec<Step> {
         }
         let rules = masks.len();
         steps.push(
-            step(format!("plant the {}", kind.preset), acts).expect(move |app| {
+            step(format!("plant the {}", kind.name), acts).expect(move |app| {
                 let state = &app.terrain_vegetation;
                 let species = state
                     .species
