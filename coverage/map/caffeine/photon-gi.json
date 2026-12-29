@@ -1,0 +1,134 @@
+{
+  "id": "photon-gi",
+  "title": {
+    "en": "Photon GI",
+    "pt": "Photon GI"
+  },
+  "summary": {
+    "en": "Photon, the engine's dynamic global illumination: radiance cascades near the camera, voxel clipmaps further out, and baked ambient occlusion.",
+    "pt": "Photon, a iluminação global dinâmica do motor: radiance cascades perto da câmara, clipmaps de voxels mais longe e oclusão ambiente pré-calculada."
+  },
+  "items": [
+    {
+      "id": "cascades",
+      "title": {
+        "en": "Radiance cascades",
+        "pt": "Radiance cascades"
+      },
+      "summary": {
+        "en": "The compute GI path: voxelisation, direct-light injection, cascade tracing and the irradiance resolve with multi-bounce.",
+        "pt": "O caminho de GI em compute: voxelização, injeção de luz direta, traçado das cascatas e resolução da irradiância com vários ressaltos."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/PhotonCascades.*",
+        "src/caffeine/render/MinZPyramid.*",
+        "include/caffeine/photon/Photon.hpp"
+      ],
+      "tests": [
+        "tests/test_photon_voxelizer.cpp",
+        "tests/test_photon_bake.cpp#cascades",
+        "tests/test_photon_bake.cpp#quality"
+      ],
+      "docs": [
+        "doppio/photon-guide.md",
+        "editor/photon.md"
+      ],
+      "issues": [
+        {
+          "en": "Direct-light injection ignores the lights' shadow maps, so an occluder thinner than a voxel does not shade the GI.",
+          "pt": "A injeção de luz direta ignora os mapas de sombra das luzes, por isso um oclusor mais fino do que um voxel não sombreia a GI."
+        },
+        {
+          "en": "One scratch instance is shared by all views, so two views of different sizes recreate it every frame.",
+          "pt": "Uma única instância de trabalho é partilhada por todas as vistas, por isso duas vistas de tamanhos diferentes recriam-na em cada frame."
+        }
+      ]
+    },
+    {
+      "id": "far-field",
+      "title": {
+        "en": "Far field",
+        "pt": "Campo distante"
+      },
+      "summary": {
+        "en": "The four-level voxel clipmap and probe layout with the CPU math the GPU passes share.",
+        "pt": "A disposição de clipmaps de voxels em quatro níveis e de sondas, com a matemática na CPU partilhada pelas passagens na GPU."
+      },
+      "status": "partial",
+      "paths": [
+        "include/caffeine/photon/PhotonFarField.hpp"
+      ],
+      "tests": [
+        "tests/test_photon_farfield.cpp"
+      ],
+      "docs": [
+        "doppio/photon-guide.md",
+        "doppio/graphics-roadmap.md"
+      ]
+    },
+    {
+      "id": "ao-bake",
+      "title": {
+        "en": "Baked AO",
+        "pt": "AO pré-calculada"
+      },
+      "summary": {
+        "en": "Bakes static ambient occlusion for an entity into its ORM texture, on the GPU or with a CPU BVH.",
+        "pt": "Pré-calcula a oclusão ambiente estática de uma entidade para a sua textura ORM, na GPU ou com uma BVH na CPU."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/PhotonAOBake.cpp",
+        "src/caffeine/render/PhotonGpuBake.*",
+        "include/caffeine/photon/PhotonBake.hpp"
+      ],
+      "tests": [
+        "tests/test_photon_bake.cpp#bake"
+      ],
+      "docs": [
+        "editor/photon.md"
+      ],
+      "issues": [
+        {
+          "en": "The AO bake only uses Mesh Filter entities as occluders, so World Instances cast no baked occlusion.",
+          "pt": "O pré-cálculo de AO só usa entidades com Mesh Filter como oclusores, por isso as World Instances não projetam oclusão pré-calculada."
+        }
+      ]
+    },
+    {
+      "id": "denoise",
+      "title": {
+        "en": "Denoise and stability",
+        "pt": "Redução de ruído e estabilidade"
+      },
+      "summary": {
+        "en": "A normal-aware spatial-temporal denoise of the resolve, firefly clamping and ghosting metrics.",
+        "pt": "Uma redução de ruído espacial e temporal da resolução, sensível às normais, com limite de fireflies e métricas de ghosting."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    },
+    {
+      "id": "quality-governor",
+      "title": {
+        "en": "Quality governor",
+        "pt": "Regulador de qualidade"
+      },
+      "summary": {
+        "en": "Measured GPU budgets per Photon tier and a frame-time governor that picks the tier.",
+        "pt": "Orçamentos de GPU medidos por nível do Photon e um regulador de tempo de frame que escolhe o nível."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    }
+  ]
+}

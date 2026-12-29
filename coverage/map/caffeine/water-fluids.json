@@ -1,0 +1,86 @@
+{
+  "id": "water-fluids",
+  "title": {
+    "en": "Water and fluids",
+    "pt": "Água e fluidos"
+  },
+  "summary": {
+    "en": "Water surfaces with waves and shallow-water physics, and the Eulerian solvers behind fire, smoke and fog.",
+    "pt": "Superfícies de água com ondas e física de águas pouco profundas, e os solucionadores eulerianos por trás do fogo, do fumo e do nevoeiro."
+  },
+  "items": [
+    {
+      "id": "natural-fluids",
+      "title": {
+        "en": "Natural Fluids",
+        "pt": "Natural Fluids"
+      },
+      "summary": {
+        "en": "The component and façade that picks one of four levels, from flat water to a 3D fluid volume.",
+        "pt": "O componente e a fachada que escolhe um de quatro níveis, de água plana a um volume de fluido 3D."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/fluid/FluidWorld.*",
+        "include/caffeine/environment/NaturalFluids.hpp"
+      ],
+      "tests": [
+        "tests/test_natural_fluids.cpp"
+      ],
+      "docs": [
+        "plugins/natural-fluids.md",
+        "doppio/generators/water-generator-guide.md"
+      ]
+    },
+    {
+      "id": "waves",
+      "title": {
+        "en": "Waves and shallow water",
+        "pt": "Ondas e águas pouco profundas"
+      },
+      "summary": {
+        "en": "Gerstner wave fields with choppiness and foam, and a conservative shallow-water solver on a height grid.",
+        "pt": "Campos de ondas de Gerstner com agitação e espuma, e um solucionador conservativo de águas pouco profundas numa grelha de alturas."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/fluid/WaveField.*",
+        "src/caffeine/fluid/ShallowWater.*"
+      ],
+      "tests": [
+        "tests/test_natural_fluids.cpp#water"
+      ],
+      "docs": [
+        "doppio/generators/water-generator-guide.md"
+      ]
+    },
+    {
+      "id": "euler-fluids",
+      "title": {
+        "en": "Fluid solvers",
+        "pt": "Solucionadores de fluidos"
+      },
+      "summary": {
+        "en": "2D and 3D stable-fluids solvers that advect density and temperature for fire, smoke, fog and water.",
+        "pt": "Solucionadores stable-fluids 2D e 3D que transportam densidade e temperatura para fogo, fumo, nevoeiro e água."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/fluid/EulerFluid.*",
+        "src/caffeine/fluid/FluidVolume.*"
+      ],
+      "tests": [
+        "tests/test_natural_fluids.cpp#naturalfluids"
+      ],
+      "docs": [
+        "plugins/natural-fluids.md"
+      ],
+      "issues": [
+        {
+          "en": "The 3D volume is drawn as a mesh of small boxes for dense cells, not ray-marched.",
+          "pt": "O volume 3D é desenhado como uma malha de pequenas caixas nas células densas, sem ray marching."
+        }
+      ]
+    }
+  ]
+}

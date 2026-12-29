@@ -1,0 +1,339 @@
+{
+  "id": "ecs-scenes",
+  "title": {
+    "en": "ECS and scenes",
+    "pt": "ECS e cenas"
+  },
+  "summary": {
+    "en": "The entity-component store, the built-in components, reflection, scene files, editor state, picking, the per-frame scene systems and projects.",
+    "pt": "O armazenamento entidade-componente, os componentes incluídos, reflexão, ficheiros de cena, estado do editor, seleção, os sistemas de cena por frame e projetos."
+  },
+  "items": [
+    {
+      "id": "ecs-core",
+      "title": {
+        "en": "ECS core",
+        "pt": "Núcleo ECS"
+      },
+      "summary": {
+        "en": "Archetype-based world with entities, component IDs, queries, serial and parallel iteration, deferred command buffers and a system registry.",
+        "pt": "Mundo baseado em arquétipos com entidades, IDs de componente, consultas, iteração série e paralela, buffers de comandos diferidos e um registo de sistemas."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/ecs/Archetype.hpp",
+        "src/caffeine/ecs/CommandBuffer.*",
+        "src/caffeine/ecs/ComponentID.hpp",
+        "src/caffeine/ecs/ComponentQuery.hpp",
+        "src/caffeine/ecs/ComponentSet.hpp",
+        "src/caffeine/ecs/Entity.hpp",
+        "src/caffeine/ecs/ISystem.hpp",
+        "src/caffeine/ecs/SystemRegistry.hpp",
+        "src/caffeine/ecs/World.*"
+      ],
+      "docs": [
+        "ecs/core.md",
+        "ecs/README.md",
+        "ecs/examples.md"
+      ],
+      "issues": [
+        {
+          "en": "No dedicated Catch2 test covers World, Archetype or the ECS CommandBuffer.",
+          "pt": "Nenhum teste Catch2 dedicado cobre o World, o Archetype ou o CommandBuffer do ECS."
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "title": {
+        "en": "Built-in components",
+        "pt": "Componentes incluídos"
+      },
+      "summary": {
+        "en": "Component structs the engine ships for transforms, sprites, meshes, cameras, lights, sky, post-processing, terrain, weather and more.",
+        "pt": "Estruturas de componentes que o motor traz para transformações, sprites, malhas, câmaras, luzes, céu, pós-processamento, terreno, meteorologia e outros."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/ecs/*Components.hpp",
+        "src/caffeine/ecs/Components3D.hpp",
+        "src/caffeine/ecs/MeshGeometry.*",
+        "src/caffeine/ecs/ParticleSystem.*"
+      ],
+      "docs": [
+        "ecs/core.md",
+        "api/scripting-components.md"
+      ]
+    },
+    {
+      "id": "reflection",
+      "title": {
+        "en": "Component reflection",
+        "pt": "Reflexão de componentes"
+      },
+      "summary": {
+        "en": "One table that describes every component and its fields, used by the inspector, the C API and the scripting languages.",
+        "pt": "Uma tabela que descreve cada componente e os seus campos, usada pelo inspetor, pela API C e pelas linguagens de scripting."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/ComponentReflection*",
+        "src/caffeine/scene/ComponentAccess.*",
+        "src/caffeine/ecs/PostProcessFields.hpp"
+      ],
+      "tests": [
+        "tests/test_component_reflection.cpp"
+      ],
+      "docs": [
+        "api/scripting-components.md"
+      ]
+    },
+    {
+      "id": "scene-hierarchy",
+      "title": {
+        "en": "Scene hierarchy",
+        "pt": "Hierarquia da cena"
+      },
+      "summary": {
+        "en": "Parent links and the system that computes world transforms through the hierarchy each frame.",
+        "pt": "Ligações a pais e o sistema que calcula as transformações no mundo através da hierarquia em cada frame."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/SceneComponents.hpp",
+        "src/caffeine/scene/HierarchySystem.hpp"
+      ],
+      "tests": [
+        "tests/test_scenemanager.cpp"
+      ],
+      "docs": [
+        "ecs/scene.md"
+      ]
+    },
+    {
+      "id": "scene-serialization",
+      "title": {
+        "en": "Scene files",
+        "pt": "Ficheiros de cena"
+      },
+      "summary": {
+        "en": "Reads and writes scenes as binary .caf and JSON, including every editor component.",
+        "pt": "Lê e escreve cenas em .caf binário e JSON, incluindo todos os componentes do editor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/SceneSerializer*",
+        "src/caffeine/scene/EditorSceneSerializer.*"
+      ],
+      "tests": [
+        "tests/test_scenemanager.cpp",
+        "tests/test_material_slots.cpp#scene",
+        "tests/test_weather.cpp#scene",
+        "tests/test_natural_fluids.cpp#scene"
+      ],
+      "docs": [
+        "ecs/scene.md"
+      ]
+    },
+    {
+      "id": "scene-manager",
+      "title": {
+        "en": "Scene manager",
+        "pt": "Gestor de cenas"
+      },
+      "summary": {
+        "en": "Stack of loaded worlds with scene switching, push/pop and transition progress.",
+        "pt": "Pilha de mundos carregados com troca de cena, push/pop e progresso de transição."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/scene/SceneManager.hpp"
+      ],
+      "tests": [
+        "tests/test_scenemanager.cpp"
+      ],
+      "docs": [
+        "ecs/scene.md"
+      ],
+      "issues": [
+        {
+          "en": "loadScene ignores its async flag and always loads synchronously.",
+          "pt": "O loadScene ignora a flag async e carrega sempre de forma síncrona."
+        },
+        {
+          "en": "Neither the runtime nor the C API uses SceneManager, so its transitions are never drawn.",
+          "pt": "Nem o runtime nem a API C usam o SceneManager, pelo que as transições nunca são desenhadas."
+        }
+      ]
+    },
+    {
+      "id": "editor-context",
+      "title": {
+        "en": "Editor state",
+        "pt": "Estado do editor"
+      },
+      "summary": {
+        "en": "Selection, undo/redo, gizmo and view modes, entity names and the editor camera math and controller.",
+        "pt": "Seleção, desfazer/refazer, modos de gizmo e de vista, nomes de entidades e a matemática e controlo da câmara do editor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/EditorContext.*",
+        "src/caffeine/scene/EditorCameraMath.hpp",
+        "src/caffeine/scene/Camera3DSystem.*",
+        "src/caffeine/scene/Camera2DPlay.hpp"
+      ],
+      "docs": [
+        "editor/scene-editor.md",
+        "editor/scene-viewport.md"
+      ],
+      "issues": [
+        {
+          "en": "Camera2DPlay.hpp is not included by any file.",
+          "pt": "O Camera2DPlay.hpp não é incluído por nenhum ficheiro."
+        }
+      ]
+    },
+    {
+      "id": "picking",
+      "title": {
+        "en": "Picking",
+        "pt": "Seleção por raio"
+      },
+      "summary": {
+        "en": "Finds the entity under a 2D point or a 3D ray (meshes, terrain, colliders) for the editor and scripts.",
+        "pt": "Encontra a entidade sob um ponto 2D ou um raio 3D (malhas, terreno, colisores) para o editor e os scripts."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/Pick*"
+      ],
+      "tests": [
+        "tests/test_pick_query.cpp",
+        "tests/test_viewport_raycasting.cpp"
+      ],
+      "docs": [
+        "editor/scene-viewport.md"
+      ],
+      "issues": [
+        {
+          "en": "tests/test_viewport_raycasting.cpp is not in tests/CMakeLists.txt and tests a copy of the ray code, not PickQuery.",
+          "pt": "O tests/test_viewport_raycasting.cpp não está no tests/CMakeLists.txt e testa uma cópia do código de raio, não o PickQuery."
+        }
+      ]
+    },
+    {
+      "id": "lighting",
+      "title": {
+        "en": "Scene lighting",
+        "pt": "Iluminação da cena"
+      },
+      "summary": {
+        "en": "Collects scene lights for the renderer and builds the CPU directional shadow map.",
+        "pt": "Recolhe as luzes da cena para o renderizador e constrói o mapa de sombras direcional em CPU."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/LightingSystem.*",
+        "src/caffeine/scene/CpuDirectionalShadowMap.*"
+      ],
+      "tests": [
+        "tests/test_area_light.cpp"
+      ],
+      "docs": [
+        "rendering/shadow-mapping.md"
+      ]
+    },
+    {
+      "id": "environment-weather",
+      "title": {
+        "en": "Environment and weather",
+        "pt": "Ambiente e meteorologia"
+      },
+      "summary": {
+        "en": "Sky setup, day/night and zone effects, and the fog, rain and lightning state the renderer reads each frame.",
+        "pt": "Configuração do céu, efeitos de dia/noite e de zona, e o estado de nevoeiro, chuva e relâmpagos que o renderizador lê em cada frame."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/Environment*",
+        "src/caffeine/scene/WeatherSystem.hpp"
+      ],
+      "tests": [
+        "tests/test_weather.cpp"
+      ],
+      "docs": [
+        "doppio/environment-guide.md"
+      ]
+    },
+    {
+      "id": "terrain-fluid-sync",
+      "title": {
+        "en": "Terrain and fluid sync",
+        "pt": "Sincronização de terreno e fluidos"
+      },
+      "summary": {
+        "en": "Per-frame systems that keep terrain meshes and natural-fluid surfaces in step with their components.",
+        "pt": "Sistemas por frame que mantêm as malhas de terreno e as superfícies de fluidos naturais de acordo com os seus componentes."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/NaturalFluidSystem.*",
+        "src/caffeine/scene/TerrainSystem.*"
+      ],
+      "tests": [
+        "tests/test_natural_fluids.cpp#naturalfluids"
+      ],
+      "docs": [
+        "plugins/natural-fluids.md",
+        "terrain/terrain-system.md"
+      ]
+    },
+    {
+      "id": "play-2d",
+      "title": {
+        "en": "2D play helpers",
+        "pt": "Auxiliares de jogo 2D"
+      },
+      "summary": {
+        "en": "2D play camera sync, sprite LOD by camera zoom and chunk requests for 2D map surfaces.",
+        "pt": "Sincronização da câmara de jogo 2D, LOD de sprites pelo zoom da câmara e pedidos de blocos para superfícies de mapa 2D."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scene/PlayMode2D.*",
+        "src/caffeine/scene/SpriteLod2DSystem.*",
+        "src/caffeine/scene/MapSurfaceSystem.*",
+        "src/caffeine/ecs/MapComponents.hpp",
+        "src/caffeine/ecs/LodComponents.hpp"
+      ],
+      "docs": [
+        "rendering/camera-2d.md"
+      ]
+    },
+    {
+      "id": "projects",
+      "title": {
+        "en": "Projects",
+        "pt": "Projetos"
+      },
+      "summary": {
+        "en": "Creates and opens project.caffeine projects, their default folders and the recent-projects list.",
+        "pt": "Cria e abre projetos project.caffeine, as suas pastas predefinidas e a lista de projetos recentes."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/project/**"
+      ],
+      "docs": [
+        "getting-started/quick-start.md"
+      ],
+      "issues": [
+        {
+          "en": "OpenProject finds game.cap but does not load it yet.",
+          "pt": "O OpenProject encontra o game.cap mas ainda não o carrega."
+        }
+      ]
+    }
+  ]
+}

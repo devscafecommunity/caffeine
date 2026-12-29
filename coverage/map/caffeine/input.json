@@ -1,0 +1,34 @@
+{
+  "id": "input",
+  "title": {
+    "en": "Input",
+    "pt": "Entrada"
+  },
+  "summary": {
+    "en": "Device-independent input: the host injects keyboard, mouse and gamepad events and games read actions and axes.",
+    "pt": "Entrada independente do dispositivo: o anfitrião injeta eventos de teclado, rato e comando e os jogos leem ações e eixos."
+  },
+  "items": [
+    {
+      "id": "input-manager",
+      "title": {
+        "en": "Input manager",
+        "pt": "Gestor de entrada"
+      },
+      "summary": {
+        "en": "Maps keys, mouse buttons and gamepad buttons and axes to named actions and axes, with per-frame state and callbacks.",
+        "pt": "Associa teclas, botões do rato e botões e eixos do comando a ações e eixos com nome, com estado por frame e callbacks."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/input/**"
+      ],
+      "tests": [
+        "tests/test_input.cpp"
+      ],
+      "docs": [
+        "input/input-system.md"
+      ]
+    }
+  ]
+}

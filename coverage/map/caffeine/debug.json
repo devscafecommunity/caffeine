@@ -1,0 +1,140 @@
+{
+  "id": "debug",
+  "title": {
+    "en": "Debug",
+    "pt": "Depuração"
+  },
+  "summary": {
+    "en": "Engine diagnostics that need no frontend: logging, the scope profiler, system metrics and the crash handler.",
+    "pt": "Diagnóstico do motor que não precisa de interface: registo, perfilador por blocos, métricas do sistema e o tratador de falhas."
+  },
+  "items": [
+    {
+      "id": "logging",
+      "title": {
+        "en": "Logging",
+        "pt": "Registo"
+      },
+      "summary": {
+        "en": "Logging by severity and category with pluggable sinks.",
+        "pt": "Registo por gravidade e categoria com destinos configuráveis."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/debug/LogSystem.*"
+      ],
+      "tests": [
+        "tests/test_debug.cpp#log"
+      ],
+      "docs": [
+        "debug/debug-tools.md"
+      ]
+    },
+    {
+      "id": "profiler",
+      "title": {
+        "en": "Profiler",
+        "pt": "Perfilador"
+      },
+      "summary": {
+        "en": "Nested named CPU scopes with inclusive and self timings, recent averages and optional GPU timing.",
+        "pt": "Blocos CPU aninhados e com nome, com tempos inclusivos e próprios, médias recentes e tempos de GPU opcionais."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/debug/Profiler.*"
+      ],
+      "tests": [
+        "tests/test_debug.cpp#profiler",
+        "tests/test_capi.cpp#profiler"
+      ],
+      "docs": [
+        "debug/debug-tools.md",
+        "doppio/profiler-guide.md"
+      ]
+    },
+    {
+      "id": "system-metrics",
+      "title": {
+        "en": "System metrics",
+        "pt": "Métricas do sistema"
+      },
+      "summary": {
+        "en": "Samples process and machine CPU, memory and GPU use for the profiler graphs.",
+        "pt": "Amostra o uso de CPU, memória e GPU do processo e da máquina para os gráficos do perfilador."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/debug/SystemMetrics.*"
+      ],
+      "tests": [
+        "tests/test_capi.cpp#metrics"
+      ],
+      "docs": [
+        "debug/debug-tools.md"
+      ]
+    },
+    {
+      "id": "crash-handler",
+      "title": {
+        "en": "Crash handler",
+        "pt": "Tratador de falhas"
+      },
+      "summary": {
+        "en": "Signal handlers that write a backtrace and the last breadcrumb to stderr and a crash log.",
+        "pt": "Tratadores de sinais que escrevem um backtrace e o último marcador no stderr e num registo de falhas."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/debug/CrashHandler.*"
+      ],
+      "docs": [
+        "debug/debug-tools.md"
+      ],
+      "issues": [
+        {
+          "en": "installCrashHandler is only called by the archived C++ editor, not by caffeine-runtime or the C API.",
+          "pt": "O installCrashHandler só é chamado pelo editor C++ arquivado, não pelo caffeine-runtime nem pela API C."
+        }
+      ]
+    },
+    {
+      "id": "debug-hooks",
+      "title": {
+        "en": "Debug hooks",
+        "pt": "Ganchos de depuração"
+      },
+      "summary": {
+        "en": "Interface and global registry for publishing per-frame engine statistics to a debug frontend.",
+        "pt": "Interface e registo global para publicar estatísticas do motor por frame para uma interface de depuração."
+      },
+      "status": "started",
+      "paths": [
+        "src/caffeine/core/IDebugHooks.hpp",
+        "src/caffeine/core/DebugHookRegistry.cpp"
+      ],
+      "issues": [
+        {
+          "en": "No code implements IDebugHooks or sets the registry.",
+          "pt": "Nenhum código implementa o IDebugHooks nem define o registo."
+        }
+      ]
+    },
+    {
+      "id": "debug-draw",
+      "title": {
+        "en": "Debug draw",
+        "pt": "Desenho de depuração"
+      },
+      "summary": {
+        "en": "Planned world-space debug lines, boxes, circles, text and arrows with a lifetime per primitive.",
+        "pt": "Linhas, caixas, círculos, texto e setas de depuração no mundo, planeados, com tempo de vida por primitiva."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "debug/debug-tools.md"
+      ]
+    }
+  ]
+}

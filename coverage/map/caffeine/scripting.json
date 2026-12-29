@@ -1,0 +1,356 @@
+{
+  "id": "scripting",
+  "title": {
+    "en": "Scripting",
+    "pt": "Scripting"
+  },
+  "summary": {
+    "en": "Lua and Dryad scripts on entities: the runtimes, the shared caffeine API, the Script component, the Dryad node graph and native modules.",
+    "pt": "Scripts Lua e Dryad nas entidades: os runtimes, a API caffeine partilhada, o componente Script, o grafo de nós Dryad e os módulos nativos."
+  },
+  "items": [
+    {
+      "id": "lua-runtime",
+      "title": {
+        "en": "Lua runtime",
+        "pt": "Runtime Lua"
+      },
+      "summary": {
+        "en": "Runs .lua scripts in a sandboxed sol2 state with per-script environments, the lifecycle hooks and the runtime tables (time, game state, pick, assets, native, require).",
+        "pt": "Executa scripts .lua num estado sol2 com sandbox, um ambiente por script, os hooks do ciclo de vida e as tabelas de runtime (time, gameState, pick, assets, native, require)."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/ScriptEngine.*",
+        "src/caffeine/script/RuntimeScriptBindings.*",
+        "src/caffeine/script/AssetTextLoader.*"
+      ],
+      "tests": [
+        "tests/test_script.cpp",
+        "tests/test_script_seq.cpp"
+      ],
+      "docs": [
+        "scripting/README.md",
+        "scripting/first-script.md",
+        "scripting/runtime-apis.md",
+        "scripting/recipes.md"
+      ],
+      "issues": [
+        {
+          "en": "onDestroy is never called: ScriptEngine::callOnDestroy has no callers.",
+          "pt": "O onDestroy nunca é chamado: o ScriptEngine::callOnDestroy não tem chamadores."
+        },
+        {
+          "en": "require runs the module in its own environment, returns nil and re-runs it on every call.",
+          "pt": "O require executa o módulo num ambiente próprio, devolve nil e volta a executá-lo em cada chamada."
+        },
+        {
+          "en": "caffeine.world.hasComponent only knows Transform, Sprite, RigidBody2D and Collider2D.",
+          "pt": "O caffeine.world.hasComponent só conhece Transform, Sprite, RigidBody2D e Collider2D."
+        }
+      ]
+    },
+    {
+      "id": "dryad-host",
+      "title": {
+        "en": "Dryad host",
+        "pt": "Host Dryad"
+      },
+      "summary": {
+        "en": "Compiles and runs .dyd scripts and registers the caffeine_* natives that mirror the Lua API.",
+        "pt": "Compila e executa scripts .dyd e regista as funções nativas caffeine_* que espelham a API Lua."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/DryadHost.*",
+        "src/caffeine/script/DryadNatives.hpp",
+        "src/caffeine/script/Dryad*Bindings.cpp"
+      ],
+      "tests": [
+        "tests/test_dryad_host.cpp",
+        "tests/test_script.cpp#dryad"
+      ],
+      "docs": [
+        "scripting/dryad-scripts.md",
+        "scripting/api/index.md"
+      ],
+      "issues": [
+        {
+          "en": "onCollision never reaches Dryad: GameSimulation calls the Lua engine's callOnCollision even for .dyd scripts.",
+          "pt": "O onCollision nunca chega ao Dryad: o GameSimulation chama o callOnCollision do motor Lua mesmo para scripts .dyd."
+        }
+      ]
+    },
+    {
+      "id": "api-bindings",
+      "title": {
+        "en": "API bindings",
+        "pt": "Bindings da API"
+      },
+      "summary": {
+        "en": "The Lua caffeine.* namespaces (component, world, entity, audio, physics3d, animation, effects, navigation, post-process, forward render) and the language-independent helpers behind them, checked against the api/*.json registry.",
+        "pt": "Os namespaces Lua caffeine.* (component, world, entity, audio, physics3d, animation, effects, navigation, pós-processamento, forward render) e as funções independentes da linguagem por trás deles, validados contra o registo api/*.json."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/script/*Bindings.cpp",
+        "src/caffeine/script/ScriptWorldApi.hpp",
+        "src/caffeine/script/ScriptInputNames.hpp"
+      ],
+      "tests": [
+        "tests/test_script.cpp#api-docs",
+        "tests/test_script.cpp#world",
+        "tests/test_script.cpp#math",
+        "tests/test_script.cpp#physics3d",
+        "tests/test_script.cpp#audio"
+      ],
+      "docs": [
+        "scripting/api/index.md",
+        "scripting/runtime-apis.md"
+      ]
+    },
+    {
+      "id": "script-system",
+      "title": {
+        "en": "Script component",
+        "pt": "Componente Script"
+      },
+      "summary": {
+        "en": "The ScriptComponent fields (path, enabled, order, properties, isolated) and the ScriptSystem that calls each entity's hooks every frame.",
+        "pt": "Os campos do ScriptComponent (caminho, ativo, ordem, propriedades, isolado) e o ScriptSystem que chama os hooks de cada entidade em cada frame."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/ScriptSystem.*",
+        "src/caffeine/script/ScriptTypes.hpp",
+        "src/caffeine/script/ScriptProperties.hpp",
+        "src/caffeine/script/ScriptHostServices.hpp"
+      ],
+      "tests": [
+        "tests/test_script.cpp#component"
+      ],
+      "docs": [
+        "api/scripting-components.md",
+        "scripting/README.md"
+      ],
+      "issues": [
+        {
+          "en": "onFixedUpdate only reaches the first scripted entity per frame: consumeFixedSteps() is called inside the entity loop.",
+          "pt": "O onFixedUpdate só chega à primeira entidade com script em cada frame: o consumeFixedSteps() é chamado dentro do ciclo de entidades."
+        },
+        {
+          "en": "OnCollision3D and OnTrigger3D events are not delivered to scripts.",
+          "pt": "Os eventos OnCollision3D e OnTrigger3D não são entregues aos scripts."
+        },
+        {
+          "en": "Isolated per-entity Lua copies (path#id) are never freed.",
+          "pt": "As cópias Lua isoladas por entidade (path#id) nunca são libertadas."
+        }
+      ]
+    },
+    {
+      "id": "script-catalog",
+      "title": {
+        "en": "Script groups",
+        "pt": "Grupos de scripts"
+      },
+      "summary": {
+        "en": "Reads @group, @name, @description and @tags headers (or the folder) to sort project scripts into a group tree.",
+        "pt": "Lê os cabeçalhos @group, @name, @description e @tags (ou a pasta) para organizar os scripts do projeto numa árvore de grupos."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/ScriptCatalog.hpp"
+      ],
+      "tests": [
+        "tests/test_script.cpp#catalog"
+      ],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ],
+      "issues": [
+        {
+          "en": "ScriptCatalog is only used by tests; the Assets panel and Add Behaviour do not show the group tree.",
+          "pt": "O ScriptCatalog só é usado pelos testes; o painel Assets e o Add Behaviour não mostram a árvore de grupos."
+        }
+      ]
+    },
+    {
+      "id": "dryad-nodes",
+      "title": {
+        "en": "Dryad node graph",
+        "pt": "Grafo de nós Dryad"
+      },
+      "summary": {
+        "en": "The node catalogue, graph model, JSON format and emitter behind Doppio's Dryad Nodes tab, with round trip from // @node markers.",
+        "pt": "O catálogo de nós, o modelo do grafo, o formato JSON e o emissor por trás do separador Dryad Nodes do Doppio, com ida e volta a partir dos marcadores // @node."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/nodes/**"
+      ],
+      "tests": [
+        "tests/test_node_emitter.cpp"
+      ],
+      "docs": [
+        "scripting/dryad-scripts.md"
+      ],
+      "issues": [
+        {
+          "en": "OnUpdate is the only event node; onCreate and onFixedUpdate must be written by hand.",
+          "pt": "O OnUpdate é o único nó de evento; o onCreate e o onFixedUpdate têm de ser escritos à mão."
+        }
+      ]
+    },
+    {
+      "id": "native-cpp-scripts",
+      "title": {
+        "en": "Native & C++ scripts",
+        "pt": "Scripts nativos e C++"
+      },
+      "summary": {
+        "en": "Loads project native libraries (native/*.so, .dll) for caffeine.native and runs registered C++ script classes on entities.",
+        "pt": "Carrega as bibliotecas nativas do projeto (native/*.so, .dll) para o caffeine.native e executa classes de script C++ registadas nas entidades."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/script/NativeModuleHost.*",
+        "src/caffeine/script/CppScript.hpp",
+        "src/caffeine/script/CppScriptRegistry.cpp"
+      ],
+      "docs": [
+        "scripting/native-modules.md"
+      ],
+      "issues": [
+        {
+          "en": "C++ scripts only get onCreate and onUpdate; onDestroy and onCollision are never called.",
+          "pt": "Os scripts C++ só recebem onCreate e onUpdate; o onDestroy e o onCollision nunca são chamados."
+        }
+      ]
+    },
+    {
+      "id": "hot-reload",
+      "title": {
+        "en": "Hot reload",
+        "pt": "Recarregamento a quente"
+      },
+      "summary": {
+        "en": "Watches the scripts folder and reloads changed scripts while the game runs.",
+        "pt": "Vigia a pasta de scripts e recarrega os scripts alterados enquanto o jogo corre."
+      },
+      "status": "started",
+      "paths": [
+        "src/caffeine/script/ScriptWatcher.*"
+      ],
+      "tests": [
+        "tests/test_dryad_host.cpp#reload"
+      ],
+      "docs": [
+        "scripting/dryad-scripts.md",
+        "scripting/api-roadmap.md"
+      ],
+      "issues": [
+        {
+          "en": "Lua scripts do not reload during Play: ScriptWatcher is not wired anywhere and reloadScript is never called.",
+          "pt": "Os scripts Lua não recarregam durante o Play: o ScriptWatcher não está ligado a nada e o reloadScript nunca é chamado."
+        }
+      ]
+    },
+    {
+      "id": "timers-coroutines",
+      "title": {
+        "en": "Timers & coroutines",
+        "pt": "Temporizadores e corrotinas"
+      },
+      "summary": {
+        "en": "caffeine.timer.after/every/cancel and caffeine.wait(seconds) on a scheduler driven by the ScriptSystem, with Dryad natives.",
+        "pt": "caffeine.timer.after/every/cancel e caffeine.wait(segundos) num agendador conduzido pelo ScriptSystem, com nativas Dryad."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    },
+    {
+      "id": "prefab-instantiate",
+      "title": {
+        "en": "Prefabs from scripts",
+        "pt": "Prefabs nos scripts"
+      },
+      "summary": {
+        "en": "instantiate(prefab, position) and destroyAfter(entity, seconds) for Lua and Dryad.",
+        "pt": "instantiate(prefab, posição) e destroyAfter(entidade, segundos) para Lua e Dryad."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    },
+    {
+      "id": "lua-entity-object",
+      "title": {
+        "en": "Lua entity object",
+        "pt": "Objeto entidade Lua"
+      },
+      "summary": {
+        "en": "An entity object in Lua (e:position(), e:get(\"Light\")) plus Vec3 and Quat userdata with operators.",
+        "pt": "Um objeto entidade em Lua (e:position(), e:get(\"Light\")) e userdata Vec3 e Quat com operadores."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    },
+    {
+      "id": "dryad-events-modules",
+      "title": {
+        "en": "Dryad events & import",
+        "pt": "Eventos e import Dryad"
+      },
+      "summary": {
+        "en": "caffeine_events_emit/on/off over the EventBus and an import module system for Dryad resolved from the project root.",
+        "pt": "caffeine_events_emit/on/off sobre o EventBus e um sistema de módulos import para Dryad resolvido a partir da raiz do projeto."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    },
+    {
+      "id": "sandbox-limits",
+      "title": {
+        "en": "Sandbox limits",
+        "pt": "Limites da sandbox"
+      },
+      "summary": {
+        "en": "A per-frame instruction budget, a memory limit and a watchdog that stops stuck scripts.",
+        "pt": "Um orçamento de instruções por frame, um limite de memória e um watchdog que para scripts bloqueados."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    },
+    {
+      "id": "script-debugger",
+      "title": {
+        "en": "Script debugger",
+        "pt": "Depurador de scripts"
+      },
+      "summary": {
+        "en": "Breakpoints and a variables view in the script editor, Lua first.",
+        "pt": "Breakpoints e uma vista de variáveis no editor de scripts, primeiro para Lua."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    }
+  ]
+}

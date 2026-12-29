@@ -1,0 +1,85 @@
+{
+  "id": "runtime-ui",
+  "title": {
+    "en": "Runtime UI",
+    "pt": "UI do runtime"
+  },
+  "summary": {
+    "en": "In-game UI as ECS widgets, its ImGui renderer, and the composable C++ UI kit used by legacy plugins.",
+    "pt": "UI de jogo como widgets ECS, o seu renderizador ImGui e o kit de UI C++ composto usado pelos plugins legados."
+  },
+  "items": [
+    {
+      "id": "game-ui",
+      "title": {
+        "en": "Game UI",
+        "pt": "UI de jogo"
+      },
+      "summary": {
+        "en": "Anchored canvas, panel, button, label, progress bar, checkbox and slider widgets with layout, hit testing and value bindings.",
+        "pt": "Widgets ancorados de canvas, painel, botão, etiqueta, barra de progresso, caixa de seleção e slider, com layout, deteção de cliques e ligações a valores."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/ui/UISystem.hpp",
+        "src/caffeine/ui/UIComponents.hpp",
+        "apps/combined/**"
+      ],
+      "tests": [
+        "tests/test_ui.cpp"
+      ],
+      "docs": [
+        "runtime-ui/game-ui.md"
+      ]
+    },
+    {
+      "id": "ui-renderer",
+      "title": {
+        "en": "Game UI renderer",
+        "pt": "Renderizador da UI de jogo"
+      },
+      "summary": {
+        "en": "Draws the game UI widgets into an ImGui draw list in the runtime player.",
+        "pt": "Desenha os widgets da UI de jogo numa lista de desenho ImGui no leitor do runtime."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/ui/UIRenderer.hpp"
+      ],
+      "docs": [
+        "runtime-ui/game-ui.md"
+      ],
+      "issues": [
+        {
+          "en": "Widgets are only drawn when ImGui is compiled in (CF_HAS_IMGUI); there is no other renderer.",
+          "pt": "Os widgets só são desenhados quando o ImGui está compilado (CF_HAS_IMGUI); não há outro renderizador."
+        }
+      ]
+    },
+    {
+      "id": "ui-kit",
+      "title": {
+        "en": "Composable UI kit",
+        "pt": "Kit de UI composto"
+      },
+      "summary": {
+        "en": "Header-only C++ element, control, panel and theme kit that legacy plugins use to build their panels.",
+        "pt": "Kit C++ só de cabeçalhos com elementos, controlos, painéis e tema que os plugins legados usam para construir os seus painéis."
+      },
+      "status": "partial",
+      "paths": [
+        "include/caffeine/ui/**"
+      ],
+      "docs": [
+        "runtime-ui/ui-kit.md",
+        "runtime-ui/editor-ui.md"
+      ],
+      "issues": [
+        {
+          "en": "No host in the active Rust editor renders these panels; only the archived C++ editor does.",
+          "pt": "Nenhum anfitrião no editor Rust ativo desenha estes painéis; só o editor C++ arquivado."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "id": "micromesh",
+  "title": {
+    "en": "Micromeshes",
+    "pt": "Micromeshes"
+  },
+  "summary": {
+    "en": "Virtualised geometry: meshes cut offline into a cluster hierarchy and drawn through a GPU-selected, crack-free cut.",
+    "pt": "Geometria virtualizada: malhas divididas offline numa hierarquia de clusters e desenhadas através de um corte sem fissuras escolhido na GPU."
+  },
+  "items": [
+    {
+      "id": "cluster-build",
+      "title": {
+        "en": "Cluster build",
+        "pt": "Construção de clusters"
+      },
+      "summary": {
+        "en": "Splits a mesh into clusters of up to 128 triangles and simplifies them into a monotonic hierarchy with serialisation.",
+        "pt": "Divide uma malha em clusters de até 128 triângulos e simplifica-os numa hierarquia monótona, com serialização."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/micromesh/**"
+      ],
+      "tests": [
+        "tests/test_micromesh.cpp"
+      ],
+      "docs": [
+        "doppio/generators/micromeshes.md",
+        "doppio/graphics-roadmap.md"
+      ]
+    },
+    {
+      "id": "gpu-cull-draw",
+      "title": {
+        "en": "GPU cull and draw",
+        "pt": "Culling e desenho na GPU"
+      },
+      "summary": {
+        "en": "Uploads the hierarchy, selects the cut per instance in a compute pass and draws it lit and into the sun's shadow cascades.",
+        "pt": "Envia a hierarquia para a GPU, escolhe o corte por instância numa passagem de compute e desenha-o iluminado e nas cascatas de sombra do sol."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/MicromeshGpu.*"
+      ],
+      "tests": [
+        "tests/test_micromesh_gpu.cpp",
+        "tests/test_micromesh_docs.cpp"
+      ],
+      "docs": [
+        "doppio/generators/micromeshes.md"
+      ],
+      "issues": [
+        {
+          "en": "Point and spot shadow maps draw the full mesh instead of a coarser cut.",
+          "pt": "Os mapas de sombra pontuais e de foco desenham a malha completa em vez de um corte mais simples."
+        },
+        {
+          "en": "Occlusion uses last frame's depth only, so a newly visible cluster appears one frame late.",
+          "pt": "A oclusão usa só a profundidade do frame anterior, por isso um cluster que fica visível aparece um frame atrasado."
+        }
+      ]
+    },
+    {
+      "id": "cluster-streaming",
+      "title": {
+        "en": "Cluster streaming",
+        "pt": "Streaming de clusters"
+      },
+      "summary": {
+        "en": "Paging cluster data in and out by distance with a memory budget, compression and an async upload queue.",
+        "pt": "Carregar e descarregar dados de clusters pela distância, com orçamento de memória, compressão e fila de envio assíncrona."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    },
+    {
+      "id": "terrain-clusters",
+      "title": {
+        "en": "Terrain clusters",
+        "pt": "Clusters de terreno"
+      },
+      "summary": {
+        "en": "A cluster path for terrain tiles so terrain uses the Micromesh cut.",
+        "pt": "Um caminho de clusters para os mosaicos do terreno, para que o terreno use o corte Micromesh."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    }
+  ]
+}

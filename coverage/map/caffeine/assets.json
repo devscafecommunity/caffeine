@@ -1,0 +1,242 @@
+{
+  "id": "assets",
+  "title": {
+    "en": "Assets",
+    "pt": "Assets"
+  },
+  "summary": {
+    "en": "Loading, caching and converting the files a game uses: meshes, materials, textures, prefabs and the .caf encoders.",
+    "pt": "Carregamento, cache e conversão dos ficheiros que um jogo usa: malhas, materiais, texturas, prefabs e os codificadores .caf."
+  },
+  "items": [
+    {
+      "id": "asset-manager",
+      "title": {
+        "en": "Asset manager",
+        "pt": "Gestor de assets"
+      },
+      "summary": {
+        "en": "Reference-counted cache that loads textures, audio, shaders, meshes and prefabs from .caf files and resolves asset paths.",
+        "pt": "Cache com contagem de referências que carrega texturas, áudio, shaders, malhas e prefabs a partir de ficheiros .caf e resolve caminhos de assets."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/assets/AssetManager.*",
+        "src/caffeine/assets/AssetHandle.hpp",
+        "src/caffeine/assets/AssetTypes.hpp"
+      ],
+      "tests": [
+        "tests/test_assetmanager.cpp"
+      ],
+      "docs": [
+        "assets/asset-manager.md"
+      ]
+    },
+    {
+      "id": "import-pipeline",
+      "title": {
+        "en": "Import pipeline",
+        "pt": "Pipeline de importação"
+      },
+      "summary": {
+        "en": "Watches raw source files, runs registered compilers (textures today) into .caf and reloads changed assets.",
+        "pt": "Observa os ficheiros de origem, corre os compiladores registados (hoje só texturas) para .caf e recarrega os assets alterados."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/assets/AssetPipeline.*",
+        "src/caffeine/assets/TextureCompiler.*",
+        "src/caffeine/assets/HotReloader.*"
+      ],
+      "tests": [
+        "tests/test_pipeline.cpp",
+        "tests/test_assetmanager.cpp#hotreload"
+      ],
+      "docs": [
+        "assets/asset-pipeline.md"
+      ],
+      "issues": [
+        {
+          "en": "AssetPipeline and HotReloader are not driven by the runtime or the C API.",
+          "pt": "O AssetPipeline e o HotReloader não são usados pelo runtime nem pela API C."
+        }
+      ]
+    },
+    {
+      "id": "caf-encode",
+      "title": {
+        "en": "caf-encode encoders",
+        "pt": "Codificadores caf-encode"
+      },
+      "summary": {
+        "en": "Legacy texture, audio and mesh encoders, the batch manifest and the caf-encode command-line tool.",
+        "pt": "Codificadores legados de textura, áudio e malha, o manifesto em lote e a ferramenta de linha de comandos caf-encode."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/tools/**",
+        "tools/caf-encode/**"
+      ],
+      "tests": [
+        "tests/test_pipeline.cpp"
+      ],
+      "docs": [
+        "assets/asset-pipeline.md"
+      ],
+      "issues": [
+        {
+          "en": "TextureEncoder::encode from a file is stubbed and returns 'stb_image not linked'.",
+          "pt": "O TextureEncoder::encode a partir de ficheiro é um stub e devolve 'stb_image not linked'."
+        },
+        {
+          "en": "The OGG Vorbis audio format is declared but never encoded.",
+          "pt": "O formato de áudio OGG Vorbis está declarado mas nunca é codificado."
+        }
+      ]
+    },
+    {
+      "id": "async-loader",
+      "title": {
+        "en": "Async asset loader",
+        "pt": "Carregador assíncrono"
+      },
+      "summary": {
+        "en": "Early background-thread loader that queues asset IDs and calls back on the main thread.",
+        "pt": "Carregador inicial numa thread de fundo que põe IDs de assets em fila e chama de volta na thread principal."
+      },
+      "status": "started",
+      "paths": [
+        "src/caffeine/engine/**"
+      ],
+      "tests": [
+        "tests/test_phase2_3.cpp"
+      ],
+      "issues": [
+        {
+          "en": "The worker returns empty data instead of reading the asset.",
+          "pt": "A thread de trabalho devolve dados vazios em vez de ler o asset."
+        },
+        {
+          "en": "cancelLoad does nothing and no engine code uses AssetLoader.",
+          "pt": "O cancelLoad não faz nada e nenhum código do motor usa o AssetLoader."
+        }
+      ]
+    },
+    {
+      "id": "meshes",
+      "title": {
+        "en": "Mesh import",
+        "pt": "Importação de malhas"
+      },
+      "summary": {
+        "en": "Loads OBJ and glTF meshes with skinning and materials, caches them, validates imports and smooths or subdivides geometry.",
+        "pt": "Carrega malhas OBJ e glTF com skinning e materiais, guarda-as em cache, valida importações e suaviza ou subdivide a geometria."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/assets/Mesh*"
+      ],
+      "tests": [
+        "tests/test_mesh.cpp",
+        "tests/test_cube_lut.cpp"
+      ],
+      "docs": [
+        "assets/mesh-loading.md"
+      ]
+    },
+    {
+      "id": "mesh-lod",
+      "title": {
+        "en": "Mesh LOD",
+        "pt": "LOD de malhas"
+      },
+      "summary": {
+        "en": "Builds lower-detail mesh levels by vertex clustering.",
+        "pt": "Gera níveis de malha com menos detalhe por agrupamento de vértices."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/assets/MeshLOD.*"
+      ],
+      "tests": [
+        "tests/test_mesh_lod.cpp"
+      ],
+      "docs": [
+        "rendering/mesh-lod.md"
+      ]
+    },
+    {
+      "id": "materials",
+      "title": {
+        "en": "Material files",
+        "pt": "Ficheiros de material"
+      },
+      "summary": {
+        "en": "The .mat PBR material format, its presets and the cache the renderer asks every frame.",
+        "pt": "O formato de material PBR .mat, as suas predefinições e a cache que o renderizador consulta em cada frame."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/assets/Material*"
+      ],
+      "tests": [
+        "tests/test_material.cpp",
+        "tests/test_mesh.cpp"
+      ],
+      "docs": [
+        "rendering/materials-pbr.md",
+        "editor/material-editor.md"
+      ]
+    },
+    {
+      "id": "texture-maps",
+      "title": {
+        "en": "Texture maps and LUTs",
+        "pt": "Mapas de textura e LUTs"
+      },
+      "summary": {
+        "en": "Derives normal, roughness and packed maps from a texture, reads .cube colour LUTs and lists the HDR sky presets.",
+        "pt": "Gera mapas de normais, rugosidade e canais compactados a partir de uma textura, lê LUTs de cor .cube e lista as predefinições de céu HDR."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/assets/TextureMapGenerator.*",
+        "src/caffeine/assets/CubeLut.*",
+        "src/caffeine/assets/HdrAssetPresets.hpp"
+      ],
+      "tests": [
+        "tests/test_material.cpp",
+        "tests/test_cube_lut.cpp"
+      ],
+      "docs": [
+        "doppio/generators/materials-guide.md",
+        "doppio/color-grading-guide.md"
+      ]
+    },
+    {
+      "id": "prefabs",
+      "title": {
+        "en": "Prefabs",
+        "pt": "Prefabs"
+      },
+      "summary": {
+        "en": "Prefab asset type, its serializer and the components that link an entity to its prefab.",
+        "pt": "Tipo de asset prefab, o seu serializador e os componentes que ligam uma entidade ao seu prefab."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/assets/Prefab*",
+        "src/caffeine/ecs/PrefabComponents.hpp"
+      ],
+      "docs": [
+        "assets/asset-manager.md"
+      ],
+      "issues": [
+        {
+          "en": "PrefabSerializer is not called by the editor, the runtime or the C API.",
+          "pt": "O PrefabSerializer não é chamado pelo editor, pelo runtime nem pela API C."
+        }
+      ]
+    }
+  ]
+}

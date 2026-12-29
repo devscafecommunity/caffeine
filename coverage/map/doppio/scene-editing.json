@@ -1,0 +1,164 @@
+{
+  "id": "scene-editing",
+  "title": {
+    "en": "Scene editing",
+    "pt": "Edição de cenas"
+  },
+  "summary": {
+    "en": "Hierarchy, Inspector, viewport, gizmos, prefabs, play mode and the animation panes.",
+    "pt": "Hierarquia, Inspector, viewport, gizmos, prefabs, modo de jogo e os painéis de animação."
+  },
+  "items": [
+    {
+      "id": "hierarchy",
+      "title": {
+        "en": "Hierarchy",
+        "pt": "Hierarquia"
+      },
+      "summary": {
+        "en": "The entity tree of the scene with selection, rename and reparenting.",
+        "pt": "A árvore de entidades da cena com seleção, renomear e mudança de pai."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/hierarchy.rs",
+        "doppio/crates/ui/src/uikit/components/tree_view.rs"
+      ],
+      "docs": [
+        "editor/scene-editor.md"
+      ]
+    },
+    {
+      "id": "inspector",
+      "title": {
+        "en": "Inspector",
+        "pt": "Inspector"
+      },
+      "summary": {
+        "en": "The selected entity's components, transform and fields, and the Add Behaviour picker.",
+        "pt": "Os componentes, a transformação e os campos da entidade selecionada, e o seletor Adicionar Comportamento."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/inspector.rs",
+        "doppio/crates/ui/src/uikit/components/component_card.rs",
+        "doppio/crates/ui/src/uikit/components/transform_card.rs",
+        "doppio/crates/ui/src/uikit/components/field_editor.rs",
+        "doppio/crates/ui/src/uikit/behaviour.rs",
+        "doppio/crates/ui/src/uikit/components/behaviour_picker.rs"
+      ],
+      "docs": [
+        "editor/scene-editor.md"
+      ]
+    },
+    {
+      "id": "viewport",
+      "title": {
+        "en": "Scene viewport",
+        "pt": "Viewport da cena"
+      },
+      "summary": {
+        "en": "The engine frame shown in the editor through a persistent wgpu texture.",
+        "pt": "A imagem do motor mostrada no editor através de uma textura wgpu persistente."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/sceneviewport.rs",
+        "doppio/crates/ui/src/uikit/components/viewport_shader.rs",
+        "doppio/crates/ui/src/uikit/components/viewport_surface.rs",
+        "doppio/crates/ui/src/uikit/components/rendering_canvas.rs"
+      ],
+      "docs": [
+        "editor/scene-viewport.md",
+        "editor/viewport-toolbar.md"
+      ],
+      "issues": [
+        {
+          "en": "components/rendering_canvas.rs is declared but not used anywhere.",
+          "pt": "O components/rendering_canvas.rs está declarado mas não é usado em lado nenhum."
+        }
+      ]
+    },
+    {
+      "id": "gizmos",
+      "title": {
+        "en": "Gizmos and markers",
+        "pt": "Gizmos e marcadores"
+      },
+      "summary": {
+        "en": "The transform gizmo, the scene markers of non-mesh entities and the camera maths they share.",
+        "pt": "O gizmo de transformação, os marcadores de entidades sem malha e a matemática de câmara que partilham."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/components/gizmo.rs",
+        "doppio/crates/ui/src/uikit/components/scene_markers.rs",
+        "doppio/crates/ui/src/uikit/components/viewport_math.rs"
+      ],
+      "docs": [
+        "doppio/gizmos-and-markers.md"
+      ]
+    },
+    {
+      "id": "play-mode",
+      "title": {
+        "en": "Play mode",
+        "pt": "Modo de jogo"
+      },
+      "summary": {
+        "en": "Play, pause and stop, and the Gameplay and Camera tabs that show the running scene.",
+        "pt": "Jogar, pausar e parar, e os separadores Gameplay e Câmara que mostram a cena a correr."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/sceneview.rs",
+        "doppio/crates/ui/src/uikit/components/scene_view.rs",
+        "doppio/crates/ui/src/uikit/components/transport.rs"
+      ],
+      "docs": [
+        "editor/scene-viewport.md"
+      ]
+    },
+    {
+      "id": "prefabs",
+      "title": {
+        "en": "Prefabs",
+        "pt": "Prefabs"
+      },
+      "summary": {
+        "en": "Built-in entity prefabs, the create palette and saving or placing .prefab files.",
+        "pt": "Prefabs de entidades incluídos, a paleta de criação e guardar ou colocar ficheiros .prefab."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/prefabs.rs",
+        "doppio/crates/ui/src/uikit/prefab_file.rs",
+        "doppio/crates/ui/src/windows/main/prefab_assets.rs",
+        "doppio/crates/ui/src/uikit/components/prefab_palette.rs"
+      ],
+      "docs": [
+        "editor/scene-editor.md"
+      ]
+    },
+    {
+      "id": "animation",
+      "title": {
+        "en": "Animation panes",
+        "pt": "Painéis de animação"
+      },
+      "summary": {
+        "en": "The PhaseShift state machine pane and the Rig 2D pane of an entity's animator.",
+        "pt": "O painel da máquina de estados PhaseShift e o painel Rig 2D do animador de uma entidade."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/phaseshift.rs",
+        "doppio/crates/ui/src/uikit/panels/rig2d.rs",
+        "doppio/crates/ui/src/windows/main/phaseshift.rs"
+      ],
+      "docs": [
+        "animation/animation-2d.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+{
+  "id": "shell",
+  "title": {
+    "en": "Editor shell",
+    "pt": "Estrutura do editor"
+  },
+  "summary": {
+    "en": "The Iced application, its pane layout, theme, undo history and the shared widget kit.",
+    "pt": "A aplicação Iced, a disposição dos painéis, o tema, o histórico de anulação e o kit de widgets partilhado."
+  },
+  "items": [
+    {
+      "id": "app",
+      "title": {
+        "en": "Editor app",
+        "pt": "Aplicação do editor"
+      },
+      "summary": {
+        "en": "The App state, message loop, menus and pane kinds that every panel plugs into.",
+        "pt": "O estado App, o ciclo de mensagens, os menus e os tipos de painel onde todos os painéis se ligam."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main.rs",
+        "doppio/crates/ui/src/main.rs",
+        "doppio/crates/ui/src/lib.rs",
+        "doppio/crates/ui/src/windows/mod.rs",
+        "doppio/crates/ui/src/windows/main/workspace.rs"
+      ],
+      "docs": [
+        "doppio/rust-ui.md",
+        "doppio/README.md"
+      ]
+    },
+    {
+      "id": "undo-history",
+      "title": {
+        "en": "Undo history",
+        "pt": "Histórico de anulação"
+      },
+      "summary": {
+        "en": "The undo and redo timeline of editor edits.",
+        "pt": "A linha temporal de anular e refazer das edições do editor."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/history.rs"
+      ],
+      "docs": [
+        "editor/scene-editor.md"
+      ]
+    },
+    {
+      "id": "docking",
+      "title": {
+        "en": "Docking and tabs",
+        "pt": "Ancoragem e separadores"
+      },
+      "summary": {
+        "en": "Tab strips, dock guides while dragging, detached pane windows and the Go to panel list.",
+        "pt": "Barras de separadores, guias de ancoragem ao arrastar, janelas de painéis destacados e a lista Ir para painel."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/detach.rs",
+        "doppio/crates/ui/src/windows/main/panelpalette.rs",
+        "doppio/crates/ui/src/uikit/components/dock_overlay.rs",
+        "doppio/crates/ui/src/uikit/components/panel_palette.rs",
+        "doppio/crates/ui/src/uikit/components/tabs.rs"
+      ],
+      "docs": [
+        "editor/workspace-and-theme.md"
+      ]
+    },
+    {
+      "id": "theme",
+      "title": {
+        "en": "Theme and icons",
+        "pt": "Tema e ícones"
+      },
+      "summary": {
+        "en": "The visual tokens of the workspace and the small icons of the trees.",
+        "pt": "Os tokens visuais da área de trabalho e os pequenos ícones das árvores."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/theme.rs",
+        "doppio/crates/ui/src/uikit/icons.rs"
+      ],
+      "docs": [
+        "editor/workspace-and-theme.md"
+      ]
+    },
+    {
+      "id": "ui-kit",
+      "title": {
+        "en": "Widget kit",
+        "pt": "Kit de widgets"
+      },
+      "summary": {
+        "en": "Buttons, fields, sliders, menus, sections, scroll and the other basic components the panels are built from.",
+        "pt": "Botões, campos, sliders, menus, secções, scroll e os restantes componentes básicos com que os painéis são feitos."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/components/*",
+        "doppio/crates/ui/src/uikit/mod.rs",
+        "doppio/crates/ui/src/uikit/panels/mod.rs"
+      ],
+      "docs": [
+        "editor/ui-gallery.md"
+      ]
+    },
+    {
+      "id": "node-canvas",
+      "title": {
+        "en": "Node canvas",
+        "pt": "Tela de nós"
+      },
+      "summary": {
+        "en": "The reusable node graph widget with pan, zoom, cards, typed ports and links used by every generator.",
+        "pt": "O widget reutilizável de grafo de nós com pan, zoom, cartões, portas tipadas e ligações usado por todos os geradores."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/components/node_canvas.rs"
+      ],
+      "docs": [
+        "editor/ui-gallery.md",
+        "doppio/generators/material-pipeline.md"
+      ]
+    },
+    {
+      "id": "console",
+      "title": {
+        "en": "Console",
+        "pt": "Consola"
+      },
+      "summary": {
+        "en": "The Console pane and its typed log entries, filtered by source.",
+        "pt": "O painel Consola e as suas entradas de registo tipadas, filtradas por origem."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/console.rs",
+        "doppio/crates/ui/src/windows/log.rs"
+      ],
+      "docs": [
+        "editor/scene-editor.md"
+      ]
+    },
+    {
+      "id": "plugin-host",
+      "title": {
+        "en": "Plugin host",
+        "pt": "Anfitrião de plugins"
+      },
+      "summary": {
+        "en": "Loading plugins in the Rust editor, which rust-ui.md lists as still to design (legacy ImGui host or plugin v2 contract).",
+        "pt": "Carregar plugins no editor em Rust, que o rust-ui.md indica como ainda por desenhar (anfitrião ImGui legado ou contrato de plugins v2)."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "doppio/rust-ui.md",
+        "editor/plugin-manager.md"
+      ]
+    }
+  ]
+}
