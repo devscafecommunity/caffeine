@@ -1,0 +1,136 @@
+{
+  "id": "physics",
+  "title": {
+    "en": "Physics",
+    "pt": "Física"
+  },
+  "summary": {
+    "en": "2D rigid bodies with the engine's own solver and 3D rigid bodies on Bullet3, stepped at a fixed rate and reporting contacts as events.",
+    "pt": "Corpos rígidos 2D com o solver do próprio motor e corpos rígidos 3D com Bullet3, simulados a passo fixo e com os contactos publicados como eventos."
+  },
+  "items": [
+    {
+      "id": "physics-2d",
+      "title": {
+        "en": "2D physics",
+        "pt": "Física 2D"
+      },
+      "summary": {
+        "en": "RigidBody2D and Collider2D with a spatial-hash broad phase, AABB and circle contacts, layers, one-way platforms, triggers and raycasts at a fixed 1/60 s step.",
+        "pt": "RigidBody2D e Collider2D com broad phase por spatial hash, contactos AABB e círculo, camadas, plataformas de sentido único, triggers e raycasts a passo fixo de 1/60 s."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/physics/PhysicsComponents2D.hpp",
+        "src/caffeine/physics/PhysicsSystem2D.hpp"
+      ],
+      "tests": [
+        "tests/test_physics2d.cpp"
+      ],
+      "docs": [
+        "physics/physics-2d.md",
+        "physics/spatial-partitioning.md"
+      ]
+    },
+    {
+      "id": "bullet-world-3d",
+      "title": {
+        "en": "Bullet 3D world",
+        "pt": "Mundo 3D Bullet"
+      },
+      "summary": {
+        "en": "PhysicsWorld3D keeps the Bullet bodies keyed by entity: box, sphere and capsule colliders, terrain height fields, fixed step with interpolation, rays, forces and contact pairs.",
+        "pt": "O PhysicsWorld3D guarda os corpos Bullet por entidade: colisores caixa, esfera e cápsula, height fields de terreno, passo fixo com interpolação, raios, forças e pares de contacto."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/physics/PhysicsWorld3D.*",
+        "src/caffeine/physics/PhysicsComponents3D.hpp"
+      ],
+      "tests": [
+        "tests/test_physics3d.cpp#scenarios",
+        "tests/test_physics3d.cpp#terrain"
+      ],
+      "docs": [
+        "physics/physics-3d.md"
+      ],
+      "issues": [
+        {
+          "en": "physics-3d.md still says no system steps the 3D bodies, but GameSimulation and caffeine-runtime run PhysicsSystem3D.",
+          "pt": "A página physics-3d.md ainda diz que nenhum sistema simula os corpos 3D, mas o GameSimulation e o caffeine-runtime correm o PhysicsSystem3D."
+        }
+      ]
+    },
+    {
+      "id": "physics-system-3d",
+      "title": {
+        "en": "3D physics system",
+        "pt": "Sistema de física 3D"
+      },
+      "summary": {
+        "en": "The ECS driver that syncs RigidBody3D, Collider3D and terrains into Bullet, writes poses back and publishes OnCollision3D and OnTrigger3D.",
+        "pt": "O sistema ECS que sincroniza RigidBody3D, Collider3D e terrenos com o Bullet, escreve as poses de volta e publica OnCollision3D e OnTrigger3D."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/physics/PhysicsSystem3D.hpp"
+      ],
+      "tests": [
+        "tests/test_physics3d.cpp#framerate",
+        "tests/test_physics3d.cpp#terrain"
+      ],
+      "docs": [
+        "physics/physics-3d.md",
+        "terrain/terrain-system.md"
+      ]
+    },
+    {
+      "id": "joints-3d",
+      "title": {
+        "en": "Joints & constraints",
+        "pt": "Juntas e restrições"
+      },
+      "summary": {
+        "en": "Hinges, springs and other constraints between 3D bodies.",
+        "pt": "Dobradiças, molas e outras restrições entre corpos 3D."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "physics/physics-3d.md"
+      ]
+    },
+    {
+      "id": "mesh-colliders-3d",
+      "title": {
+        "en": "Mesh colliders",
+        "pt": "Colisores de malha"
+      },
+      "summary": {
+        "en": "Triangle-mesh and convex colliders built from model geometry.",
+        "pt": "Colisores de malha de triângulos e convexos criados a partir da geometria dos modelos."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "physics/physics-3d.md"
+      ]
+    },
+    {
+      "id": "physics-debug-draw",
+      "title": {
+        "en": "Physics debug draw",
+        "pt": "Desenho de depuração"
+      },
+      "summary": {
+        "en": "Drawing colliders, contacts and rays in the viewport to debug the simulation.",
+        "pt": "Desenhar colisores, contactos e raios no viewport para depurar a simulação."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "physics/physics-3d.md"
+      ]
+    }
+  ]
+}

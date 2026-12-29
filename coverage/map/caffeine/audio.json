@@ -1,0 +1,200 @@
+{
+  "id": "audio",
+  "title": {
+    "en": "Audio",
+    "pt": "Áudio"
+  },
+  "summary": {
+    "en": "Sound playback on SDL3: the SFX pool, the script-facing service with 3D panning, the weather's synthesized sound and the optional volumetric mixer.",
+    "pt": "Reprodução de som em SDL3: o conjunto de SFX, o serviço usado pelos scripts com pan 3D, o som sintetizado da meteorologia e o misturador volumétrico opcional."
+  },
+  "items": [
+    {
+      "id": "audio-device",
+      "title": {
+        "en": "Audio device & SFX",
+        "pt": "Dispositivo e SFX"
+      },
+      "summary": {
+        "en": "AudioSystem opens the SDL3 device, plays clips on a fixed pool of sources with 2D falloff and pan, and defines the AudioEmitter component.",
+        "pt": "O AudioSystem abre o dispositivo SDL3, toca clips num conjunto fixo de fontes com atenuação e pan 2D, e define o componente AudioEmitter."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/audio/AudioSystem.hpp",
+        "src/caffeine/audio/AudioComponents.hpp"
+      ],
+      "tests": [
+        "tests/test_audio.cpp"
+      ],
+      "docs": [
+        "audio/audio-system.md"
+      ],
+      "issues": [
+        {
+          "en": "setListenerPosition ignores the forward vector, so the 2D pan never follows the listener's facing.",
+          "pt": "O setListenerPosition ignora o vetor forward, por isso o pan 2D nunca segue a orientação do ouvinte."
+        }
+      ]
+    },
+    {
+      "id": "audio-service",
+      "title": {
+        "en": "Audio service & 3D",
+        "pt": "Serviço de áudio e 3D"
+      },
+      "summary": {
+        "en": "AudioService loads WAV files or in-memory samples, hands out sound handles to Lua and Dryad, and applies 3D gain and pan from pure functions in Spatial.hpp.",
+        "pt": "O AudioService carrega ficheiros WAV ou amostras em memória, dá identificadores de som ao Lua e ao Dryad, e aplica ganho e pan 3D a partir das funções puras de Spatial.hpp."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/audio/AudioService.*",
+        "src/caffeine/audio/AudioServiceSink.hpp",
+        "src/caffeine/audio/Spatial.hpp"
+      ],
+      "tests": [
+        "tests/test_weather_audio.cpp#service",
+        "tests/test_weather_audio.cpp#spatial",
+        "tests/test_script.cpp#audio"
+      ],
+      "docs": [
+        "audio/audio-system.md",
+        "scripting/api/audio.md"
+      ]
+    },
+    {
+      "id": "weather-audio",
+      "title": {
+        "en": "Weather sound",
+        "pt": "Som da meteorologia"
+      },
+      "summary": {
+        "en": "Rain and wind beds and thunder claps synthesized from noise, driven by the scene's Weather component.",
+        "pt": "Leitos de chuva e vento e trovões sintetizados a partir de ruído, conduzidos pelo componente Weather da cena."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/audio/WeatherAudio.hpp",
+        "src/caffeine/audio/ThunderSynth.hpp",
+        "src/caffeine/audio/AmbienceSynth.hpp"
+      ],
+      "tests": [
+        "tests/test_weather_audio.cpp#weather"
+      ],
+      "docs": [
+        "audio/audio-system.md"
+      ],
+      "issues": [
+        {
+          "en": "Only the editor session uses WeatherAudio; caffeine-runtime plays no weather sound.",
+          "pt": "Só a sessão do editor usa o WeatherAudio; o caffeine-runtime não toca som da meteorologia."
+        }
+      ]
+    },
+    {
+      "id": "volumetric-mixer",
+      "title": {
+        "en": "Volumetric mixer",
+        "pt": "Misturador volumétrico"
+      },
+      "summary": {
+        "en": "A software mixer that simulates distance delay, Doppler, air absorption, a spherical-head ear model and reverb, with an optional device thread.",
+        "pt": "Um misturador em software que simula atraso da distância, Doppler, absorção do ar, um modelo de ouvidos de cabeça esférica e reverberação, com uma thread de dispositivo opcional."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/audio/volumetric/VolumetricMixer.*",
+        "src/caffeine/audio/volumetric/VolumetricAudio.*",
+        "src/caffeine/audio/volumetric/Dsp.hpp"
+      ],
+      "tests": [
+        "tests/test_volumetric_audio.cpp#doppler",
+        "tests/test_volumetric_audio.cpp#ears",
+        "tests/test_volumetric_audio.cpp#layers",
+        "tests/test_volumetric_audio.cpp"
+      ],
+      "docs": [
+        "audio/volumetric-audio.md"
+      ]
+    },
+    {
+      "id": "acoustic-geometry",
+      "title": {
+        "en": "Acoustic geometry",
+        "pt": "Geometria acústica"
+      },
+      "summary": {
+        "en": "Solid boxes with acoustic materials and ray-traced room probes that give occlusion, detours, room size and echoes.",
+        "pt": "Caixas sólidas com materiais acústicos e sondas de sala por raios que dão oclusão, desvios, tamanho da sala e ecos."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/audio/volumetric/AcousticWorld.hpp",
+        "src/caffeine/audio/volumetric/RoomProbe.hpp"
+      ],
+      "tests": [
+        "tests/test_volumetric_audio.cpp#geometry",
+        "tests/test_volumetric_audio.cpp#occlusion",
+        "tests/test_volumetric_audio.cpp#room"
+      ],
+      "docs": [
+        "audio/volumetric-audio.md"
+      ]
+    },
+    {
+      "id": "scene-audio",
+      "title": {
+        "en": "Scene audio",
+        "pt": "Áudio da cena"
+      },
+      "summary": {
+        "en": "Turns Audio Emitter entities into voices, Acoustic Obstacle entities into walls and applies the scene's Volumetric Audio settings.",
+        "pt": "Transforma entidades com Audio Emitter em vozes e entidades com Acoustic Obstacle em paredes, e aplica as definições de Volumetric Audio da cena."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/audio/volumetric/SceneAudio.*",
+        "src/caffeine/audio/VolumetricComponents.hpp"
+      ],
+      "tests": [
+        "tests/test_scene_audio.cpp"
+      ],
+      "docs": [
+        "audio/volumetric-audio.md"
+      ]
+    },
+    {
+      "id": "music-streaming",
+      "title": {
+        "en": "Music streaming",
+        "pt": "Streaming de música"
+      },
+      "summary": {
+        "en": "Streamed music channels with crossfades; init accepts a music channel count but ignores it.",
+        "pt": "Canais de música em streaming com crossfade; o init aceita um número de canais de música mas ignora-o."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "audio/audio-system.md"
+      ]
+    },
+    {
+      "id": "compressed-formats",
+      "title": {
+        "en": "OGG and MP3",
+        "pt": "OGG e MP3"
+      },
+      "summary": {
+        "en": "Decoding OGG and MP3 files; the service only reads WAV today.",
+        "pt": "Descodificar ficheiros OGG e MP3; hoje o serviço só lê WAV."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "scripting/api-roadmap.md"
+      ]
+    }
+  ]
+}

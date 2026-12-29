@@ -1,0 +1,132 @@
+{
+  "id": "animation",
+  "title": {
+    "en": "Animation",
+    "pt": "Animação"
+  },
+  "summary": {
+    "en": "Sprite and transform animation, the PhaseShift state machine, 2D parameter rigs and 3D skeletal animation from glTF skins.",
+    "pt": "Animação de sprites e transformações, a máquina de estados PhaseShift, rigs 2D por parâmetros e animação esquelética 3D a partir de skins glTF."
+  },
+  "items": [
+    {
+      "id": "phaseshift-state-machine",
+      "title": {
+        "en": "PhaseShift state machine",
+        "pt": "Máquina de estados PhaseShift"
+      },
+      "summary": {
+        "en": "Animator states, parameters, conditioned transitions, layers and frame events that drive sprite frames, plus parameter smoothing.",
+        "pt": "Estados, parâmetros, transições com condições, camadas e eventos de frame do animador que conduzem os frames dos sprites, com suavização de parâmetros."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/animation/AnimationComponents.hpp",
+        "src/caffeine/animation/AnimationSystem.hpp",
+        "src/caffeine/animation/Smoothing.hpp"
+      ],
+      "tests": [
+        "tests/test_animation.cpp",
+        "tests/test_skeleton2d.cpp#smoothing"
+      ],
+      "docs": [
+        "animation/animation-2d.md"
+      ]
+    },
+    {
+      "id": "motion-clips",
+      "title": {
+        "en": "Motion clips",
+        "pt": "Clips de movimento"
+      },
+      "summary": {
+        "en": "Keyframed clips (sprite frame, position, rotation) saved as text files and played by AnimationPlayer on 2D or 3D entities.",
+        "pt": "Clips com keyframes (frame do sprite, posição, rotação) guardados como ficheiros de texto e tocados pelo AnimationPlayer em entidades 2D ou 3D."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/animation/ClipAsset.hpp",
+        "src/caffeine/animation/AnimationPlayer.hpp"
+      ],
+      "tests": [
+        "tests/test_animation.cpp"
+      ],
+      "docs": [
+        "animation/animation-2d.md"
+      ]
+    },
+    {
+      "id": "rig-2d",
+      "title": {
+        "en": "2D rigs",
+        "pt": "Rigs 2D"
+      },
+      "summary": {
+        "en": "Live2D-style rigs where named parameters drive bones through curves and skin a 2D mesh, with text rig and parameter-clip files.",
+        "pt": "Rigs ao estilo Live2D em que parâmetros com nome movem ossos através de curvas e deformam uma malha 2D, com ficheiros de texto de rig e de clips de parâmetros."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/animation/Skeleton2D.hpp",
+        "src/caffeine/animation/Rig2DAsset.hpp",
+        "src/caffeine/animation/Rig2DSystem.hpp"
+      ],
+      "tests": [
+        "tests/test_skeleton2d.cpp#skeleton2d"
+      ],
+      "docs": [
+        "animation/animation-2d.md"
+      ]
+    },
+    {
+      "id": "skeletal-3d",
+      "title": {
+        "en": "Skeletal animation",
+        "pt": "Animação esquelética"
+      },
+      "summary": {
+        "en": "Bones, skeletal clips and blend trees, glTF skins imported into SkinnedPose, humanoid bone mapping, pose keys and CPU skinning.",
+        "pt": "Ossos, clips esqueléticos e árvores de mistura, skins glTF importadas para SkinnedPose, mapeamento de ossos humanoides, keys de pose e skinning em CPU."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/animation/SkeletalAnimation.hpp",
+        "src/caffeine/animation/SkinLibrary.*"
+      ],
+      "tests": [
+        "tests/test_skeletal_animation.cpp"
+      ],
+      "docs": [
+        "animation/skeletal-animation.md"
+      ],
+      "issues": [
+        {
+          "en": "Blend2D nodes are not implemented: they play their first child.",
+          "pt": "Os nós Blend2D não estão implementados: tocam o primeiro filho."
+        }
+      ]
+    },
+    {
+      "id": "animation-api",
+      "title": {
+        "en": "Animation C++ API",
+        "pt": "API C++ de animação"
+      },
+      "summary": {
+        "en": "Public entry points to play clips, sprite sheets, skinned clips and 2D rigs and to set animator parameters; Lua caffeine.animation calls the same functions.",
+        "pt": "Funções públicas para tocar clips, sprite sheets, clips esqueléticos e rigs 2D e para definir parâmetros do animador; o caffeine.animation em Lua chama as mesmas funções."
+      },
+      "status": "done",
+      "paths": [
+        "include/caffeine/animation/**"
+      ],
+      "tests": [
+        "tests/test_animation.cpp",
+        "tests/test_skeleton2d.cpp#skeleton2d"
+      ],
+      "docs": [
+        "scripting/api/animation.md"
+      ]
+    }
+  ]
+}

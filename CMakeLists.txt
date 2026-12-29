@@ -714,3 +714,17 @@ endif()
 # ── Tests ────────────────────────────────────────────────────────
 enable_testing()
 add_subdirectory(tests)
+# ── Line coverage (coverage map) ─────────────────────────────────
+# Instruments the engine, caf-pack and the tests with gcov; see coverage/README.md.
+option(CAFFEINE_COVERAGE "Build with gcov line coverage for the coverage map" OFF)
+if(CAFFEINE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "CAFFEINE_COVERAGE needs GCC or Clang")
+    endif()
+    foreach(cov_target caffeine-core caf-pack-lib CaffeineTest)
+        if(TARGET ${cov_target})
+            target_compile_options(${cov_target} PRIVATE --coverage -O0 -g)
+            target_link_options(${cov_target} PUBLIC --coverage)
+        endif()
+    endforeach()
+endif()

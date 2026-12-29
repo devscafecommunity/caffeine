@@ -1,0 +1,9 @@
+{
+  "id": "cafpack",
+  "title": {"en": "caf-pack", "pt": "caf-pack"},
+  "summary": {
+    "en": "The asset packer: turns textures, meshes and audio into .caf packages and generates the headers the game reads them with.",
+    "pt": "O empacotador de assets: converte texturas, malhas e áudio em pacotes .caf e gera os cabeçalhos com que o jogo os lê."
+  },
+  "area_order": ["packing", "processors"]
+}

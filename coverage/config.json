@@ -1,0 +1,86 @@
+{
+  "branch_order": [
+    "caffeine",
+    "doppio",
+    "cafpack"
+  ],
+  "source_roots": [
+    {
+      "path": "src/caffeine",
+      "ext": [
+        ".cpp",
+        ".hpp",
+        ".h",
+        ".inc"
+      ]
+    },
+    {
+      "path": "include/caffeine",
+      "ext": [
+        ".hpp",
+        ".h"
+      ]
+    },
+    {
+      "path": "doppio/crates",
+      "ext": [
+        ".rs"
+      ]
+    },
+    {
+      "path": "caf-pack/src",
+      "ext": [
+        ".cpp",
+        ".hpp",
+        ".h"
+      ]
+    },
+    {
+      "path": "caf-pack/include",
+      "ext": [
+        ".hpp",
+        ".h"
+      ]
+    },
+    {
+      "path": "apps",
+      "ext": [
+        ".cpp",
+        ".hpp"
+      ]
+    },
+    {
+      "path": "tools",
+      "ext": [
+        ".cpp",
+        ".hpp"
+      ]
+    }
+  ],
+  "exclude": [
+    "**/build/**",
+    "**/target/**"
+  ],
+  "test_files": [
+    "tests/test_*.cpp",
+    "tests/benchmarks.cpp",
+    "tests/test_*.py",
+    "doppio/crates/*/tests/*.rs"
+  ],
+  "docs_root": "caffeine-website/content/en/docs",
+  "site_page": "coverage/README.md",
+  "weights": {
+    "status": 0.35,
+    "tests": 0.25,
+    "lines": 0.25,
+    "docs": 0.15
+  },
+  "scoring": {
+    "lines_per_test": 300,
+    "tests_min": 2,
+    "tests_max": 30,
+    "issue_penalty": 5,
+    "issue_penalty_cap": 20,
+    "planned_min_lines": 150
+  }
+}

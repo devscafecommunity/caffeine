@@ -1,0 +1,59 @@
+{
+  "id": "navigation",
+  "title": {
+    "en": "Navigation",
+    "pt": "Navegação"
+  },
+  "summary": {
+    "en": "Grid navigation for 2D and 3D agents: a blocked-cell volume, A* paths and agents that patrol, follow or go to a destination.",
+    "pt": "Navegação em grelha para agentes 2D e 3D: um volume de células bloqueadas, caminhos A* e agentes que patrulham, seguem ou vão até um destino."
+  },
+  "items": [
+    {
+      "id": "nav-grid",
+      "title": {
+        "en": "Navigation grid",
+        "pt": "Grelha de navegação"
+      },
+      "summary": {
+        "en": "NavVolume stores blocked cells on the XZ plane and finds 4-connected A* paths between world positions.",
+        "pt": "O NavVolume guarda as células bloqueadas no plano XZ e encontra caminhos A* com 4 vizinhos entre posições do mundo."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/navigation/NavVolume.hpp"
+      ],
+      "tests": [
+        "tests/test_navigation.cpp"
+      ]
+    },
+    {
+      "id": "nav-agents",
+      "title": {
+        "en": "Navigation agents",
+        "pt": "Agentes de navegação"
+      },
+      "summary": {
+        "en": "NavAgent modes (patrol, follow, scripted) steered along planned paths each frame, with the C++ API used by caffeine.navigation.",
+        "pt": "Modos do NavAgent (patrulha, seguir, script) conduzidos ao longo dos caminhos planeados em cada frame, com a API C++ usada pelo caffeine.navigation."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/navigation/NavigationSystem.hpp",
+        "include/caffeine/navigation/**"
+      ],
+      "tests": [
+        "tests/test_navigation.cpp"
+      ],
+      "docs": [
+        "scripting/api/navigation.md"
+      ],
+      "issues": [
+        {
+          "en": "Only the first NavVolume in the world is used; other volumes are ignored.",
+          "pt": "Só o primeiro NavVolume do mundo é usado; os outros volumes são ignorados."
+        }
+      ]
+    }
+  ]
+}

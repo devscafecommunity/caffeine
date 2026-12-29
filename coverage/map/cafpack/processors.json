@@ -1,0 +1,107 @@
+{
+  "id": "processors",
+  "title": {
+    "en": "Processors",
+    "pt": "Processadores"
+  },
+  "summary": {
+    "en": "Converters that turn raw textures, meshes and audio into .caf payloads.",
+    "pt": "Conversores que transformam texturas, malhas e áudio em bruto em conteúdos .caf."
+  },
+  "items": [
+    {
+      "id": "processor-interface",
+      "title": {
+        "en": "Processor interface",
+        "pt": "Interface de processador"
+      },
+      "summary": {
+        "en": "The AssetProcessor base every converter implements.",
+        "pt": "A base AssetProcessor que todos os conversores implementam."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/AssetProcessor.cpp",
+        "caf-pack/include/caf-pack/AssetProcessor.hpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ]
+    },
+    {
+      "id": "texture",
+      "title": {
+        "en": "Texture processor",
+        "pt": "Processador de texturas"
+      },
+      "summary": {
+        "en": "Decodes PNG files with libpng into RGBA texture payloads.",
+        "pt": "Descodifica ficheiros PNG com a libpng em conteúdos de textura RGBA."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/TextureProcessor.cpp",
+        "caf-pack/include/caf-pack/TextureProcessor.hpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ],
+      "issues": [
+        {
+          "en": "canProcess compares the extension case-sensitively, so .PNG files are not packed.",
+          "pt": "O canProcess compara a extensão com distinção de maiúsculas, por isso ficheiros .PNG não são empacotados."
+        }
+      ]
+    },
+    {
+      "id": "mesh",
+      "title": {
+        "en": "Mesh processor",
+        "pt": "Processador de malhas"
+      },
+      "summary": {
+        "en": "Converts OBJ files into mesh payloads.",
+        "pt": "Converte ficheiros OBJ em conteúdos de malha."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/MeshProcessor.cpp",
+        "caf-pack/include/caf-pack/MeshProcessor.hpp"
+      ],
+      "docs": [
+        "assets/mesh-loading.md"
+      ],
+      "issues": [
+        {
+          "en": "canProcess compares the extension case-sensitively, so .OBJ files are not packed.",
+          "pt": "O canProcess compara a extensão com distinção de maiúsculas, por isso ficheiros .OBJ não são empacotados."
+        }
+      ]
+    },
+    {
+      "id": "audio",
+      "title": {
+        "en": "Audio processor",
+        "pt": "Processador de áudio"
+      },
+      "summary": {
+        "en": "Reads WAV files into audio payloads.",
+        "pt": "Lê ficheiros WAV para conteúdos de áudio."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/AudioProcessor.cpp",
+        "caf-pack/include/caf-pack/AudioProcessor.hpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ],
+      "issues": [
+        {
+          "en": "canProcess compares the extension case-sensitively, so .WAV files are not packed.",
+          "pt": "O canProcess compara a extensão com distinção de maiúsculas, por isso ficheiros .WAV não são empacotados."
+        }
+      ]
+    }
+  ]
+}

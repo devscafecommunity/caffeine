@@ -1,0 +1,118 @@
+{
+  "id": "terrain-editing",
+  "title": {
+    "en": "Terrain editing",
+    "pt": "Edição de terreno"
+  },
+  "summary": {
+    "en": "Tools that change a terrain in the scene: sculpting, painting, vegetation, paths and scatter.",
+    "pt": "Ferramentas que alteram um terreno na cena: esculpir, pintar, vegetação, caminhos e dispersão."
+  },
+  "items": [
+    {
+      "id": "sculpt",
+      "title": {
+        "en": "Terrain brush",
+        "pt": "Pincel de terreno"
+      },
+      "summary": {
+        "en": "The brush library, the sculpting tool, the ground cursor and the terrain data format.",
+        "pt": "A biblioteca de pincéis, a ferramenta de escultura, o cursor no chão e o formato de dados do terreno."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/terrain_brush.rs",
+        "doppio/crates/ui/src/windows/main/terraineditor.rs",
+        "doppio/crates/ui/src/windows/main/terraincursor.rs",
+        "doppio/crates/ui/src/windows/main/terrainformat.rs",
+        "doppio/crates/ui/src/uikit/components/brush_card.rs",
+        "doppio/crates/ui/src/uikit/components/brush_cursor.rs"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-1.md",
+        "doppio/terrain-editing/terrain-editing-phase-0.md"
+      ]
+    },
+    {
+      "id": "paint",
+      "title": {
+        "en": "Terrain paint",
+        "pt": "Pintura de terreno"
+      },
+      "summary": {
+        "en": "The material palette of a terrain, the paint brush and auto-layering.",
+        "pt": "A paleta de materiais de um terreno, o pincel de pintura e as camadas automáticas."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/terrain_paint.rs",
+        "doppio/crates/ui/src/windows/main/terrainpaint.rs",
+        "doppio/crates/ui/src/uikit/components/palette_row.rs"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-2.md"
+      ]
+    },
+    {
+      "id": "vegetation",
+      "title": {
+        "en": "Terrain vegetation",
+        "pt": "Vegetação do terreno"
+      },
+      "summary": {
+        "en": "The species palette, the vegetation brush and species made from nature recipes.",
+        "pt": "A paleta de espécies, o pincel de vegetação e as espécies feitas a partir de receitas de natureza."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/terrain_vegetation.rs",
+        "doppio/crates/ui/src/windows/main/terrainvegetation.rs",
+        "doppio/crates/ui/src/uikit/vegetation_recipe.rs"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-3.md",
+        "doppio/terrain-editing/terrain-editing-phase-4.md",
+        "doppio/terrain-editing/terrain-vegetation-gpu.md"
+      ]
+    },
+    {
+      "id": "paths",
+      "title": {
+        "en": "Terrain paths",
+        "pt": "Caminhos no terreno"
+      },
+      "summary": {
+        "en": "Roads and rivers drawn on a terrain, with their overlay in the viewport.",
+        "pt": "Estradas e rios desenhados num terreno, com a sua sobreposição no viewport."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/terrain_path.rs",
+        "doppio/crates/ui/src/windows/main/terrainpath.rs",
+        "doppio/crates/ui/src/uikit/components/path_overlay.rs"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-5-paths.md"
+      ]
+    },
+    {
+      "id": "scatter",
+      "title": {
+        "en": "Scatter",
+        "pt": "Dispersão"
+      },
+      "summary": {
+        "en": "Scatter plan files and the action that places them on a terrain.",
+        "pt": "Ficheiros de plano de dispersão e a ação que os coloca num terreno."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/scatter.rs",
+        "doppio/crates/ui/src/windows/main/scatter.rs"
+      ],
+      "docs": [
+        "doppio/photoreal-world-roadmap.md"
+      ]
+    }
+  ]
+}

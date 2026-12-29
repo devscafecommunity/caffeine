@@ -1,0 +1,1282 @@
+{
+ "commit": "21f860d",
+ "files": {
+  "caf-pack/include/caf-pack/AssetProcessor.hpp": [
+   1,
+   1
+  ],
+  "caf-pack/include/caf-pack/AudioProcessor.hpp": [
+   4,
+   2
+  ],
+  "caf-pack/include/caf-pack/MeshProcessor.hpp": [
+   4,
+   2
+  ],
+  "caf-pack/include/caf-pack/Packer.hpp": [
+   4,
+   4
+  ],
+  "caf-pack/include/caf-pack/TextureProcessor.hpp": [
+   4,
+   2
+  ],
+  "caf-pack/src/AudioProcessor.cpp": [
+   56,
+   2
+  ],
+  "caf-pack/src/MeshProcessor.cpp": [
+   150,
+   116
+  ],
+  "caf-pack/src/Packer.cpp": [
+   102,
+   77
+  ],
+  "caf-pack/src/Registry.cpp": [
+   34,
+   30
+  ],
+  "caf-pack/src/TextureProcessor.cpp": [
+   63,
+   2
+  ],
+  "include/caffeine/animation/AnimationApi.hpp": [
+   94,
+   35
+  ],
+  "include/caffeine/effects/EffectApi.hpp": [
+   73,
+   30
+  ],
+  "include/caffeine/navigation/NavigationApi.hpp": [
+   44,
+   0
+  ],
+  "include/caffeine/photon/Photon.hpp": [
+   21,
+   12
+  ],
+  "include/caffeine/photon/PhotonFarField.hpp": [
+   195,
+   191
+  ],
+  "include/caffeine/postprocess/PostProcessPresets.hpp": [
+   55,
+   0
+  ],
+  "src/caffeine/animation/AnimationComponents.hpp": [
+   40,
+   30
+  ],
+  "src/caffeine/animation/AnimationPlayer.hpp": [
+   37,
+   22
+  ],
+  "src/caffeine/animation/AnimationSystem.hpp": [
+   196,
+   118
+  ],
+  "src/caffeine/animation/ClipAsset.hpp": [
+   98,
+   78
+  ],
+  "src/caffeine/animation/Rig2DAsset.hpp": [
+   146,
+   146
+  ],
+  "src/caffeine/animation/Rig2DSystem.hpp": [
+   45,
+   34
+  ],
+  "src/caffeine/animation/SkeletalAnimation.hpp": [
+   158,
+   135
+  ],
+  "src/caffeine/animation/Skeleton2D.hpp": [
+   190,
+   184
+  ],
+  "src/caffeine/animation/SkinLibrary.cpp": [
+   1269,
+   267
+  ],
+  "src/caffeine/animation/SkinLibrary.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/animation/Smoothing.hpp": [
+   18,
+   18
+  ],
+  "src/caffeine/assets/AssetHandle.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/assets/AssetManager.cpp": [
+   582,
+   533
+  ],
+  "src/caffeine/assets/AssetManager.hpp": [
+   61,
+   61
+  ],
+  "src/caffeine/assets/AssetPipeline.cpp": [
+   148,
+   126
+  ],
+  "src/caffeine/assets/AssetPipeline.hpp": [
+   4,
+   4
+  ],
+  "src/caffeine/assets/CubeLut.cpp": [
+   40,
+   40
+  ],
+  "src/caffeine/assets/CubeLut.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/assets/HotReloader.cpp": [
+   111,
+   98
+  ],
+  "src/caffeine/assets/HotReloader.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/assets/MaterialCache.cpp": [
+   114,
+   92
+  ],
+  "src/caffeine/assets/MaterialCache.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/assets/MaterialFile.cpp": [
+   285,
+   278
+  ],
+  "src/caffeine/assets/MaterialPresets.hpp": [
+   136,
+   136
+  ],
+  "src/caffeine/assets/MeshCache.cpp": [
+   247,
+   200
+  ],
+  "src/caffeine/assets/MeshCache.hpp": [
+   4,
+   3
+  ],
+  "src/caffeine/assets/MeshImportValidator.cpp": [
+   155,
+   51
+  ],
+  "src/caffeine/assets/MeshLOD.cpp": [
+   76,
+   68
+  ],
+  "src/caffeine/assets/MeshLoader.cpp": [
+   599,
+   179
+  ],
+  "src/caffeine/assets/MeshLoader.hpp": [
+   238,
+   223
+  ],
+  "src/caffeine/assets/MeshMaterialExport.cpp": [
+   48,
+   43
+  ],
+  "src/caffeine/assets/MeshNormals.hpp": [
+   23,
+   21
+  ],
+  "src/caffeine/assets/MeshSubdivide.hpp": [
+   94,
+   94
+  ],
+  "src/caffeine/assets/MeshTypes.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/assets/TextureCompiler.cpp": [
+   35,
+   31
+  ],
+  "src/caffeine/assets/TextureCompiler.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/assets/TextureMapGenerator.cpp": [
+   259,
+   242
+  ],
+  "src/caffeine/assets/TextureMapGenerator.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/audio/AmbienceSynth.hpp": [
+   60,
+   58
+  ],
+  "src/caffeine/audio/AudioService.cpp": [
+   144,
+   77
+  ],
+  "src/caffeine/audio/AudioServiceSink.hpp": [
+   8,
+   0
+  ],
+  "src/caffeine/audio/AudioSystem.hpp": [
+   169,
+   122
+  ],
+  "src/caffeine/audio/Spatial.hpp": [
+   24,
+   24
+  ],
+  "src/caffeine/audio/ThunderSynth.hpp": [
+   77,
+   77
+  ],
+  "src/caffeine/audio/WeatherAudio.hpp": [
+   71,
+   60
+  ],
+  "src/caffeine/audio/volumetric/AcousticWorld.hpp": [
+   119,
+   110
+  ],
+  "src/caffeine/audio/volumetric/Dsp.hpp": [
+   60,
+   60
+  ],
+  "src/caffeine/audio/volumetric/RoomProbe.hpp": [
+   58,
+   58
+  ],
+  "src/caffeine/audio/volumetric/SceneAudio.cpp": [
+   281,
+   257
+  ],
+  "src/caffeine/audio/volumetric/SceneAudio.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/audio/volumetric/VolumetricAudio.cpp": [
+   80,
+   16
+  ],
+  "src/caffeine/audio/volumetric/VolumetricAudio.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/audio/volumetric/VolumetricMixer.cpp": [
+   389,
+   381
+  ],
+  "src/caffeine/audio/volumetric/VolumetricMixer.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/capi/EngineAPI.cpp": [
+   3878,
+   2762
+  ],
+  "src/caffeine/capi/WorldAPI.cpp": [
+   233,
+   221
+  ],
+  "src/caffeine/containers/FixedString.hpp": [
+   31,
+   31
+  ],
+  "src/caffeine/containers/HashMap.hpp": [
+   40,
+   36
+  ],
+  "src/caffeine/containers/StringView.hpp": [
+   19,
+   19
+  ],
+  "src/caffeine/containers/Vector.hpp": [
+   121,
+   93
+  ],
+  "src/caffeine/core/Assertions.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/core/GameLoop.cpp": [
+   51,
+   51
+  ],
+  "src/caffeine/core/GameLoop.hpp": [
+   10,
+   6
+  ],
+  "src/caffeine/core/Hash.hpp": [
+   15,
+   15
+  ],
+  "src/caffeine/core/Timer.cpp": [
+   50,
+   49
+  ],
+  "src/caffeine/core/Timer.hpp": [
+   49,
+   49
+  ],
+  "src/caffeine/core/TimerScheduler.cpp": [
+   48,
+   5
+  ],
+  "src/caffeine/core/io/BlobLoader.cpp": [
+   53,
+   44
+  ],
+  "src/caffeine/core/io/CafTypes.hpp": [
+   4,
+   4
+  ],
+  "src/caffeine/core/io/CafWriter.cpp": [
+   37,
+   29
+  ],
+  "src/caffeine/core/io/Crc32.hpp": [
+   12,
+   12
+  ],
+  "src/caffeine/core/io/FileWatcher.cpp": [
+   12,
+   10
+  ],
+  "src/caffeine/core/io/FileWatcher.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/debug/CrashHandler.cpp": [
+   88,
+   0
+  ],
+  "src/caffeine/debug/LogSystem.cpp": [
+   81,
+   78
+  ],
+  "src/caffeine/debug/LogSystem.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/debug/Profiler.cpp": [
+   108,
+   108
+  ],
+  "src/caffeine/debug/Profiler.hpp": [
+   5,
+   4
+  ],
+  "src/caffeine/debug/SystemMetrics.cpp": [
+   202,
+   99
+  ],
+  "src/caffeine/ecs/Archetype.hpp": [
+   155,
+   141
+  ],
+  "src/caffeine/ecs/ComponentID.hpp": [
+   7,
+   7
+  ],
+  "src/caffeine/ecs/ComponentQuery.hpp": [
+   32,
+   16
+  ],
+  "src/caffeine/ecs/ComponentSet.hpp": [
+   18,
+   18
+  ],
+  "src/caffeine/ecs/Components.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/ecs/Entity.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/ecs/ISystem.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/ecs/MeshComponents.hpp": [
+   14,
+   13
+  ],
+  "src/caffeine/ecs/MeshGeometry.cpp": [
+   125,
+   110
+  ],
+  "src/caffeine/ecs/ParticleSystem.cpp": [
+   45,
+   6
+  ],
+  "src/caffeine/ecs/PostProcessFields.hpp": [
+   57,
+   0
+  ],
+  "src/caffeine/ecs/World.cpp": [
+   77,
+   63
+  ],
+  "src/caffeine/ecs/World.hpp": [
+   100,
+   90
+  ],
+  "src/caffeine/effects/EffectSystem.cpp": [
+   573,
+   305
+  ],
+  "src/caffeine/effects/EffectTypes.hpp": [
+   147,
+   85
+  ],
+  "src/caffeine/engine/AssetLoader.cpp": [
+   40,
+   40
+  ],
+  "src/caffeine/events/EventBus.cpp": [
+   26,
+   26
+  ],
+  "src/caffeine/events/EventBus.hpp": [
+   34,
+   34
+  ],
+  "src/caffeine/fluid/EulerFluid.cpp": [
+   324,
+   57
+  ],
+  "src/caffeine/fluid/EulerFluid.hpp": [
+   3,
+   1
+  ],
+  "src/caffeine/fluid/FluidVolume.cpp": [
+   267,
+   215
+  ],
+  "src/caffeine/fluid/FluidVolume.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/fluid/FluidWorld.cpp": [
+   209,
+   170
+  ],
+  "src/caffeine/fluid/FluidWorld.hpp": [
+   7,
+   7
+  ],
+  "src/caffeine/fluid/ShallowWater.cpp": [
+   205,
+   108
+  ],
+  "src/caffeine/fluid/ShallowWater.hpp": [
+   4,
+   4
+  ],
+  "src/caffeine/fluid/WaveField.cpp": [
+   161,
+   142
+  ],
+  "src/caffeine/fluid/WaveField.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/input/InputManager.cpp": [
+   195,
+   172
+  ],
+  "src/caffeine/input/InputManager.hpp": [
+   29,
+   25
+  ],
+  "src/caffeine/math/Mat4.hpp": [
+   217,
+   213
+  ],
+  "src/caffeine/math/Math.hpp": [
+   20,
+   20
+  ],
+  "src/caffeine/math/Quat.hpp": [
+   135,
+   120
+  ],
+  "src/caffeine/math/Vec2.hpp": [
+   16,
+   15
+  ],
+  "src/caffeine/math/Vec3.hpp": [
+   20,
+   19
+  ],
+  "src/caffeine/math/Vec4.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/memory/Allocator.hpp": [
+   6,
+   5
+  ],
+  "src/caffeine/memory/LinearAllocator.hpp": [
+   33,
+   28
+  ],
+  "src/caffeine/memory/PoolAllocator.hpp": [
+   51,
+   48
+  ],
+  "src/caffeine/memory/StackAllocator.hpp": [
+   39,
+   33
+  ],
+  "src/caffeine/micromesh/Micromesh.cpp": [
+   531,
+   528
+  ],
+  "src/caffeine/navigation/NavVolume.hpp": [
+   81,
+   79
+  ],
+  "src/caffeine/navigation/NavigationSystem.hpp": [
+   75,
+   52
+  ],
+  "src/caffeine/physics/PhysicsComponents2D.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/physics/PhysicsSystem2D.hpp": [
+   523,
+   508
+  ],
+  "src/caffeine/physics/PhysicsSystem3D.hpp": [
+   164,
+   160
+  ],
+  "src/caffeine/physics/PhysicsWorld3D.cpp": [
+   427,
+   420
+  ],
+  "src/caffeine/procedural/ProceduralBindings.cpp": [
+   123,
+   31
+  ],
+  "src/caffeine/procedural/ProceduralGenerator.cpp": [
+   129,
+   0
+  ],
+  "src/caffeine/procedural/ProceduralNoise.cpp": [
+   36,
+   9
+  ],
+  "src/caffeine/procedural/ProceduralProfiles.cpp": [
+   43,
+   0
+  ],
+  "src/caffeine/procedural/ProceduralStreamer.cpp": [
+   116,
+   0
+  ],
+  "src/caffeine/procedural/ProceduralWorldSystem.cpp": [
+   16,
+   5
+  ],
+  "src/caffeine/project/ProjectManager.cpp": [
+   292,
+   0
+  ],
+  "src/caffeine/render/BatchRenderer.hpp": [
+   234,
+   94
+  ],
+  "src/caffeine/render/Camera2D.hpp": [
+   122,
+   121
+  ],
+  "src/caffeine/render/Camera3D.hpp": [
+   132,
+   132
+  ],
+  "src/caffeine/render/CoarseOcclusion.hpp": [
+   78,
+   0
+  ],
+  "src/caffeine/render/ForwardRenderFeatures.cpp": [
+   48,
+   41
+  ],
+  "src/caffeine/render/GpuDirectionalShadowMap.cpp": [
+   60,
+   0
+  ],
+  "src/caffeine/render/GpuDirectionalShadowMap.hpp": [
+   1,
+   0
+  ],
+  "src/caffeine/render/GpuEnvironmentMap.cpp": [
+   120,
+   61
+  ],
+  "src/caffeine/render/GpuEnvironmentMap.hpp": [
+   12,
+   7
+  ],
+  "src/caffeine/render/GpuPointShadowMap.cpp": [
+   43,
+   0
+  ],
+  "src/caffeine/render/GpuPointShadowMap.hpp": [
+   3,
+   0
+  ],
+  "src/caffeine/render/GpuProceduralMeshes.cpp": [
+   414,
+   380
+  ],
+  "src/caffeine/render/GpuProfile.hpp": [
+   12,
+   0
+  ],
+  "src/caffeine/render/GpuSceneRenderer.cpp": [
+   3896,
+   0
+  ],
+  "src/caffeine/render/GpuSceneRenderer.hpp": [
+   20,
+   0
+  ],
+  "src/caffeine/render/GpuSpotShadowMap.cpp": [
+   43,
+   0
+  ],
+  "src/caffeine/render/GpuSpotShadowMap.hpp": [
+   5,
+   0
+  ],
+  "src/caffeine/render/GpuTextureCache.cpp": [
+   443,
+   53
+  ],
+  "src/caffeine/render/InstanceBatch.hpp": [
+   18,
+   0
+  ],
+  "src/caffeine/render/MaterialPreviewRenderer.cpp": [
+   296,
+   0
+  ],
+  "src/caffeine/render/MaterialPreviewRenderer.hpp": [
+   2,
+   0
+  ],
+  "src/caffeine/render/MicromeshGpu.cpp": [
+   447,
+   17
+  ],
+  "src/caffeine/render/MicromeshGpu.hpp": [
+   23,
+   2
+  ],
+  "src/caffeine/render/MinZPyramid.cpp": [
+   138,
+   36
+  ],
+  "src/caffeine/render/MinZPyramid.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/render/Overlay2D.cpp": [
+   87,
+   18
+  ],
+  "src/caffeine/render/PhotonAOBake.cpp": [
+   340,
+   292
+  ],
+  "src/caffeine/render/PhotonCascades.cpp": [
+   820,
+   54
+  ],
+  "src/caffeine/render/PhotonCascades.hpp": [
+   24,
+   7
+  ],
+  "src/caffeine/render/PhotonGpuBake.cpp": [
+   191,
+   0
+  ],
+  "src/caffeine/render/PostProcessRenderer.hpp": [
+   11,
+   0
+  ],
+  "src/caffeine/render/PostProcessStack.cpp": [
+   633,
+   17
+  ],
+  "src/caffeine/render/PostProcessStack.hpp": [
+   3,
+   1
+  ],
+  "src/caffeine/render/ReflectionBudget.hpp": [
+   10,
+   10
+  ],
+  "src/caffeine/render/Scene2DOverlay.hpp": [
+   80,
+   16
+  ],
+  "src/caffeine/render/ShaderBytecode.cpp": [
+   95,
+   0
+  ],
+  "src/caffeine/render/ShadowCulling.hpp": [
+   7,
+   7
+  ],
+  "src/caffeine/render/TerrainVegetationGpu.cpp": [
+   546,
+   28
+  ],
+  "src/caffeine/render/TerrainVegetationGpu.hpp": [
+   1,
+   0
+  ],
+  "src/caffeine/render/TextureAtlas.hpp": [
+   69,
+   67
+  ],
+  "src/caffeine/render/TextureQuality.hpp": [
+   23,
+   0
+  ],
+  "src/caffeine/render/VegetationLod.cpp": [
+   276,
+   267
+  ],
+  "src/caffeine/rhi/CommandBuffer.cpp": [
+   317,
+   80
+  ],
+  "src/caffeine/rhi/CommandBuffer.hpp": [
+   5,
+   4
+  ],
+  "src/caffeine/rhi/RenderDevice.cpp": [
+   618,
+   60
+  ],
+  "src/caffeine/rhi/RenderDevice.hpp": [
+   14,
+   13
+  ],
+  "src/caffeine/runtime/GameSimulation.cpp": [
+   120,
+   86
+  ],
+  "src/caffeine/runtime/GameStateStack.cpp": [
+   33,
+   6
+  ],
+  "src/caffeine/runtime/PlayClock.cpp": [
+   42,
+   32
+  ],
+  "src/caffeine/runtime/PlayClock.hpp": [
+   8,
+   3
+  ],
+  "src/caffeine/scatter/Scatter.cpp": [
+   131,
+   129
+  ],
+  "src/caffeine/scatter/TerrainScatter.cpp": [
+   40,
+   40
+  ],
+  "src/caffeine/scene/ComponentAccess.cpp": [
+   146,
+   97
+  ],
+  "src/caffeine/scene/ComponentReflection.cpp": [
+   279,
+   276
+  ],
+  "src/caffeine/scene/ComponentReflectionGenerated.entries.inc": [
+   512,
+   482
+  ],
+  "src/caffeine/scene/CpuDirectionalShadowMap.cpp": [
+   283,
+   0
+  ],
+  "src/caffeine/scene/EditorCameraMath.hpp": [
+   8,
+   0
+  ],
+  "src/caffeine/scene/EditorContext.cpp": [
+   63,
+   8
+  ],
+  "src/caffeine/scene/EditorContext.hpp": [
+   17,
+   10
+  ],
+  "src/caffeine/scene/EditorSceneSerializer.cpp": [
+   2202,
+   905
+  ],
+  "src/caffeine/scene/EditorSceneSerializer.hpp": [
+   22,
+   22
+  ],
+  "src/caffeine/scene/EnvironmentEffectsSystem.hpp": [
+   207,
+   13
+  ],
+  "src/caffeine/scene/EnvironmentSystem.cpp": [
+   90,
+   0
+  ],
+  "src/caffeine/scene/EnvironmentSystem.hpp": [
+   13,
+   0
+  ],
+  "src/caffeine/scene/HierarchySystem.hpp": [
+   83,
+   77
+  ],
+  "src/caffeine/scene/LightingSystem.cpp": [
+   190,
+   56
+  ],
+  "src/caffeine/scene/LightingSystem.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/scene/MapSurfaceSystem.cpp": [
+   46,
+   17
+  ],
+  "src/caffeine/scene/NaturalFluidSystem.cpp": [
+   316,
+   286
+  ],
+  "src/caffeine/scene/PickQuery.cpp": [
+   103,
+   46
+  ],
+  "src/caffeine/scene/PickQuery.hpp": [
+   2,
+   2
+  ],
+  "src/caffeine/scene/PickRaycast.cpp": [
+   176,
+   0
+  ],
+  "src/caffeine/scene/SceneManager.hpp": [
+   16,
+   12
+  ],
+  "src/caffeine/scene/SceneSerializer.hpp": [
+   148,
+   146
+  ],
+  "src/caffeine/scene/SceneSerializerIO.hpp": [
+   59,
+   49
+  ],
+  "src/caffeine/scene/SpriteLod2DSystem.cpp": [
+   21,
+   6
+  ],
+  "src/caffeine/scene/TerrainSystem.cpp": [
+   7,
+   0
+  ],
+  "src/caffeine/scene/WeatherSystem.hpp": [
+   197,
+   197
+  ],
+  "src/caffeine/script/AnimationBindings.cpp": [
+   44,
+   24
+  ],
+  "src/caffeine/script/AssetTextLoader.cpp": [
+   42,
+   7
+  ],
+  "src/caffeine/script/AudioSceneBindings.cpp": [
+   47,
+   44
+  ],
+  "src/caffeine/script/ComponentBindings.cpp": [
+   232,
+   201
+  ],
+  "src/caffeine/script/CppScriptRegistry.cpp": [
+   11,
+   0
+  ],
+  "src/caffeine/script/DryadAudioSceneBindings.cpp": [
+   55,
+   44
+  ],
+  "src/caffeine/script/DryadComponentBindings.cpp": [
+   247,
+   93
+  ],
+  "src/caffeine/script/DryadHost.cpp": [
+   234,
+   186
+  ],
+  "src/caffeine/script/DryadNatives.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/script/DryadPhysics3DBindings.cpp": [
+   57,
+   10
+  ],
+  "src/caffeine/script/DryadRuntimeBindings.cpp": [
+   142,
+   90
+  ],
+  "src/caffeine/script/DryadWorldBindings.cpp": [
+   30,
+   23
+  ],
+  "src/caffeine/script/EffectBindings.cpp": [
+   45,
+   16
+  ],
+  "src/caffeine/script/ForwardRenderBindings.cpp": [
+   50,
+   19
+  ],
+  "src/caffeine/script/NativeModuleHost.cpp": [
+   82,
+   6
+  ],
+  "src/caffeine/script/NavigationBindings.cpp": [
+   25,
+   14
+  ],
+  "src/caffeine/script/Physics3DBindings.cpp": [
+   37,
+   31
+  ],
+  "src/caffeine/script/PostProcessBindings.cpp": [
+   272,
+   64
+  ],
+  "src/caffeine/script/RuntimeScriptBindings.cpp": [
+   213,
+   78
+  ],
+  "src/caffeine/script/ScriptCatalog.hpp": [
+   88,
+   87
+  ],
+  "src/caffeine/script/ScriptEngine.cpp": [
+   851,
+   468
+  ],
+  "src/caffeine/script/ScriptHostServices.hpp": [
+   15,
+   14
+  ],
+  "src/caffeine/script/ScriptProperties.hpp": [
+   33,
+   32
+  ],
+  "src/caffeine/script/ScriptSystem.cpp": [
+   218,
+   111
+  ],
+  "src/caffeine/script/ScriptWorldApi.hpp": [
+   77,
+   68
+  ],
+  "src/caffeine/script/WorldApiBindings.cpp": [
+   29,
+   28
+  ],
+  "src/caffeine/script/nodes/NodeCatalog.cpp": [
+   7,
+   6
+  ],
+  "src/caffeine/script/nodes/NodeEmitter.cpp": [
+   310,
+   220
+  ],
+  "src/caffeine/script/nodes/NodeGraph.cpp": [
+   59,
+   56
+  ],
+  "src/caffeine/script/nodes/NodeGraphIO.cpp": [
+   236,
+   194
+  ],
+  "src/caffeine/script/nodes/NodeRoundTrip.cpp": [
+   289,
+   248
+  ],
+  "src/caffeine/spatial/Octree.hpp": [
+   257,
+   248
+  ],
+  "src/caffeine/terrain/TerrainBiome.cpp": [
+   101,
+   101
+  ],
+  "src/caffeine/terrain/TerrainBiome.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/terrain/TerrainCache.cpp": [
+   708,
+   516
+  ],
+  "src/caffeine/terrain/TerrainCollisionMeshBuilder.cpp": [
+   13,
+   13
+  ],
+  "src/caffeine/terrain/TerrainContainer.cpp": [
+   556,
+   530
+  ],
+  "src/caffeine/terrain/TerrainContainer.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/terrain/TerrainGpuTextures.cpp": [
+   251,
+   9
+  ],
+  "src/caffeine/terrain/TerrainHeightmap.cpp": [
+   90,
+   62
+  ],
+  "src/caffeine/terrain/TerrainHeightmap.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/terrain/TerrainLodSystem.cpp": [
+   131,
+   48
+  ],
+  "src/caffeine/terrain/TerrainMasks.cpp": [
+   105,
+   104
+  ],
+  "src/caffeine/terrain/TerrainMasks.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/terrain/TerrainMeshBuilder.cpp": [
+   120,
+   116
+  ],
+  "src/caffeine/terrain/TerrainResolution.hpp": [
+   13,
+   13
+  ],
+  "src/caffeine/terrain/TerrainSculptor.cpp": [
+   155,
+   122
+  ],
+  "src/caffeine/terrain/TerrainSerializer.cpp": [
+   109,
+   109
+  ],
+  "src/caffeine/terrain/TerrainSplatPainter.cpp": [
+   58,
+   56
+  ],
+  "src/caffeine/terrain/TerrainSplatmap.cpp": [
+   80,
+   37
+  ],
+  "src/caffeine/terrain/TerrainSplatmap.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/terrain/edit/BrushPreset.cpp": [
+   272,
+   266
+  ],
+  "src/caffeine/terrain/edit/BrushStamps.cpp": [
+   204,
+   204
+  ],
+  "src/caffeine/terrain/edit/TerrainStroke.cpp": [
+   565,
+   556
+  ],
+  "src/caffeine/terrain/edit/TerrainStroke.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/terrain/edit/TerrainTiles.cpp": [
+   114,
+   110
+  ],
+  "src/caffeine/terrain/edit/TerrainTiles.hpp": [
+   14,
+   14
+  ],
+  "src/caffeine/terrain/paint/TerrainAutoLayer.cpp": [
+   67,
+   67
+  ],
+  "src/caffeine/terrain/paint/TerrainLayerMap.cpp": [
+   343,
+   321
+  ],
+  "src/caffeine/terrain/paint/TerrainLayerMap.hpp": [
+   9,
+   9
+  ],
+  "src/caffeine/terrain/paint/TerrainMaskPaint.cpp": [
+   243,
+   240
+  ],
+  "src/caffeine/terrain/paint/TerrainMaskPaint.hpp": [
+   5,
+   5
+  ],
+  "src/caffeine/terrain/paint/TerrainPaintStroke.cpp": [
+   187,
+   185
+  ],
+  "src/caffeine/terrain/paint/TerrainPaintStroke.hpp": [
+   4,
+   4
+  ],
+  "src/caffeine/terrain/paint/TerrainPalette.cpp": [
+   134,
+   132
+  ],
+  "src/caffeine/terrain/paint/TerrainPalette.hpp": [
+   6,
+   6
+  ],
+  "src/caffeine/terrain/spline/TerrainSpline.cpp": [
+   311,
+   301
+  ],
+  "src/caffeine/terrain/spline/TerrainSpline.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/terrain/vegetation/CanopyMap.cpp": [
+   72,
+   72
+  ],
+  "src/caffeine/terrain/vegetation/CanopyMap.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/terrain/vegetation/TerrainVegetation.cpp": [
+   416,
+   395
+  ],
+  "src/caffeine/terrain/vegetation/TerrainVegetation.hpp": [
+   8,
+   8
+  ],
+  "src/caffeine/terrain/vegetation/VegetationSpecies.cpp": [
+   165,
+   163
+  ],
+  "src/caffeine/terrain/vegetation/VegetationSpecies.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/terrain/vegetation/VegetationStroke.cpp": [
+   389,
+   381
+  ],
+  "src/caffeine/terrain/vegetation/VegetationStroke.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/threading/JobSystem.cpp": [
+   159,
+   148
+  ],
+  "src/caffeine/threading/JobSystem.hpp": [
+   46,
+   46
+  ],
+  "src/caffeine/tools/AssetManifest.hpp": [
+   121,
+   104
+  ],
+  "src/caffeine/tools/AssetPipeline.hpp": [
+   22,
+   15
+  ],
+  "src/caffeine/tools/AudioEncoder.hpp": [
+   22,
+   20
+  ],
+  "src/caffeine/tools/MeshEncoder.hpp": [
+   27,
+   26
+  ],
+  "src/caffeine/tools/TextureEncoder.hpp": [
+   79,
+   75
+  ],
+  "src/caffeine/ui/UIComponents.hpp": [
+   9,
+   9
+  ],
+  "src/caffeine/ui/UISystem.hpp": [
+   197,
+   186
+  ],
+  "src/caffeine/world/WorldBuild.cpp": [
+   305,
+   294
+  ],
+  "src/caffeine/world/WorldComposition.cpp": [
+   289,
+   265
+  ],
+  "src/caffeine/world/WorldInstanceDraw.cpp": [
+   181,
+   172
+  ],
+  "src/caffeine/world/WorldInstanceDraw.hpp": [
+   3,
+   3
+  ],
+  "src/caffeine/world/WorldInstanceFile.cpp": [
+   296,
+   283
+  ],
+  "src/caffeine/world/WorldInstanceFile.hpp": [
+   1,
+   1
+  ],
+  "src/caffeine/world/WorldWater.cpp": [
+   122,
+   120
+  ]
+ },
+ "generated": "2026-12-29"
+}

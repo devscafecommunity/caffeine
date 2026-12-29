@@ -1,0 +1,138 @@
+{
+  "id": "assets-project",
+  "title": {
+    "en": "Assets and projects",
+    "pt": "Assets e projetos"
+  },
+  "summary": {
+    "en": "Projects, the asset browser, asset fields and picker, the import wizard, the file browser and the example projects.",
+    "pt": "Projetos, o navegador de assets, os campos e o seletor de assets, o assistente de importação, o navegador de ficheiros e os projetos de exemplo."
+  },
+  "items": [
+    {
+      "id": "project-manager",
+      "title": {
+        "en": "Project manager",
+        "pt": "Gestor de projetos"
+      },
+      "summary": {
+        "en": "Creating and reopening projects, the project manifest and the recent list.",
+        "pt": "Criar e reabrir projetos, o manifesto do projeto e a lista de recentes."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/project.rs",
+        "doppio/crates/ui/src/uikit/panels/project_manager.rs",
+        "doppio/crates/ui/src/windows/projectloader.rs"
+      ],
+      "docs": [
+        "getting-started/quick-start.md"
+      ]
+    },
+    {
+      "id": "asset-browser",
+      "title": {
+        "en": "Asset browser",
+        "pt": "Navegador de assets"
+      },
+      "summary": {
+        "en": "The Assets pane: folders, breadcrumbs, previews, asset kinds and file operations.",
+        "pt": "O painel Assets: pastas, breadcrumbs, pré-visualizações, tipos de asset e operações de ficheiros."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/assetmanager.rs",
+        "doppio/crates/ui/src/uikit/asset_files.rs",
+        "doppio/crates/ui/src/uikit/asset_folders.rs",
+        "doppio/crates/ui/src/uikit/asset_kind.rs",
+        "doppio/crates/ui/src/uikit/components/asset_preview.rs",
+        "doppio/crates/ui/src/uikit/components/breadcrumb.rs"
+      ],
+      "docs": [
+        "assets/asset-manager.md"
+      ]
+    },
+    {
+      "id": "asset-picker",
+      "title": {
+        "en": "Asset fields",
+        "pt": "Campos de assets"
+      },
+      "summary": {
+        "en": "Asset path fields, the shared asset picker overlay and resolving references through the engine.",
+        "pt": "Campos de caminho de assets, a sobreposição partilhada do seletor de assets e a resolução de referências pelo motor."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/assetpick.rs",
+        "doppio/crates/ui/src/windows/main/assetref.rs",
+        "doppio/crates/ui/src/uikit/components/asset_picker.rs",
+        "doppio/crates/ui/src/uikit/components/asset_field.rs"
+      ],
+      "docs": [
+        "assets/asset-manager.md"
+      ]
+    },
+    {
+      "id": "asset-wizard",
+      "title": {
+        "en": "Assets wizard",
+        "pt": "Assistente de assets"
+      },
+      "summary": {
+        "en": "Creating assets from templates, importing files and packing the raw tree with caf-pack.",
+        "pt": "Criar assets a partir de modelos, importar ficheiros e empacotar a árvore bruta com o caf-pack."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/asset_wizard.rs",
+        "doppio/crates/ui/src/uikit/panels/asset_wizard.rs"
+      ],
+      "docs": [
+        "assets/asset-pipeline.md"
+      ]
+    },
+    {
+      "id": "file-browser",
+      "title": {
+        "en": "File browser",
+        "pt": "Navegador de ficheiros"
+      },
+      "summary": {
+        "en": "Doppio's own picker for files and folders on the computer, used by the import queue.",
+        "pt": "O seletor próprio do Doppio para ficheiros e pastas do computador, usado pela fila de importação."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/file_browser.rs",
+        "doppio/crates/ui/src/uikit/panels/file_browser.rs",
+        "doppio/crates/ui/src/windows/main/filebrowser.rs"
+      ],
+      "docs": [
+        "doppio/rust-ui.md"
+      ]
+    },
+    {
+      "id": "example-projects",
+      "title": {
+        "en": "Example projects",
+        "pt": "Projetos de exemplo"
+      },
+      "summary": {
+        "en": "The example projects of the Project Manager, built by playing editor steps.",
+        "pt": "Os projetos de exemplo do Gestor de projetos, construídos reproduzindo passos do editor."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/example_projects.rs",
+        "doppio/crates/ui/src/windows/main/examples.rs",
+        "doppio/crates/ui/src/windows/main/examples/*",
+        "doppio/crates/ui/src/uikit/panels/example_build.rs",
+        "doppio/crates/ui/src/windows/main/tests/example_projects.rs"
+      ],
+      "docs": [
+        "doppio/example-projects.md"
+      ]
+    }
+  ]
+}

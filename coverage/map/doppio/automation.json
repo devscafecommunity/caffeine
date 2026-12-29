@@ -1,0 +1,86 @@
+{
+  "id": "automation",
+  "title": {
+    "en": "Automation",
+    "pt": "Automação"
+  },
+  "summary": {
+    "en": "Headless driving of the real editor, the MCP agent bridge, widget ids and the UI test suite.",
+    "pt": "Condução headless do editor real, a ponte MCP para agentes, os ids de widgets e a suite de testes da interface."
+  },
+  "items": [
+    {
+      "id": "headless-driver",
+      "title": {
+        "en": "Headless driver",
+        "pt": "Driver headless"
+      },
+      "summary": {
+        "en": "The doppio-headless CLI: scripted actions, state snapshots, annotated screenshots and recordings without a window.",
+        "pt": "A CLI doppio-headless: ações em script, estado em JSON, capturas anotadas e gravações sem janela."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/headless/**",
+        "doppio/crates/ui/src/bin/doppio-headless.rs"
+      ],
+      "docs": [
+        "doppio/headless-testing.md"
+      ]
+    },
+    {
+      "id": "agent-bridge",
+      "title": {
+        "en": "Agent bridge",
+        "pt": "Ponte para agentes"
+      },
+      "summary": {
+        "en": "The MCP bridge that exposes the widget tree and scene operations to an agent.",
+        "pt": "A ponte MCP que expõe a árvore de widgets e as operações da cena a um agente."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/agent.rs"
+      ],
+      "docs": [
+        "doppio/README.md"
+      ]
+    },
+    {
+      "id": "ui-ids",
+      "title": {
+        "en": "Widget ids",
+        "pt": "Ids de widgets"
+      },
+      "summary": {
+        "en": "The hierarchical group.subgroup.object ids every addressable widget uses.",
+        "pt": "Os ids hierárquicos grupo.subgrupo.objeto que todos os widgets endereçáveis usam."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/id.rs"
+      ],
+      "docs": [
+        "editor/ui-reference.md"
+      ]
+    },
+    {
+      "id": "ui-tests",
+      "title": {
+        "en": "UI test suite",
+        "pt": "Testes da interface"
+      },
+      "summary": {
+        "en": "Playwright-style tests that click and type through the real widget tree.",
+        "pt": "Testes ao estilo Playwright que clicam e escrevem na árvore de widgets real."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/windows/main/tests.rs"
+      ],
+      "docs": [
+        "editor/test-automation.md"
+      ]
+    }
+  ]
+}

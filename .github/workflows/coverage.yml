@@ -1,0 +1,48 @@
+name: Coverage
+
+# Builds the engine with gcov, runs the tests and produces coverage/line-coverage.json for the
+# coverage map. Run it on demand (and weekly); commit the artifact to refresh the heatmap.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+
+jobs:
+  line-coverage:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Check out caf-pack and caffeine-website
+      run: |
+        git config --global url."https://github.com/".insteadOf "git@github.com:"
+        git submodule update --init --depth 1 caf-pack caffeine-website
+
+    - name: Install compiler
+      run: sudo apt-get update && sudo apt-get install -y g++-13
+
+    - name: Configure
+      run: cmake -S . -B build-cov -DCMAKE_CXX_COMPILER=g++-13 -DCMAKE_BUILD_TYPE=Debug -DCAFFEINE_COVERAGE=ON
+
+    - name: Build tests
+      run: cmake --build build-cov --target CaffeineTest -j 4
+
+    - name: Run tests
+      run: cd build-cov && ./tests/CaffeineTest "~[stress]" || true
+
+    - name: Rust coverage
+      run: |
+        rustup component add llvm-tools-preview
+        cargo install cargo-llvm-cov --locked
+        cargo llvm-cov --manifest-path doppio/Cargo.toml --workspace --lcov --output-path build-cov/rust.lcov || true
+
+    - name: Collect
+      run: |
+        LCOV=""; [ -f build-cov/rust.lcov ] && LCOV="--lcov build-cov/rust.lcov"
+        GCOV=gcov-13 python3 scripts/coverage_map.py collect --gcov-dir build-cov $LCOV
+        python3 scripts/coverage_map.py report
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: line-coverage
+        path: coverage/line-coverage.json
