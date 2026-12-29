@@ -14,11 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Check out caf-pack and caffeine-website
       run: |
         git config --global url."https://github.com/".insteadOf "git@github.com:"
-        git submodule update --init --depth 1 caf-pack caffeine-website
+        git submodule update --init caf-pack caffeine-website caffeine-launcher doppio-plugins
 
     - uses: actions/setup-python@v5
       with:
@@ -29,6 +31,9 @@ jobs:
 
     - name: Check the map against the repository
       run: python3 scripts/coverage_map.py check
+
+    - name: Changelog milestones are valid and cover every month with commits
+      run: python3 scripts/generate-changelog.py --check
 
     - name: Generated pages are up to date
       run: |
