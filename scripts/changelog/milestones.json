@@ -1,0 +1,858 @@
+[
+  {
+    "from": "2026-04-06",
+    "to": "2026-04-06",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Project start",
+      "pt": "Início do projeto"
+    },
+    "added": {
+      "en": [
+        "Initial repository, README, dev manifesto and roadmap.",
+        "Documentation structure and the phase 0–6 plans."
+      ],
+      "pt": [
+        "Repositório inicial, README, manifesto de desenvolvimento e roadmap.",
+        "Estrutura de documentação e planos das fases 0–6."
+      ]
+    }
+  },
+  {
+    "from": "2026-04-07",
+    "to": "2026-04-07",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Phase 1: atomic foundation",
+      "pt": "Fase 1: fundação atómica"
+    },
+    "added": {
+      "en": [
+        "Core types (`u8`–`u64`, `f32`, platform defines).",
+        "Custom allocators (Linear, Pool, Stack, `IAllocator`).",
+        "Containers (`Vector`, `HashMap`, `FixedString`, `StringView`).",
+        "Math (`Vec2`–`Vec4`, `Mat4`).",
+        "CMake and the Catch2 test suite.",
+        "GitHub Actions CI (build and test)."
+      ],
+      "pt": [
+        "Tipos base (`u8`–`u64`, `f32`, defines de plataforma).",
+        "Allocators próprios (Linear, Pool, Stack, `IAllocator`).",
+        "Contentores (`Vector`, `HashMap`, `FixedString`, `StringView`).",
+        "Matemática (`Vec2`–`Vec4`, `Mat4`).",
+        "CMake e a suite de testes Catch2.",
+        "CI no GitHub Actions (build e testes)."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Documentation consolidated in `docs/`, Mermaid diagrams in the roadmap."
+      ],
+      "pt": [
+        "Documentação consolidada em `docs/`, diagramas Mermaid no roadmap."
+      ]
+    }
+  },
+  {
+    "from": "2026-04-09",
+    "to": "2026-04-09",
+    "repos": [
+      "caf-pack"
+    ],
+    "title": {
+      "en": "caf-pack repository",
+      "pt": "Repositório caf-pack"
+    },
+    "added": {
+      "en": [
+        "The caf-pack asset packer starts as its own repository, later a submodule of Caffeine."
+      ],
+      "pt": [
+        "O empacotador de assets caf-pack começa como repositório próprio, mais tarde submódulo da Caffeine."
+      ]
+    }
+  },
+  {
+    "from": "2026-04-14",
+    "to": "2026-04-14",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Concurrency and RHI",
+      "pt": "Concorrência e RHI"
+    },
+    "added": {
+      "en": [
+        "High-resolution timer (µs).",
+        "Fixed-timestep game loop (60 Hz) with interpolation.",
+        "Action-based, remappable input system.",
+        "Debug tools (log, profiler, debug draw).",
+        "Work-stealing job system (RF2.2–RF2.6).",
+        "**RHI** over SDL_GPU: RenderDevice and CommandBuffer (RF3.1–RF3.2)."
+      ],
+      "pt": [
+        "Timer de alta resolução (µs).",
+        "Game loop de passo fixo (60 Hz) com interpolação.",
+        "Sistema de input por ações, remapeável.",
+        "Ferramentas de depuração (log, profiler, debug draw).",
+        "Job system com work stealing (RF2.2–RF2.6).",
+        "**RHI** sobre SDL_GPU: RenderDevice e CommandBuffer (RF3.1–RF3.2)."
+      ]
+    }
+  },
+  {
+    "from": "2026-04-24",
+    "to": "2026-04-24",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Build scripts and binaries",
+      "pt": "Scripts de build e binários"
+    },
+    "added": {
+      "en": [
+        "Python build manager and `.sh` / `.bat` / `.fish` scripts.",
+        "Version and binary management."
+      ],
+      "pt": [
+        "Gestor de build em Python e scripts `.sh` / `.bat` / `.fish`.",
+        "Gestão de versões e binários."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-07",
+    "to": "2026-05-11",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "ECS, systems and the first editor",
+      "pt": "ECS, sistemas e o primeiro editor"
+    },
+    "added": {
+      "en": [
+        "Archetype-based **ECS** with CommandBuffer and ComponentQuery.",
+        "**EventBus** pub/sub with deferred dispatch.",
+        "**AssetManager**, sync and async, with cache and hot reload.",
+        "**BatchRenderer**, TextureAtlas and Camera2D.",
+        "**SceneManager** and SceneSerializer, 2D physics, UI system, SDL3 spatial audio.",
+        "2D animation state machine, OBJ mesh loader, asset pipeline encoders.",
+        "ImGui integration (profiler, console, stats overlay).",
+        "Quaternions and SLERP, Camera3D (FPS, orbital, follow), octree, frustum culling.",
+        "Skeletal animation (bones, blend tree).",
+        "Lua scripting (sol2) and the `caffeine-studio` executable."
+      ],
+      "pt": [
+        "**ECS** por arquétipos com CommandBuffer e ComponentQuery.",
+        "**EventBus** pub/sub com despacho diferido.",
+        "**AssetManager** síncrono e assíncrono, com cache e hot reload.",
+        "**BatchRenderer**, TextureAtlas e Camera2D.",
+        "**SceneManager** e SceneSerializer, física 2D, sistema de UI, áudio espacial SDL3.",
+        "Máquina de estados de animação 2D, carregador de malhas OBJ, encoders do pipeline de assets.",
+        "Integração ImGui (profiler, consola, overlay de estatísticas).",
+        "Quaterniões e SLERP, Camera3D (FPS, orbital, seguir), octree, frustum culling.",
+        "Animação esquelética (ossos, blend tree).",
+        "Scripting Lua (sol2) e o executável `caffeine-studio`."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-14",
+    "to": "2026-05-16",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Doppio IDE (Caffeine Studio)",
+      "pt": "Doppio IDE (Caffeine Studio)"
+    },
+    "added": {
+      "en": [
+        "**caffeine-core** split from the **doppio** executable.",
+        "Panels: Hierarchy, Inspector, Viewport, Asset Browser and the Scene Editor orchestrator.",
+        "Snapshot undo/redo, binary SceneSerializer, transform gizmos.",
+        "Drag and drop from the Asset Browser to the viewport, ProjectManager, SceneTabManager.",
+        "Asset pipeline (TextureCompiler, HotReloader), native Windows FileWatcher.",
+        "Script editor, NativeScriptComponent, Lua sandboxing, ECS Lua bindings.",
+        "Particle system, animation timeline, tilemap editor, command palette.",
+        "Material editor (ShaderGraph and ImNodes), audio preview, BuildDialog.",
+        "ProjectStartupDialog with toasts and recent projects."
+      ],
+      "pt": [
+        "**caffeine-core** separado do executável **doppio**.",
+        "Painéis: Hierarchy, Inspector, Viewport, Asset Browser e o orquestrador Scene Editor.",
+        "Undo/redo por snapshots, SceneSerializer binário, gizmos de transformação.",
+        "Arrastar do Asset Browser para o viewport, ProjectManager, SceneTabManager.",
+        "Pipeline de assets (TextureCompiler, HotReloader), FileWatcher nativo para Windows.",
+        "Editor de scripts, NativeScriptComponent, sandbox Lua, bindings Lua do ECS.",
+        "Sistema de partículas, timeline de animação, editor de tilemaps, paleta de comandos.",
+        "Editor de materiais (ShaderGraph e ImNodes), pré-visualização de áudio, BuildDialog.",
+        "ProjectStartupDialog com toasts e projetos recentes."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Editor panels refactored into `.hpp/.cpp` pairs with member-based design."
+      ],
+      "pt": [
+        "Painéis do editor reorganizados em pares `.hpp/.cpp` com desenho por membros."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-17",
+    "to": "2026-05-19",
+    "repos": [
+      "caffeine",
+      "caf-pack"
+    ],
+    "title": {
+      "en": "Play mode, inspector and scripting; caf-pack packer",
+      "pt": "Play mode, inspector e scripting; empacotador caf-pack"
+    },
+    "added": {
+      "en": [
+        "**Play / Pause / Stop** with an entity snapshot.",
+        "Unified component registry and searchable Add Component.",
+        "Camera Preview panel, Camera2D/3D frustum in the viewport.",
+        "Collider debug overlay, tileset loading, dual scripting in Lua and C++.",
+        "CAP browsing, waveform preview and drag-and-drop auto-pack in the Asset Browser.",
+        "Viewport grid and the Camera, Light and MeshRenderer components.",
+        "caf-pack: the complete packer, with the CAF/CAP binary format (`CafTypes.hpp`), FNV-1a asset ids, zstd compression, OBJ → CAF mesh processor and the asset-id header generator in the CLI."
+      ],
+      "pt": [
+        "**Play / Pause / Stop** com snapshot das entidades.",
+        "Registo de componentes unificado e Add Component com pesquisa.",
+        "Painel Camera Preview, frustum Camera2D/3D no viewport.",
+        "Overlay de depuração de colisores, carregamento de tilesets, scripting duplo em Lua e C++.",
+        "Navegação em CAP, pré-visualização de forma de onda e auto-pack por arrastar no Asset Browser.",
+        "Grelha no viewport e os componentes Camera, Light e MeshRenderer.",
+        "caf-pack: o empacotador completo, com o formato binário CAF/CAP (`CafTypes.hpp`), ids de assets FNV-1a, compressão zstd, processador de malhas OBJ → CAF e o gerador de cabeçalhos de ids no CLI."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-20",
+    "to": "2026-05-22",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "3D viewport, animation and ECS",
+      "pt": "Viewport 3D, animação e ECS"
+    },
+    "added": {
+      "en": [
+        "2D / 3D / isometric view modes, orbit camera, 3D grid, XYZ gizmos.",
+        "Unified `Transform` component (replaces Position2D, Rotation and Scale2D).",
+        "Animator Controller, timeline with scrubber, named parameters.",
+        "Hierarchy with transform inheritance and auto-expand on drag and drop."
+      ],
+      "pt": [
+        "Modos de vista 2D / 3D / isométrico, câmara orbital, grelha 3D, gizmos XYZ.",
+        "Componente `Transform` unificado (substitui Position2D, Rotation e Scale2D).",
+        "Animator Controller, timeline com scrubber, parâmetros com nome.",
+        "Hierarquia com herança de transformações e expansão automática ao arrastar."
+      ]
+    },
+    "changed": {
+      "en": [
+        "`Health` and `Velocity2D` removed (velocity moved to `RigidBody2D`)."
+      ],
+      "pt": [
+        "Removidos `Health` e `Velocity2D` (a velocidade passou para `RigidBody2D`)."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-23",
+    "to": "2026-05-23",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Meshes, prefabs and 3D rendering",
+      "pt": "Malhas, prefabs e renderização 3D"
+    },
+    "added": {
+      "en": [
+        "glTF/GLB → `.caf` pipeline, mesh cache, LOD framework.",
+        "Drag meshes into the viewport, \"Save as Prefab\".",
+        "3D rendering of glTF meshes with embedded textures and semi-transparent fill."
+      ],
+      "pt": [
+        "Pipeline glTF/GLB → `.caf`, cache de malhas, framework de LOD.",
+        "Arrastar malhas para o viewport, \"Save as Prefab\".",
+        "Renderização 3D de malhas glTF com texturas embutidas e preenchimento semitransparente."
+      ]
+    }
+  },
+  {
+    "from": "2026-05-24",
+    "to": "2026-05-24",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "UI tests and 3D selection",
+      "pt": "Testes de UI e seleção 3D"
+    },
+    "added": {
+      "en": [
+        "JSON UI test framework (`TestUIMapper`, `TestRequestHandler`, headless Doppio).",
+        "3D selection raycasting, multi-select, focus camera on double click.",
+        "Gizmo raycast against finite axes."
+      ],
+      "pt": [
+        "Framework de testes de UI em JSON (`TestUIMapper`, `TestRequestHandler`, Doppio headless).",
+        "Raycasting de seleção 3D, seleção múltipla, focar a câmara com duplo clique.",
+        "Raycast do gizmo contra eixos finitos."
+      ]
+    }
+  },
+  {
+    "from": "2026-09-18",
+    "to": "2026-09-21",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Runtime, build pipeline and polish",
+      "pt": "Runtime, pipeline de build e acabamentos"
+    },
+    "added": {
+      "en": [
+        "Game build pipeline (`BuildDialog`, `BuildSystem`, 7 stages).",
+        "`caffeine-runtime` executable to play without the editor.",
+        "First plugin system in Doppio.",
+        "Workflow improvements: startup dialog, asset browser, project manager."
+      ],
+      "pt": [
+        "Pipeline de build do jogo (`BuildDialog`, `BuildSystem`, 7 etapas).",
+        "Executável `caffeine-runtime` para jogar sem o editor.",
+        "Primeiro sistema de plugins no Doppio.",
+        "Melhorias de fluxo: diálogo inicial, asset browser, gestor de projetos."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Editor UX refinements and general fixes, documentation update."
+      ],
+      "pt": [
+        "Refinamentos de UX do editor e correções gerais, atualização da documentação."
+      ]
+    }
+  },
+  {
+    "from": "2026-09-22",
+    "to": "2026-09-22",
+    "repos": [
+      "caffeine",
+      "doppio-plugins"
+    ],
+    "title": {
+      "en": "Optional plugins and GPU quality",
+      "pt": "Plugins opcionais e qualidade GPU"
+    },
+    "added": {
+      "en": [
+        "Public **plugin SDK** (`include/caffeine/plugin/`) with host API, service registry and dynamic loading (`dlopen` + `-rdynamic`).",
+        "Optional plugins: **Git**, **Terrain Generator**, **Procedural Tools**, **Post Processing**, **Hello** (demo); the `doppio-plugins` repository starts with the first plugins.",
+        "Git panel with status, stage/unstage, commit, branches, remotes, stash, log and diff.",
+        "Modular procedural system (terrain profile, structure spawner, Lua benchmarks).",
+        "Per-effect modular post-processing, benchmark presets and Lua bindings.",
+        "Terrain heightmap importer, collision mesh builder, ultra-realistic algorithm (Node.js).",
+        "Roadmaps: engine pillars, rendering, Phong GPU handles, viewport quality."
+      ],
+      "pt": [
+        "**SDK de plugins** público (`include/caffeine/plugin/`) com API do host, registo de serviços e carregamento dinâmico (`dlopen` + `-rdynamic`).",
+        "Plugins opcionais: **Git**, **Terrain Generator**, **Procedural Tools**, **Post Processing**, **Hello** (demo); o repositório `doppio-plugins` começa com os primeiros plugins.",
+        "Painel Git com estado, stage/unstage, commit, branches, remotes, stash, log e diff.",
+        "Sistema procedural modular (perfil de terreno, gerador de estruturas, benchmarks em Lua).",
+        "Pós-processamento modular por efeito, presets de benchmark e bindings Lua.",
+        "Importador de heightmaps de terreno, construtor de malha de colisão, algoritmo ultra-realista (Node.js).",
+        "Roadmaps: pilares do motor, renderização, handles GPU Phong, qualidade do viewport."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Lean Doppio core: terrain generation and feature UI moved into plugins.",
+        "`CAFFEINE_BUNDLE_DEFAULT_PLUGINS` (off by default): plugins are not copied automatically.",
+        "Post-process preview in the Scene Viewport; command palette on **Ctrl+L**.",
+        "Stable plugin ids (the `.so` stem), fixing a crash when loading several plugins.",
+        "GPU: Phong materials, shadow maps (directional, point, spot), texture LOD and cache, `GpuSceneRenderer`, `scene_lit`/`terrain_lit` shaders.",
+        "`TimerScheduler`, `Camera3DSystem`, `PluginSymbolExports`."
+      ],
+      "pt": [
+        "Núcleo do Doppio enxuto: a geração de terreno e a UI das funcionalidades passaram para plugins.",
+        "`CAFFEINE_BUNDLE_DEFAULT_PLUGINS` (desligado por omissão): os plugins não são copiados automaticamente.",
+        "Pré-visualização de pós-processamento no Scene Viewport; paleta de comandos em **Ctrl+L**.",
+        "Ids estáveis de plugins (o nome do `.so`), corrigindo um crash ao carregar vários plugins.",
+        "GPU: materiais Phong, shadow maps (direcional, pontual, spot), LOD e cache de texturas, `GpuSceneRenderer`, shaders `scene_lit`/`terrain_lit`.",
+        "`TimerScheduler`, `Camera3DSystem`, `PluginSymbolExports`."
+      ]
+    },
+    "removed": {
+      "en": [
+        "Procedural terrain generation built into the core (`src/caffeine/terrain/`) and the built-in terrain/procedural bridges."
+      ],
+      "pt": [
+        "Geração procedural de terreno embutida no núcleo (`src/caffeine/terrain/`) e as pontes internas de terreno e procedural."
+      ]
+    }
+  },
+  {
+    "from": "2026-09-23",
+    "to": "2026-09-23",
+    "repos": [
+      "caffeine",
+      "caf-pack"
+    ],
+    "title": {
+      "en": "Editor performance, hierarchical profiler and Cafpack I/O",
+      "pt": "Performance do editor, profiler hierárquico e I/O do Cafpack"
+    },
+    "added": {
+      "en": [
+        "**Hierarchical profiler**: scope tree with self ms, total ms, % of frame and % of parent.",
+        "Fine-grained `CF_PROFILE_SCOPE` in the scene editor, viewport and `GpuSceneRenderer`.",
+        "GPU cache for the Gameplay and Camera previews.",
+        "Motion-adaptive skybox: rendered at 384 px while the camera moves.",
+        "caf-pack: Reader and Registry APIs make Cafpack the unified asset I/O layer of the suite."
+      ],
+      "pt": [
+        "**Profiler hierárquico**: árvore de scopes com self ms, total ms, % do frame e % do pai.",
+        "`CF_PROFILE_SCOPE` detalhado no editor de cena, no viewport e no `GpuSceneRenderer`.",
+        "Cache de GPU nas pré-visualizações Gameplay e Camera.",
+        "Skybox adaptativo ao movimento: desenhado a 384 px enquanto a câmara se mexe.",
+        "caf-pack: as APIs Reader e Registry fazem do Cafpack a camada única de I/O de assets da suite."
+      ]
+    },
+    "changed": {
+      "en": [
+        "**Editor viewport from ~10 to ~100 FPS**: GPU/CPU split per frame, shadow UBO once per pass, terrain texture cache, LOD ×2, 1280 px cap, no shadows in the editor."
+      ],
+      "pt": [
+        "**Viewport do editor de ~10 para ~100 FPS**: separação GPU/CPU por frame, UBO de sombras uma vez por passagem, cache de texturas de terreno, LOD ×2, limite de 1280 px, sem sombras no editor."
+      ]
+    },
+    "fixed": {
+      "en": [
+        "Skybox flicker and terrain lag in the previews.",
+        "ImGui `Missing TreePop()` / `PushID` errors in the profiler tree.",
+        "Camera stutter after the skybox throttle was removed."
+      ],
+      "pt": [
+        "Skybox a piscar e terreno atrasado nas pré-visualizações.",
+        "Erros ImGui `Missing TreePop()` / `PushID` na árvore do profiler.",
+        "Engasgos da câmara depois de retirado o throttle do skybox."
+      ]
+    }
+  },
+  {
+    "from": "2026-10-02",
+    "to": "2026-10-03",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "HDR forward PBR and editor authoring",
+      "pt": "PBR forward HDR e edição no editor"
+    },
+    "added": {
+      "en": [
+        "HDR forward PBR pipeline, GPU post-processing stack and full material and post-process APIs.",
+        "Editor authoring for materials, animation, navigation and scene effects."
+      ],
+      "pt": [
+        "Pipeline PBR forward em HDR, stack de pós-processamento na GPU e APIs completas de materiais e de pós-processamento.",
+        "Edição de materiais, animação, navegação e efeitos de cena no editor."
+      ]
+    }
+  },
+  {
+    "from": "2026-10-14",
+    "to": "2026-10-14",
+    "repos": [
+      "caffeine"
+    ],
+    "title": {
+      "en": "Runtime capabilities",
+      "pt": "Capacidades do runtime"
+    },
+    "added": {
+      "en": [
+        "Picking, 2D overlay, map surfaces, sprite LOD and native modules, in two phases; see the [runtime capabilities patch notes](runtime-capabilities-patch-notes.md)."
+      ],
+      "pt": [
+        "Picking, overlay 2D, superfícies de mapa, LOD de sprites e módulos nativos, em duas fases; ver as [notas de runtime](runtime-capabilities-patch-notes.md)."
+      ]
+    }
+  },
+  {
+    "from": "2026-10-15",
+    "to": "2026-10-21",
+    "repos": [
+      "caffeine",
+      "caffeine-website",
+      "caffeine-launcher",
+      "doppio-plugins"
+    ],
+    "title": {
+      "en": "Documentation site, submodules and Dryad",
+      "pt": "Site de documentação, submódulos e Dryad"
+    },
+    "added": {
+      "en": [
+        "`caffeine-website` repository: documentation monorepo with a Svelte site, TeX books, the HTML corpus and a docs MCP server; the engine documentation moves there.",
+        "`caffeine-launcher` repository and the ecosystem submodules map (caf-pack, Convoy, WaveShaper, launcher).",
+        "Sample editor plugins and plugin build docs in `doppio-plugins`.",
+        "**Dryad** script host, node graph emitter and the Doppio node canvas."
+      ],
+      "pt": [
+        "Repositório `caffeine-website`: monorepo de documentação com site em Svelte, livros em TeX, o corpus HTML e um servidor MCP das docs; a documentação do motor passa para lá.",
+        "Repositório `caffeine-launcher` e o mapa de submódulos do ecossistema (caf-pack, Convoy, WaveShaper, launcher).",
+        "Plugins de exemplo do editor e docs de build de plugins no `doppio-plugins`.",
+        "Host de scripts **Dryad**, emissor do grafo de nós e o canvas de nós do Doppio."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Slimmer engine repository: docs live in the submodule."
+      ],
+      "pt": [
+        "Repositório do motor mais leve: as docs vivem no submódulo."
+      ]
+    }
+  },
+  {
+    "from": "2026-11-07",
+    "to": "2026-11-10",
+    "repos": [
+      "caffeine",
+      "doppio-plugins",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Photon GI, clouds, Natural Fluids and the UI element kit",
+      "pt": "Photon GI, nuvens, Natural Fluids e o kit de elementos de UI"
+    },
+    "added": {
+      "en": [
+        "**Photon GI**: screen-space radiance-cascade GI, baked ambient occlusion with GPU compute (CPU fallback), architecture P0–P5; Photon becomes a native engine feature instead of a plugin.",
+        "Volumetric clouds and mist (VC&M) with an Inspector drawer.",
+        "**Natural Fluids**: water surfaces and Eulerian fluids.",
+        "CC0 vegetation kit and glTF alpha modes.",
+        "Composable UI element kit and UI Gallery (TreeView, Dialog, CurveEditor, AssetCard, DataTable); every editor and plugin panel migrated to it.",
+        "Usable Dryad node canvas with zoom, a node palette and the reusable NodeCanvas; Dryad visual scripts run in 3D scenes."
+      ],
+      "pt": [
+        "**Photon GI**: GI por radiance cascades em espaço de ecrã, oclusão ambiente pré-calculada com compute na GPU (alternativa em CPU), arquitetura P0–P5; o Photon passa a funcionalidade nativa do motor em vez de plugin.",
+        "Nuvens volumétricas e névoa (VC&M) com painel no Inspector.",
+        "**Natural Fluids**: superfícies de água e fluidos eulerianos.",
+        "Kit de vegetação CC0 e modos de alpha glTF.",
+        "Kit de elementos de UI componíveis e UI Gallery (TreeView, Dialog, CurveEditor, AssetCard, DataTable); todos os painéis do editor e dos plugins migrados.",
+        "Canvas de nós Dryad utilizável, com zoom, paleta de nós e o NodeCanvas reutilizável; os scripts visuais Dryad correm em cenas 3D."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Official plugins move to the standalone `doppio-plugins` repository; plugin loading is opt-in.",
+        "Terrain authoring moves into the native editor."
+      ],
+      "pt": [
+        "Os plugins oficiais passam para o repositório `doppio-plugins`; o carregamento de plugins é opcional.",
+        "A edição de terreno passa para o editor nativo."
+      ]
+    },
+    "fixed": {
+      "en": [
+        "Humanoid rigs are no longer synthesized for static meshes."
+      ],
+      "pt": [
+        "Deixam de ser criados rigs humanoides para malhas estáticas."
+      ]
+    }
+  },
+  {
+    "from": "2026-11-13",
+    "to": "2026-11-16",
+    "repos": [
+      "caffeine",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Doppio rewritten in Rust and Iced",
+      "pt": "Doppio reescrito em Rust e Iced"
+    },
+    "added": {
+      "en": [
+        "C ABI for scene sessions (dirty state, save, entity positions, project assets) and its Rust bindings.",
+        "Real engine viewport in the Rust UI with non-blocking readback and camera controls.",
+        "Undo/redo timeline, tree Hierarchy, generic Inspector from a component schema, tabbed panes, typed console filters.",
+        "Playwright-style UI tests, an agent bridge, hierarchical UI ids, annotated captures and visual regression.",
+        "Script editor and Dryad node editor.",
+        "Material pipeline, texture sets, project manager and asset browser.",
+        "Realistic procedural library (17 ops, 37 presets) and geometric displacement."
+      ],
+      "pt": [
+        "C ABI para sessões de cena (estado sujo, gravar, posições de entidades, assets do projeto) e os bindings em Rust.",
+        "Viewport real do motor na UI em Rust, com readback sem bloqueio e controlos de câmara.",
+        "Timeline de undo/redo, Hierarchy em árvore, Inspector genérico a partir de um esquema de componentes, painéis com separadores, filtros tipados na consola.",
+        "Testes de UI ao estilo Playwright, uma ponte para agentes, ids de UI hierárquicos, capturas anotadas e regressão visual.",
+        "Editor de scripts e editor de nós Dryad.",
+        "Pipeline de materiais, texture sets, gestor de projetos e asset browser.",
+        "Biblioteca procedural realista (17 operações, 37 presets) e deslocamento geométrico."
+      ]
+    },
+    "changed": {
+      "en": [
+        "`caffeine-core` is UI-free; Doppio becomes a Rust workspace and the C++/ImGui editor is archived."
+      ],
+      "pt": [
+        "O `caffeine-core` deixa de depender de UI; o Doppio passa a workspace Rust e o editor C++/ImGui fica arquivado."
+      ]
+    },
+    "fixed": {
+      "en": [
+        "Draw-order dependent shadow maps, direct-light relief, texture hot reload and stale GPU textures after a bake."
+      ],
+      "pt": [
+        "Shadow maps dependentes da ordem de desenho, relevo com luz direta, hot reload de texturas e texturas GPU desatualizadas depois de um bake."
+      ]
+    }
+  },
+  {
+    "from": "2026-11-17",
+    "to": "2026-11-20",
+    "repos": [
+      "caffeine",
+      "caf-pack",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Generators, the scripting API and the docs refresh",
+      "pt": "Geradores, a API de scripting e a revisão das docs"
+    },
+    "added": {
+      "en": [
+        "Texture, Nature, Water and Terrain generator tabs in Doppio, Variation nodes, generator recipes with references and seeded variants.",
+        "Nature: leaf atlas, needle and compound leaves, foliage wind; nature and water materials are nodes and project assets.",
+        "Scripting: shared component reflection for Lua and Dryad (43 components), Dryad time/input/world natives, Lua 3D math, API registry with entity, hierarchy, random and 3D physics, audio, scene and session APIs, the Script component and catalog.",
+        "Script editor assistance (hover cards, Ctrl+click, completion) and more Dryad nodes.",
+        "Headless recording to GIF, MP4 and WebM with ffmpeg.",
+        "caffeine-website: static site generator for caffeine.devscafe.org (EN/PT, search, navigation, images).",
+        "caffeine-website: HTML-first authoring standard (`DOCS_STYLE.md`) with metadata strips, figures, callouts, collapsible blocks and rich tables.",
+        "caffeine-website: `audit-docs.py`, `fix-doc-paths.py` and `modernize-docs.py` for links, source paths and HTML structure.",
+        "caffeine-website: headless editor screenshots and MP4/GIF tours."
+      ],
+      "pt": [
+        "Separadores dos geradores de Textura, Natureza, Água e Terreno no Doppio, nós de variação, receitas de geradores com referências e variantes por semente.",
+        "Natureza: atlas de folhas, agulhas e folhas compostas, vento na folhagem; os materiais de natureza e de água são nós e assets do projeto.",
+        "Scripting: reflexão de componentes partilhada por Lua e Dryad (43 componentes), natives Dryad de tempo, input e mundo, matemática 3D em Lua, registo da API com entidades, hierarquia, aleatório e física 3D, APIs de áudio, cenas e sessão, o componente Script e o catálogo.",
+        "Ajuda no editor de scripts (cartões ao passar o rato, Ctrl+clique, completação) e mais nós Dryad.",
+        "Gravação headless para GIF, MP4 e WebM com ffmpeg.",
+        "caffeine-website: gerador estático do site caffeine.devscafe.org (EN/PT, pesquisa, navegação, imagens).",
+        "caffeine-website: norma de escrita HTML-first (`DOCS_STYLE.md`) com faixas de metadados, figuras, destaques, blocos recolhíveis e tabelas ricas.",
+        "caffeine-website: `audit-docs.py`, `fix-doc-paths.py` e `modernize-docs.py` para links, caminhos de código e estrutura HTML.",
+        "caffeine-website: capturas headless do editor e tours em MP4/GIF."
+      ]
+    },
+    "changed": {
+      "en": [
+        "caf-pack skips editor-only sources (generator recipes, graph sidecars) instead of failing.",
+        "caffeine-website: every page has a `doc-meta` strip; editor pages describe the Rust/Iced Doppio; EN/PT mirrors are checked by structure."
+      ],
+      "pt": [
+        "O caf-pack ignora ficheiros só do editor (receitas de geradores, sidecars de grafos) em vez de falhar.",
+        "caffeine-website: todas as páginas têm faixa `doc-meta`; as páginas do editor descrevem o Doppio em Rust/Iced; os espelhos EN/PT são verificados pela estrutura."
+      ]
+    },
+    "fixed": {
+      "en": [
+        "caffeine-website: stale source paths, broken links, missing Portuguese pages and outdated status fields."
+      ],
+      "pt": [
+        "caffeine-website: caminhos de código desatualizados, links partidos, páginas em português em falta e estados desatualizados."
+      ]
+    }
+  },
+  {
+    "from": "2026-11-21",
+    "to": "2026-11-23",
+    "repos": [
+      "caffeine",
+      "caf-pack",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Material slots, audio, weather, Play and physics",
+      "pt": "Slots de materiais, áudio, meteorologia, Play e física"
+    },
+    "added": {
+      "en": [
+        "Material slots per submesh and interconnected generators.",
+        "Micromesh LOD, terrain masks, biome table and Scatter on Terrain.",
+        "Tree, recipe and prefab bundles and a library edit node.",
+        "Volumetric audio, weather, Photon per view, Play in the editor, scene views, file browser and the Performance tab.",
+        "AssetManager as the project's asset references and the terrain editing foundation (phase 0).",
+        "Physics: fixed step at any frame rate, terrain collision, contact and trigger events, 2D fixes.",
+        "caf-pack: terrain converter (`caf-pack --convert-terrain`).",
+        "caffeine-website: the Doppio guides and the World Composer design."
+      ],
+      "pt": [
+        "Slots de materiais por submalha e geradores interligados.",
+        "LOD de micromalhas, máscaras de terreno, tabela de biomas e Scatter on Terrain.",
+        "Bundles de árvores, receitas e prefabs e um nó de edição da biblioteca.",
+        "Áudio volumétrico, meteorologia, Photon por vista, Play no editor, vistas de cena, explorador de ficheiros e o separador Performance.",
+        "AssetManager como referência dos assets do projeto e a base da edição de terreno (fase 0).",
+        "Física: passo fixo a qualquer frame rate, colisão com o terreno, eventos de contacto e de trigger, correções 2D.",
+        "caf-pack: conversor de terreno (`caf-pack --convert-terrain`).",
+        "caffeine-website: os guias do Doppio e o desenho do World Composer."
+      ]
+    }
+  },
+  {
+    "from": "2026-11-24",
+    "to": "2026-11-27",
+    "repos": [
+      "caffeine",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Terrain editing and the World Composer",
+      "pt": "Edição de terreno e o World Composer"
+    },
+    "added": {
+      "en": [
+        "Terrain sculpting (phase 1): 16 brush modes, a 58-brush library, `.brush` files.",
+        "Terrain materials (phase 2): a palette of up to 64 layers, painting and auto-layering.",
+        "Terrain vegetation (phases 3 and 4): species palette, procedural and manual sources, per-chunk instanced draws, species from nature recipes with automatic re-bake.",
+        "Terrain editing phases 5.1 and 5.2: painted masks, roads and rivers by spline.",
+        "**World Composer** C1–C5: composition model and headless build, water layer and adapt, `.cinst` instance bake, World Instances component, World tab, C ABI v28 and the composition node graph."
+      ],
+      "pt": [
+        "Escultura de terreno (fase 1): 16 modos de pincel, uma biblioteca de 58 pincéis, ficheiros `.brush`.",
+        "Materiais de terreno (fase 2): paleta de até 64 camadas, pintura e camadas automáticas.",
+        "Vegetação no terreno (fases 3 e 4): paleta de espécies, fontes procedurais e manuais, desenho instanciado por chunk, espécies a partir de receitas de natureza com novo bake automático.",
+        "Edição de terreno, fases 5.1 e 5.2: máscaras pintadas, estradas e rios por spline.",
+        "**World Composer** C1–C5: modelo de composição e build headless, camada de água e adaptação, bake de instâncias `.cinst`, componente World Instances, separador World, C ABI v28 e o grafo de nós da composição."
+      ]
+    },
+    "changed": {
+      "en": [
+        "caffeine-website: navigation reorganized into Doppio, Engine and Ecosystem groups."
+      ],
+      "pt": [
+        "caffeine-website: navegação reorganizada nos grupos Doppio, Motor e Ecossistema."
+      ]
+    }
+  },
+  {
+    "from": "2026-12-15",
+    "to": "2026-12-16",
+    "repos": [
+      "caffeine",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Vegetation on the GPU and real trees",
+      "pt": "Vegetação na GPU e árvores a sério"
+    },
+    "added": {
+      "en": [
+        "Terrain vegetation on the GPU: compute culling, indirect draws, levels of detail and shadows.",
+        "Nature Generator: trees and shrubs that grow like vegetation."
+      ],
+      "pt": [
+        "Vegetação do terreno na GPU: culling em compute, desenho indireto, níveis de detalhe e sombras.",
+        "Nature Generator: árvores e arbustos que crescem como vegetação."
+      ]
+    }
+  },
+  {
+    "from": "2026-12-27",
+    "to": "2026-12-28",
+    "repos": [
+      "caffeine",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Forest, light and example projects",
+      "pt": "Floresta, luz e projetos de exemplo"
+    },
+    "added": {
+      "en": [
+        "Nature Generator built in stages (wood, shoots, leaves) with a material each; leaves with three levels of veins, relief and an underside; bark with furrows and broken plates; Strata and Fracture nodes, Layered Cliff and Fractured Granite presets.",
+        "Bark, leaves and library materials are nodes anyone can open and change.",
+        "Example Projects in the Project Manager: Forest (benchmark), Light Room and Sun Hall, built with Doppio's own tools.",
+        "Area lights with soft shadows; Photon reflections and emissive materials that light the scene; light rays in fog; color grading with .cube tables; canopy shade and ground bounce in the Skybox.",
+        "Terrain layers wear whole materials with relief and roughness (C ABI 36, 37).",
+        "Plant detail at a distance as a scene setting in the Performance tab."
+      ],
+      "pt": [
+        "Nature Generator por etapas (madeira, rebentos, folhas) com um material cada; folhas com três níveis de nervuras, relevo e verso; cascas com sulcos e placas partidas; nós Strata e Fracture, presets Layered Cliff e Fractured Granite.",
+        "Cascas, folhas e materiais da biblioteca são nós que qualquer pessoa pode abrir e alterar.",
+        "Example Projects no Project Manager: Forest (benchmark), Light Room e Sun Hall, construídos com as ferramentas do próprio Doppio.",
+        "Area lights com sombras suaves; reflexos Photon e materiais emissivos que iluminam a cena; raios de luz na névoa; color grading com tabelas .cube; sombra da copa e luz refletida do chão no Skybox.",
+        "As camadas de terreno usam materiais completos com relevo e rugosidade (C ABI 36, 37).",
+        "Detalhe das plantas ao longe como definição da cena no separador Performance."
+      ]
+    },
+    "changed": {
+      "en": [
+        "Terrain plants draw their depth first and light only what is in sight; levels of detail thin loose leaves, twigs and grass; no stalls when new plants come into view."
+      ],
+      "pt": [
+        "As plantas do terreno desenham primeiro a profundidade e só iluminam o que está à vista; os níveis de detalhe rareiam folhas soltas, galhos e relva; sem engasgos quando entram plantas novas no campo de visão."
+      ]
+    },
+    "fixed": {
+      "en": [
+        "Light no longer leaks through large walls (shadow maps store depth per pixel); distant sun shadows are kept while only the camera moves; three engine faults found by the forest benchmark."
+      ],
+      "pt": [
+        "A luz já não atravessa paredes grandes (os shadow maps guardam a profundidade por píxel); as sombras do sol ao longe mantêm-se enquanto só a câmara se mexe; três falhas do motor encontradas pelo benchmark da floresta."
+      ]
+    }
+  },
+  {
+    "from": "2026-12-29",
+    "to": "2026-12-29",
+    "repos": [
+      "caffeine",
+      "caffeine-website"
+    ],
+    "title": {
+      "en": "Coverage map and scripting docs",
+      "pt": "Mapa de cobertura e docs de scripting"
+    },
+    "added": {
+      "en": [
+        "Coverage map: every part of Caffeine, Doppio and caf-pack scored from red to green and checked by CI; published as a heatmap in the docs.",
+        "`CAFFEINE_COVERAGE` CMake option and the Coverage workflow for line coverage.",
+        "Scripting guides: first script, Dryad scripts, recipes, and the known issues in the scripting roadmap."
+      ],
+      "pt": [
+        "Mapa de cobertura: todas as partes da Caffeine, do Doppio e do caf-pack avaliadas de vermelho a verde e verificadas pelo CI; publicado como heatmap nas docs.",
+        "Opção de CMake `CAFFEINE_COVERAGE` e o workflow Coverage para a cobertura de linhas.",
+        "Guias de scripting: primeiro script, scripts Dryad, receitas, e os problemas conhecidos no roadmap de scripting."
+      ]
+    },
+    "changed": {
+      "en": [
+        "caffeine-website: stale plans archived, Doppio guides sub-grouped, changelog rebuilt in chronological order across every repository."
+      ],
+      "pt": [
+        "caffeine-website: planos desatualizados arquivados, guias do Doppio subagrupados, changelog refeito por ordem cronológica em todos os repositórios."
+      ]
+    }
+  }
+]

@@ -1,0 +1,148 @@
+{
+  "id": "materials",
+  "title": {
+    "en": "Materials",
+    "pt": "Materiais"
+  },
+  "summary": {
+    "en": "The Material Generator graph, its procedural node library, presets, the material editor, texture sets and MaterialCraft exchange.",
+    "pt": "O grafo do Gerador de materiais, a sua biblioteca de nós procedurais, predefinições, o editor de materiais, conjuntos de texturas e a troca MaterialCraft."
+  },
+  "items": [
+    {
+      "id": "material-graph",
+      "title": {
+        "en": "Material generator",
+        "pt": "Gerador de materiais"
+      },
+      "summary": {
+        "en": "The procedural PBR material graph and its node editor tab.",
+        "pt": "O grafo procedural de materiais PBR e o separador do seu editor de nós."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/generators.rs",
+        "doppio/crates/ui/src/uikit/panels/material_generator.rs"
+      ],
+      "docs": [
+        "doppio/generators/material-pipeline.md",
+        "doppio/generators/materials-guide.md"
+      ]
+    },
+    {
+      "id": "procedural-nodes",
+      "title": {
+        "en": "Procedural nodes",
+        "pt": "Nós procedurais"
+      },
+      "summary": {
+        "en": "The data-driven library of tileable noise, pattern, shape, height, natural and VFX ops.",
+        "pt": "A biblioteca orientada a dados de operações tileable de ruído, padrões, formas, altura, superfícies naturais e VFX."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/procedural/**"
+      ],
+      "docs": [
+        "doppio/generators/material-pipeline.md"
+      ]
+    },
+    {
+      "id": "material-library",
+      "title": {
+        "en": "Material presets",
+        "pt": "Predefinições de materiais"
+      },
+      "summary": {
+        "en": "Parameterisable material presets built from the procedural node library.",
+        "pt": "Predefinições de materiais parametrizáveis feitas a partir da biblioteca de nós procedurais."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/material_library.rs"
+      ],
+      "docs": [
+        "doppio/generators/materials-guide.md"
+      ]
+    },
+    {
+      "id": "material-editor",
+      "title": {
+        "en": "Material editor",
+        "pt": "Editor de materiais"
+      },
+      "summary": {
+        "en": "The Material pane with texture slots, the preview and packing a height map into the normal map.",
+        "pt": "O painel Material com slots de textura, a pré-visualização e o empacotamento de um mapa de altura no mapa de normais."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/material.rs",
+        "doppio/crates/ui/src/uikit/components/material_preview.rs",
+        "doppio/crates/ui/src/uikit/components/texture_slot.rs",
+        "doppio/crates/ui/src/uikit/height_pack.rs"
+      ],
+      "docs": [
+        "editor/material-editor.md"
+      ]
+    },
+    {
+      "id": "materialcraft",
+      "title": {
+        "en": "MaterialCraft exchange",
+        "pt": "Troca MaterialCraft"
+      },
+      "summary": {
+        "en": "Import and export of .mcmat and SBS materials, shared by the editor and the doppio-material CLI.",
+        "pt": "Importação e exportação de materiais .mcmat e SBS, partilhada pelo editor e pela CLI doppio-material."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/materialcraft.rs",
+        "doppio/crates/ui/src/uikit/materialcraft_io.rs",
+        "doppio/crates/ui/src/bin/doppio-material.rs"
+      ],
+      "docs": [
+        "doppio/generators/material-pipeline.md"
+      ]
+    },
+    {
+      "id": "texture-sets",
+      "title": {
+        "en": "Texture sets",
+        "pt": "Conjuntos de texturas"
+      },
+      "summary": {
+        "en": "UDIM tiles, layer stacks, masks and painting in the .texset format.",
+        "pt": "Tiles UDIM, pilhas de camadas, máscaras e pintura no formato .texset."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/texture_set.rs",
+        "doppio/crates/ui/src/uikit/panels/texture_set.rs",
+        "doppio/crates/ui/src/uikit/components/uv_canvas.rs"
+      ],
+      "docs": [
+        "doppio/generators/material-pipeline.md"
+      ]
+    },
+    {
+      "id": "mesh-material-import",
+      "title": {
+        "en": "Mesh material import",
+        "pt": "Importar materiais de malhas"
+      },
+      "summary": {
+        "en": "Reading PBR material fields from OBJ/MTL and glTF files into Doppio materials.",
+        "pt": "Leitura dos campos de materiais PBR de ficheiros OBJ/MTL e glTF para materiais do Doppio."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/mesh_material_import.rs"
+      ],
+      "docs": [
+        "assets/mesh-loading.md"
+      ]
+    }
+  ]
+}

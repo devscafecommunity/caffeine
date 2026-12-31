@@ -1,0 +1,9 @@
+{
+  "id": "doppio",
+  "title": {"en": "Doppio editor", "pt": "Editor Doppio"},
+  "summary": {
+    "en": "The native editor in Rust and Iced: panels, generators, script and node editors, and the bindings that drive the engine.",
+    "pt": "O editor nativo em Rust e Iced: painéis, geradores, editores de scripts e de nós, e os bindings que conduzem o motor."
+  },
+  "area_order": ["shell", "scene-editing", "scene-settings", "terrain-editing", "generators", "materials", "scripting-tools", "assets-project", "automation", "engine-bindings"]
+}

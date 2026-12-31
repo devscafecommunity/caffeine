@@ -1,0 +1,122 @@
+{
+  "id": "world",
+  "title": {
+    "en": "World",
+    "pt": "Mundo"
+  },
+  "summary": {
+    "en": "Composed and procedural worlds: the World Composer build, instance bakes and their draw path, water bodies and runtime chunk streaming.",
+    "pt": "Mundos compostos e procedimentais: a construção do World Composer, os bakes de instâncias e o seu desenho, massas de água e streaming de blocos em jogo."
+  },
+  "items": [
+    {
+      "id": "composition",
+      "title": {
+        "en": "World composition",
+        "pt": "Composição do mundo"
+      },
+      "summary": {
+        "en": "Parses a world composition and builds every class's instances deterministically for any region.",
+        "pt": "Lê uma composição de mundo e constrói as instâncias de cada classe de forma determinística para qualquer região."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/world/WorldComposition.*",
+        "src/caffeine/world/WorldBuild.*"
+      ],
+      "tests": [
+        "tests/test_world.cpp"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "instance-bake",
+      "title": {
+        "en": "Instance bake",
+        "pt": "Bake de instâncias"
+      },
+      "summary": {
+        "en": "The chunked .cinst instance file and the World Instances draw path with chunk culling.",
+        "pt": "O ficheiro de instâncias .cinst em blocos e o desenho das World Instances com culling por bloco."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/world/WorldInstanceFile.*",
+        "src/caffeine/world/WorldInstanceDraw.*"
+      ],
+      "tests": [
+        "tests/test_world_instances.cpp",
+        "tests/test_world.cpp"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "world-water",
+      "title": {
+        "en": "World water",
+        "pt": "Água do mundo"
+      },
+      "summary": {
+        "en": "Finds rivers and lakes in a composition, carves their beds and gives their surface heights.",
+        "pt": "Encontra rios e lagos numa composição, escava os seus leitos e dá as alturas da sua superfície."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/world/WorldWater.*"
+      ],
+      "tests": [
+        "tests/test_world.cpp"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "procedural-chunks",
+      "title": {
+        "en": "Procedural chunks",
+        "pt": "Blocos procedimentais"
+      },
+      "summary": {
+        "en": "Generates terrain and props per chunk around a focus entity at run time and unloads chunks left behind.",
+        "pt": "Gera terreno e adereços por bloco à volta de uma entidade de foco em jogo e descarrega os blocos que ficam para trás."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/procedural/**"
+      ],
+      "tests": [],
+      "docs": [
+        "scripting/api/procedural.md",
+        "terrain/procedural-tools-plugin.md"
+      ],
+      "issues": [
+        {
+          "en": "Every missing chunk in the view radius is generated in the same frame, with no job queue or time budget.",
+          "pt": "Todos os blocos em falta no raio de vista são gerados no mesmo frame, sem fila de tarefas nem orçamento de tempo."
+        }
+      ]
+    },
+    {
+      "id": "chunk-jobs",
+      "title": {
+        "en": "Streaming jobs",
+        "pt": "Tarefas de streaming"
+      },
+      "summary": {
+        "en": "World chunk generation on the thread pool with a priority queue and a per-frame time budget.",
+        "pt": "Geração de blocos do mundo no conjunto de threads com fila de prioridades e orçamento de tempo por frame."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/photoreal-world-roadmap.md"
+      ]
+    }
+  ]
+}

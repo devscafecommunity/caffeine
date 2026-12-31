@@ -1,0 +1,151 @@
+{
+  "id": "generators",
+  "title": {
+    "en": "Generators",
+    "pt": "Geradores"
+  },
+  "summary": {
+    "en": "Node-based generators for terrain, water, nature and textures, their recipe files and the World Composer.",
+    "pt": "Geradores baseados em nós para terreno, água, natureza e texturas, os seus ficheiros de receita e o World Composer."
+  },
+  "items": [
+    {
+      "id": "terrain-generator",
+      "title": {
+        "en": "Terrain generator",
+        "pt": "Gerador de terreno"
+      },
+      "summary": {
+        "en": "Heightfields built with nodes, erosion, exported masks and a software 3D preview.",
+        "pt": "Heightfields feitos com nós, erosão, máscaras exportadas e uma pré-visualização 3D por software."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/terrain/**",
+        "doppio/crates/ui/src/uikit/panels/terrain_generator.rs",
+        "doppio/crates/ui/src/windows/main/terraingen.rs"
+      ],
+      "docs": [
+        "doppio/generators/terrain-generator-guide.md"
+      ]
+    },
+    {
+      "id": "water-generator",
+      "title": {
+        "en": "Water generator",
+        "pt": "Gerador de água"
+      },
+      "summary": {
+        "en": "Water bodies built with nodes and a CPU preview of the same waves the engine animates.",
+        "pt": "Massas de água feitas com nós e uma pré-visualização em CPU das mesmas ondas que o motor anima."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/water/**",
+        "doppio/crates/ui/src/uikit/panels/water_generator.rs",
+        "doppio/crates/ui/src/windows/main/watergen.rs"
+      ],
+      "docs": [
+        "doppio/generators/water-generator-guide.md"
+      ]
+    },
+    {
+      "id": "nature-generator",
+      "title": {
+        "en": "Nature generator",
+        "pt": "Gerador de natureza"
+      },
+      "summary": {
+        "en": "Rocks, trees and plants built with nodes, with baked cards, surfaces and the forest benchmark.",
+        "pt": "Rochas, árvores e plantas feitas com nós, com cartões e superfícies gerados e o benchmark da floresta."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/nature/**",
+        "doppio/crates/ui/src/uikit/panels/nature_generator.rs",
+        "doppio/crates/ui/src/windows/main/naturegen.rs",
+        "doppio/crates/ui/src/windows/main/tests/forest_benchmark.rs",
+        "doppio/crates/ui/src/windows/main/tests/leaf_grid.rs"
+      ],
+      "docs": [
+        "doppio/generators/nature-generator-guide.md"
+      ]
+    },
+    {
+      "id": "texture-generator",
+      "title": {
+        "en": "Texture generator",
+        "pt": "Gerador de texturas"
+      },
+      "summary": {
+        "en": "Graphs that bake one texture with alpha, such as a leaf, a flame or a flipbook.",
+        "pt": "Grafos que geram uma textura com alfa, como uma folha, uma chama ou um flipbook."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/texture_graph.rs",
+        "doppio/crates/ui/src/uikit/panels/texture_generator.rs",
+        "doppio/crates/ui/src/windows/main/texturegen.rs"
+      ],
+      "docs": [
+        "doppio/generators/texture-generator-guide.md"
+      ]
+    },
+    {
+      "id": "recipes",
+      "title": {
+        "en": "Generator recipes",
+        "pt": "Receitas de geradores"
+      },
+      "summary": {
+        "en": "The generator.* recipe files and references between recipes of different generators.",
+        "pt": "Os ficheiros de receita generator.* e as referências entre receitas de geradores diferentes."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/recipe.rs",
+        "doppio/crates/ui/src/uikit/recipe_ref.rs",
+        "doppio/crates/ui/src/windows/main/recipes.rs"
+      ],
+      "docs": [
+        "doppio/generators/generator-recipes.md"
+      ]
+    },
+    {
+      "id": "world-composer",
+      "title": {
+        "en": "World Composer",
+        "pt": "World Composer"
+      },
+      "summary": {
+        "en": "A world made of recipe classes over a baked terrain, with preview, build and override painting.",
+        "pt": "Um mundo feito de classes de receitas sobre um terreno gerado, com pré-visualização, construção e pintura de exceções."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/world.rs",
+        "doppio/crates/ui/src/uikit/panels/world_composer.rs",
+        "doppio/crates/ui/src/windows/main/worldgen.rs"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "nature-expose-control",
+      "title": {
+        "en": "Expose parameter control",
+        "pt": "Controlo de expor parâmetro"
+      },
+      "summary": {
+        "en": "A Nature Generator control to expose a parameter, listed as open in world-composition.md (today the expose line is typed in the graph text).",
+        "pt": "Um controlo do Gerador de natureza para expor um parâmetro, indicado como em aberto no world-composition.md (hoje a linha expose é escrita no texto do grafo)."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    }
+  ]
+}

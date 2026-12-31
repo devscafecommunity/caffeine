@@ -1,0 +1,128 @@
+{
+  "id": "scene-settings",
+  "title": {
+    "en": "Scene settings",
+    "pt": "Definições da cena"
+  },
+  "summary": {
+    "en": "Panes that edit how the scene looks, sounds and performs: environment, grading, Photon, performance, profiler and audio.",
+    "pt": "Painéis que editam o aspeto, o som e o desempenho da cena: ambiente, grading, Photon, desempenho, profiler e áudio."
+  },
+  "items": [
+    {
+      "id": "environment",
+      "title": {
+        "en": "Environment",
+        "pt": "Ambiente"
+      },
+      "summary": {
+        "en": "Clouds, fog and rain of the scene.",
+        "pt": "Nuvens, nevoeiro e chuva da cena."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/environment.rs",
+        "doppio/crates/ui/src/windows/main/environment.rs"
+      ],
+      "docs": [
+        "doppio/environment-guide.md"
+      ]
+    },
+    {
+      "id": "grading",
+      "title": {
+        "en": "Color grading",
+        "pt": "Correção de cor"
+      },
+      "summary": {
+        "en": "The look of the final picture, written to the scene's Post Process component.",
+        "pt": "O aspeto da imagem final, escrito no componente Post Process da cena."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/grading.rs",
+        "doppio/crates/ui/src/windows/main/grading.rs"
+      ],
+      "docs": [
+        "doppio/color-grading-guide.md"
+      ]
+    },
+    {
+      "id": "photon",
+      "title": {
+        "en": "Photon",
+        "pt": "Photon"
+      },
+      "summary": {
+        "en": "Global illumination settings and the state of the voxel far field.",
+        "pt": "Definições de iluminação global e o estado do campo distante de voxels."
+      },
+      "status": "partial",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/photon.rs",
+        "doppio/crates/ui/src/windows/main/photon.rs"
+      ],
+      "docs": [
+        "doppio/photon-guide.md",
+        "editor/photon.md"
+      ]
+    },
+    {
+      "id": "performance",
+      "title": {
+        "en": "Performance",
+        "pt": "Desempenho"
+      },
+      "summary": {
+        "en": "The render feature switches of the scene and the editor viewport's own settings.",
+        "pt": "Os interruptores de funcionalidades de render da cena e as definições do viewport do editor."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/performance.rs",
+        "doppio/crates/ui/src/windows/main/performance.rs"
+      ],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    },
+    {
+      "id": "profiler",
+      "title": {
+        "en": "Profiler",
+        "pt": "Profiler"
+      },
+      "summary": {
+        "en": "The engine's timed scopes shown as a tree with charts.",
+        "pt": "Os scopes temporizados do motor mostrados como árvore com gráficos."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/profiler.rs",
+        "doppio/crates/ui/src/windows/main/profiler.rs"
+      ],
+      "docs": [
+        "doppio/profiler-guide.md"
+      ]
+    },
+    {
+      "id": "audio",
+      "title": {
+        "en": "Audio",
+        "pt": "Áudio"
+      },
+      "summary": {
+        "en": "The scene's volumetric audio sources and settings.",
+        "pt": "As fontes e definições de áudio volumétrico da cena."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/panels/audio.rs",
+        "doppio/crates/ui/src/windows/main/audio.rs"
+      ],
+      "docs": [
+        "audio/volumetric-audio.md"
+      ]
+    }
+  ]
+}

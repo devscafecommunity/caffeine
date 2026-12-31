@@ -1,0 +1,62 @@
+{
+  "id": "post-processing",
+  "title": {
+    "en": "Post-processing",
+    "pt": "Pós-processamento"
+  },
+  "summary": {
+    "en": "The HDR post stack after the scene pass: anti-aliasing, tone mapping, bloom, depth of field, SSAO, colour grading and the weather composite.",
+    "pt": "A pilha de pós-processamento HDR depois da passagem de cena: anti-aliasing, mapeamento de tons, bloom, profundidade de campo, SSAO, gradação de cor e a composição do tempo meteorológico."
+  },
+  "items": [
+    {
+      "id": "post-stack",
+      "title": {
+        "en": "Post stack",
+        "pt": "Pilha de pós-processamento"
+      },
+      "summary": {
+        "en": "Runs TAA, FXAA, ACES, bloom, DOF, SSAO, motion blur, auto exposure, LUT grading, fog and rain over the HDR image.",
+        "pt": "Aplica TAA, FXAA, ACES, bloom, DOF, SSAO, motion blur, exposição automática, gradação por LUT, nevoeiro e chuva sobre a imagem HDR."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/PostProcessStack.*",
+        "src/caffeine/render/PostProcessRenderer.hpp"
+      ],
+      "tests": [
+        "tests/test_weather_gpu.cpp",
+        "tests/test_cube_lut.cpp"
+      ],
+      "docs": [
+        "rendering/post-processing.md",
+        "doppio/color-grading-guide.md"
+      ],
+      "issues": [
+        {
+          "en": "TAA and motion blur reproject with the previous camera matrix only, so moving objects smear or do not blur.",
+          "pt": "O TAA e o motion blur reprojetam só com a matriz anterior da câmara, por isso os objetos em movimento deixam rasto ou não ficam desfocados."
+        }
+      ]
+    },
+    {
+      "id": "presets",
+      "title": {
+        "en": "Presets and panel",
+        "pt": "Predefinições e painel"
+      },
+      "summary": {
+        "en": "Starting looks for the post-process component and the ImGui panel used by the legacy plugin host.",
+        "pt": "Aspetos iniciais para o componente de pós-processamento e o painel ImGui usado pelo anfitrião de plugins antigo."
+      },
+      "status": "done",
+      "paths": [
+        "include/caffeine/postprocess/**"
+      ],
+      "tests": [],
+      "docs": [
+        "scripting/api/postprocess.md"
+      ]
+    }
+  ]
+}

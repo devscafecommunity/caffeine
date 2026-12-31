@@ -1,0 +1,110 @@
+{
+  "id": "engine-bindings",
+  "title": {
+    "en": "Engine bindings",
+    "pt": "Bindings do motor"
+  },
+  "summary": {
+    "en": "The doppio-engine crate: safe Rust bindings to the Caffeine C ABI.",
+    "pt": "O crate doppio-engine: bindings seguros em Rust para a C ABI do Caffeine."
+  },
+  "items": [
+    {
+      "id": "capi-core",
+      "title": {
+        "en": "C ABI bindings",
+        "pt": "Bindings da C ABI"
+      },
+      "summary": {
+        "en": "The safe wrapper over the C ABI for scenes, entities, rendering and assets, plus the render example.",
+        "pt": "O wrapper seguro sobre a C ABI para cenas, entidades, render e assets, mais o exemplo de render."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/engine/src/lib.rs",
+        "doppio/crates/engine/examples/*"
+      ],
+      "docs": [
+        "api/headless-engine-api.md",
+        "doppio/rust-ui.md"
+      ]
+    },
+    {
+      "id": "animation-bindings",
+      "title": {
+        "en": "Animation bindings",
+        "pt": "Bindings de animação"
+      },
+      "summary": {
+        "en": "The PhaseShift state machine and 2D rigs as plain Rust types.",
+        "pt": "A máquina de estados PhaseShift e os rigs 2D como tipos Rust simples."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/engine/src/animation.rs"
+      ],
+      "docs": [
+        "animation/animation-2d.md"
+      ]
+    },
+    {
+      "id": "material-bindings",
+      "title": {
+        "en": "Material bindings",
+        "pt": "Bindings de materiais"
+      },
+      "summary": {
+        "en": "Material definitions passed to the engine and the GPU material preview.",
+        "pt": "Definições de materiais passadas ao motor e a pré-visualização de materiais na GPU."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/engine/src/material.rs"
+      ],
+      "tests": [
+        "doppio/crates/engine/tests/material_preview.rs"
+      ],
+      "docs": [
+        "editor/material-editor.md"
+      ]
+    },
+    {
+      "id": "terrain-water-bindings",
+      "title": {
+        "en": "Terrain and water bindings",
+        "pt": "Bindings de terreno e água"
+      },
+      "summary": {
+        "en": "Terrain from generated data and water surfaces as plain Rust types.",
+        "pt": "Terreno a partir de dados gerados e superfícies de água como tipos Rust simples."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/engine/src/terrain.rs",
+        "doppio/crates/engine/src/water.rs"
+      ],
+      "docs": [
+        "doppio/generators/terrain-generator-guide.md",
+        "doppio/generators/water-generator-guide.md"
+      ]
+    },
+    {
+      "id": "world-bindings",
+      "title": {
+        "en": "World bindings",
+        "pt": "Bindings do mundo"
+      },
+      "summary": {
+        "en": "Building a World Composer composition over a baked terrain through the C ABI.",
+        "pt": "Construir uma composição do World Composer sobre um terreno gerado através da C ABI."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/engine/src/world.rs"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    }
+  ]
+}

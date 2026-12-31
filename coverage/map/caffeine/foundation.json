@@ -1,0 +1,257 @@
+{
+  "id": "foundation",
+  "title": {
+    "en": "Foundation",
+    "pt": "Fundações"
+  },
+  "summary": {
+    "en": "The base layer every engine module uses: types, the game loop and timers, file I/O, memory, containers, jobs, events, spatial queries and math.",
+    "pt": "A camada base que todos os módulos do motor usam: tipos, ciclo de jogo e temporizadores, E/S de ficheiros, memória, contentores, tarefas, eventos, consultas espaciais e matemática."
+  },
+  "items": [
+    {
+      "id": "core-types",
+      "title": {
+        "en": "Core types",
+        "pt": "Tipos base"
+      },
+      "summary": {
+        "en": "Fixed-size integer and float types, platform and compiler macros, assertions, world units, deterministic hashing and the umbrella header.",
+        "pt": "Tipos inteiros e de vírgula flutuante de tamanho fixo, macros de plataforma e compilador, asserções, unidades do mundo, hashing determinístico e o cabeçalho geral."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/core/Types.hpp",
+        "src/caffeine/core/Platform.hpp",
+        "src/caffeine/core/Compiler.hpp",
+        "src/caffeine/core/Assertions.hpp",
+        "src/caffeine/core/WorldUnits.hpp",
+        "src/caffeine/core/Hash.hpp",
+        "src/caffeine/Caffeine.hpp"
+      ],
+      "tests": [
+        "tests/test_core.cpp",
+        "tests/test_hash.cpp"
+      ],
+      "docs": [
+        "core/types.md"
+      ]
+    },
+    {
+      "id": "game-loop-timers",
+      "title": {
+        "en": "Game loop and timers",
+        "pt": "Ciclo de jogo e temporizadores"
+      },
+      "summary": {
+        "en": "Fixed-timestep game loop, high-resolution timers and the scheduler for one-shot and repeating callbacks.",
+        "pt": "Ciclo de jogo com passo fixo, temporizadores de alta resolução e o agendador de chamadas únicas e repetidas."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/core/GameLoop.*",
+        "src/caffeine/core/Timer.*",
+        "src/caffeine/core/TimerScheduler.*"
+      ],
+      "tests": [
+        "tests/test_gameloop.cpp",
+        "tests/test_timer.cpp"
+      ],
+      "docs": [
+        "core/game-loop.md",
+        "core/timer.md"
+      ],
+      "issues": [
+        {
+          "en": "ScopeTimer measures a scope but records the result nowhere.",
+          "pt": "O ScopeTimer mede um bloco mas não regista o resultado em lado nenhum."
+        },
+        {
+          "en": "Subtracting two TimePoints treats nanosecond ticks as microseconds, so the duration is 1000 times too large.",
+          "pt": "Subtrair dois TimePoint trata ticks em nanossegundos como microssegundos, pelo que a duração fica 1000 vezes maior."
+        }
+      ]
+    },
+    {
+      "id": "file-io",
+      "title": {
+        "en": "File I/O and .caf",
+        "pt": "E/S de ficheiros e .caf"
+      },
+      "summary": {
+        "en": "Binary blob loading, the .caf header types and writer, CRC32 checksums and a polling file watcher.",
+        "pt": "Leitura de blobs binários, os tipos de cabeçalho e o escritor .caf, somas CRC32 e um observador de ficheiros por sondagem."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/core/io/**"
+      ],
+      "tests": [
+        "tests/test_pipeline.cpp",
+        "tests/test_assetmanager.cpp"
+      ],
+      "docs": [
+        "assets/caf-format.md"
+      ]
+    },
+    {
+      "id": "allocators",
+      "title": {
+        "en": "Memory allocators",
+        "pt": "Alocadores de memória"
+      },
+      "summary": {
+        "en": "Linear, pool and stack allocators behind a common allocator interface for per-frame and fixed-size memory.",
+        "pt": "Alocadores linear, de pool e de pilha atrás de uma interface comum, para memória por frame e de tamanho fixo."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/memory/**"
+      ],
+      "tests": [
+        "tests/test_allocators.cpp",
+        "tests/benchmarks.cpp"
+      ],
+      "docs": [
+        "memory/allocators.md",
+        "memory/memory-model.md"
+      ],
+      "issues": [
+        {
+          "en": "tests/benchmarks.cpp is not built by any CMake target, so the benchmarks never run.",
+          "pt": "O tests/benchmarks.cpp não é compilado por nenhum alvo CMake, pelo que os benchmarks nunca correm."
+        }
+      ]
+    },
+    {
+      "id": "allocator-tracking",
+      "title": {
+        "en": "Allocator tracking",
+        "pt": "Rastreio de alocadores"
+      },
+      "summary": {
+        "en": "Planned proxy allocator and global allocator registry for leak reports and per-allocator usage statistics.",
+        "pt": "Alocador proxy e registo global de alocadores planeados, para relatórios de fugas e estatísticas de uso por alocador."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "memory/memory-model.md"
+      ]
+    },
+    {
+      "id": "containers",
+      "title": {
+        "en": "Containers",
+        "pt": "Contentores"
+      },
+      "summary": {
+        "en": "Engine vector, hash map, string view and fixed-capacity string types.",
+        "pt": "Tipos de vetor, mapa de hash, vista de string e string de capacidade fixa do motor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/containers/**"
+      ],
+      "tests": [
+        "tests/test_containers.cpp",
+        "tests/benchmarks.cpp"
+      ],
+      "docs": [
+        "memory/containers.md"
+      ]
+    },
+    {
+      "id": "job-system",
+      "title": {
+        "en": "Job system",
+        "pt": "Sistema de tarefas"
+      },
+      "summary": {
+        "en": "Worker thread pool with job priorities, handles, barriers and parallel-for.",
+        "pt": "Conjunto de threads de trabalho com prioridades de tarefa, handles, barreiras e parallel-for."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/threading/**"
+      ],
+      "tests": [
+        "tests/test_jobsystem.cpp"
+      ],
+      "docs": [
+        "concurrency/job-system.md"
+      ]
+    },
+    {
+      "id": "event-bus",
+      "title": {
+        "en": "Event bus",
+        "pt": "Barramento de eventos"
+      },
+      "summary": {
+        "en": "Typed publish/subscribe bus with immediate and deferred delivery and the predefined engine events.",
+        "pt": "Barramento publicar/subscrever tipado com entrega imediata e diferida e os eventos predefinidos do motor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/events/**"
+      ],
+      "tests": [
+        "tests/test_eventbus.cpp"
+      ],
+      "docs": [
+        "core/events.md"
+      ]
+    },
+    {
+      "id": "spatial",
+      "title": {
+        "en": "Spatial queries",
+        "pt": "Consultas espaciais"
+      },
+      "summary": {
+        "en": "Octree with AABB and frustum queries for culling and raycasts, plus a 2D uniform grid.",
+        "pt": "Octree com consultas por AABB e frustum para culling e raycasts, e uma grelha uniforme 2D."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/spatial/**"
+      ],
+      "tests": [
+        "tests/test_octree.cpp"
+      ],
+      "docs": [
+        "physics/spatial-partitioning.md"
+      ],
+      "issues": [
+        {
+          "en": "SpatialGrid2D is not used by any engine code or test.",
+          "pt": "O SpatialGrid2D não é usado por nenhum código do motor nem por testes."
+        }
+      ]
+    },
+    {
+      "id": "math",
+      "title": {
+        "en": "Math library",
+        "pt": "Biblioteca matemática"
+      },
+      "summary": {
+        "en": "Vectors, 4x4 matrices, quaternions and scalar helpers used across the engine.",
+        "pt": "Vetores, matrizes 4x4, quaterniões e funções escalares usadas em todo o motor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/math/**"
+      ],
+      "tests": [
+        "tests/test_math.cpp",
+        "tests/benchmarks.cpp"
+      ],
+      "docs": [
+        "math/vectors.md",
+        "math/quaternions.md"
+      ]
+    }
+  ]
+}

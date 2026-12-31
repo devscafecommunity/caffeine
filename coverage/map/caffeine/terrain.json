@@ -1,0 +1,175 @@
+{
+  "id": "terrain",
+  "title": {
+    "en": "Terrain",
+    "pt": "Terreno"
+  },
+  "summary": {
+    "en": "Heightfield terrain: storage and loading, mesh and LOD, sculpting, material painting, masks and splines.",
+    "pt": "Terreno por mapa de alturas: armazenamento e carregamento, malha e LOD, escultura, pintura de materiais, máscaras e splines."
+  },
+  "items": [
+    {
+      "id": "heightfield-storage",
+      "title": {
+        "en": "Heightfield and storage",
+        "pt": "Alturas e armazenamento"
+      },
+      "summary": {
+        "en": "Holds the heightfield in memory and reads and writes the tiled .terrain container, legacy files and imported heightmaps.",
+        "pt": "Guarda o mapa de alturas em memória e lê e escreve o contentor .terrain em mosaicos, os ficheiros antigos e os mapas de alturas importados."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/TerrainHeightmap.*",
+        "src/caffeine/terrain/TerrainContainer.*",
+        "src/caffeine/terrain/TerrainCache.*",
+        "src/caffeine/terrain/TerrainSerializer.*",
+        "src/caffeine/terrain/TerrainResolution.hpp",
+        "src/caffeine/terrain/TerrainGenerationBlobLegacy.hpp",
+        "src/caffeine/terrain/TerrainHeightmapImporter.*"
+      ],
+      "tests": [
+        "tests/test_terrain.cpp",
+        "tests/test_terrain_container.cpp"
+      ],
+      "docs": [
+        "terrain/terrain-system.md",
+        "doppio/terrain-editing/terrain-editing-phase-0.md"
+      ]
+    },
+    {
+      "id": "mesh-lod",
+      "title": {
+        "en": "Mesh, LOD and collision",
+        "pt": "Malha, LOD e colisão"
+      },
+      "summary": {
+        "en": "Builds the terrain render mesh in chunked levels of detail and the collision mesh for physics.",
+        "pt": "Constrói a malha de desenho do terreno em níveis de detalhe por blocos e a malha de colisão para a física."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/TerrainMeshBuilder.*",
+        "src/caffeine/terrain/TerrainLodSystem.*",
+        "src/caffeine/terrain/TerrainCollisionMeshBuilder.*"
+      ],
+      "tests": [
+        "tests/test_terrain.cpp"
+      ],
+      "docs": [
+        "terrain/terrain-system.md"
+      ]
+    },
+    {
+      "id": "sculpting",
+      "title": {
+        "en": "Sculpting",
+        "pt": "Escultura"
+      },
+      "summary": {
+        "en": "Brush strokes on height tiles: stamps, presets, sixteen modes, symmetry, protection masks and tile undo.",
+        "pt": "Pinceladas nos mosaicos de altura: carimbos, predefinições, dezasseis modos, simetria, máscaras de proteção e anular por mosaico."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/TerrainSculptor.*",
+        "src/caffeine/terrain/edit/**"
+      ],
+      "tests": [
+        "tests/test_terrain_edit.cpp",
+        "tests/test_terrain_brushes.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-0.md",
+        "doppio/terrain-editing/terrain-editing-phase-1.md"
+      ]
+    },
+    {
+      "id": "painting",
+      "title": {
+        "en": "Material painting",
+        "pt": "Pintura de materiais"
+      },
+      "summary": {
+        "en": "The layer palette, layer and splat maps, paint strokes, auto-layering and their GPU texture arrays.",
+        "pt": "A paleta de camadas, os mapas de camadas e de splat, as pinceladas, a disposição automática e as suas matrizes de texturas na GPU."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/paint/**",
+        "src/caffeine/terrain/TerrainSplatmap.*",
+        "src/caffeine/terrain/TerrainSplatPainter.*",
+        "src/caffeine/terrain/TerrainGpuTextures.*"
+      ],
+      "tests": [
+        "tests/test_terrain_paint.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-2.md"
+      ]
+    },
+    {
+      "id": "masks-biomes",
+      "title": {
+        "en": "Masks and biomes",
+        "pt": "Máscaras e biomas"
+      },
+      "summary": {
+        "en": "Masks derived from the heightfield or painted by hand, and the biome table that turns them into densities.",
+        "pt": "Máscaras derivadas do mapa de alturas ou pintadas à mão, e a tabela de biomas que as converte em densidades."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/TerrainMasks.*",
+        "src/caffeine/terrain/TerrainBiome.*",
+        "src/caffeine/terrain/paint/TerrainMaskPaint.*"
+      ],
+      "tests": [
+        "tests/test_terrain_masks.cpp",
+        "tests/test_terrain_mask_paint.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-5-masks.md"
+      ]
+    },
+    {
+      "id": "splines",
+      "title": {
+        "en": "Roads and rivers",
+        "pt": "Estradas e rios"
+      },
+      "summary": {
+        "en": "Spline paths that level and grade a road or cut a river bed, paint a layer and write a mask in one undo step.",
+        "pt": "Caminhos em spline que nivelam uma estrada ou escavam um leito de rio, pintam uma camada e escrevem uma máscara num só passo de anular."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/terrain/spline/**"
+      ],
+      "tests": [
+        "tests/test_terrain_spline.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-5-paths.md"
+      ]
+    },
+    {
+      "id": "terrain-streaming",
+      "title": {
+        "en": "Terrain tiling",
+        "pt": "Mosaicos de terreno"
+      },
+      "summary": {
+        "en": "Tiling and streaming of terrains larger than one heightfield.",
+        "pt": "Divisão em mosaicos e streaming de terrenos maiores do que um mapa de alturas."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/photoreal-world-roadmap.md"
+      ]
+    }
+  ]
+}

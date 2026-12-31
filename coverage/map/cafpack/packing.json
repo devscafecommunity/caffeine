@@ -1,0 +1,165 @@
+{
+  "id": "packing",
+  "title": {
+    "en": "Packing",
+    "pt": "Empacotamento"
+  },
+  "summary": {
+    "en": "The caf-pack CLI, the packer that writes .cap packages, the processor registry, the reader, the format types and the ID header generator.",
+    "pt": "A CLI do caf-pack, o empacotador que escreve pacotes .cap, o registo de processadores, o leitor, os tipos do formato e o gerador do cabeçalho de IDs."
+  },
+  "items": [
+    {
+      "id": "cli",
+      "title": {
+        "en": "Command line",
+        "pt": "Linha de comandos"
+      },
+      "summary": {
+        "en": "The caf-pack command: input folder, output package, ID header and compression flags.",
+        "pt": "O comando caf-pack: pasta de entrada, pacote de saída, cabeçalho de IDs e opção de compressão."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/main.cpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ]
+    },
+    {
+      "id": "packer",
+      "title": {
+        "en": "Packer",
+        "pt": "Empacotador"
+      },
+      "summary": {
+        "en": "Walks the input tree, skips editor-only sources, processes each file and writes the .cap with optional zstd.",
+        "pt": "Percorre a árvore de entrada, ignora fontes só de editor, processa cada ficheiro e escreve o .cap com zstd opcional."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/Packer.cpp",
+        "caf-pack/include/caf-pack/Packer.hpp"
+      ],
+      "tests": [
+        "tests/test_cafpack_editor_only.cpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md",
+        "assets/asset-pipeline.md"
+      ]
+    },
+    {
+      "id": "registry",
+      "title": {
+        "en": "Processor registry",
+        "pt": "Registo de processadores"
+      },
+      "summary": {
+        "en": "Finds the processor for a file and decides which generator recipes and graph sidecars are editor-only.",
+        "pt": "Encontra o processador para um ficheiro e decide que receitas de geradores e ficheiros de grafo são só de editor."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/Registry.cpp",
+        "caf-pack/include/caf-pack/Registry.hpp"
+      ],
+      "tests": [
+        "tests/test_cafpack_editor_only.cpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ]
+    },
+    {
+      "id": "reader",
+      "title": {
+        "en": "Package reader",
+        "pt": "Leitor de pacotes"
+      },
+      "summary": {
+        "en": "Reads the entries of a .cap package back.",
+        "pt": "Lê de volta as entradas de um pacote .cap."
+      },
+      "status": "partial",
+      "paths": [
+        "caf-pack/src/Reader.cpp",
+        "caf-pack/include/caf-pack/Reader.hpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ],
+      "issues": [
+        {
+          "en": "cafpack.md marks 'CapLoader via Reader' as done, but no CapLoader exists and nothing outside caf-pack uses Reader.",
+          "pt": "O cafpack.md marca 'CapLoader via Reader' como feito, mas não existe CapLoader e nada fora do caf-pack usa o Reader."
+        }
+      ]
+    },
+    {
+      "id": "format-types",
+      "title": {
+        "en": "Format types",
+        "pt": "Tipos do formato"
+      },
+      "summary": {
+        "en": "The .caf and .cap headers, entries and asset types shared with the engine.",
+        "pt": "Os cabeçalhos, entradas e tipos de asset .caf e .cap partilhados com o motor."
+      },
+      "status": "partial",
+      "paths": [
+        "caf-pack/include/caffeine/CafTypes.hpp",
+        "caf-pack/include/cafpack/Types.hpp"
+      ],
+      "tests": [
+        "tests/test_caf.cpp#types"
+      ],
+      "docs": [
+        "assets/caf-format.md",
+        "architecture/cafpack.md"
+      ],
+      "issues": [
+        {
+          "en": "The engine keeps its own copy in src/caffeine/core/io/CafTypes.hpp; unifying them is phase 2 of cafpack.md, still open.",
+          "pt": "O motor mantém a sua própria cópia em src/caffeine/core/io/CafTypes.hpp; unificá-las é a fase 2 do cafpack.md, ainda em aberto."
+        }
+      ]
+    },
+    {
+      "id": "header-generator",
+      "title": {
+        "en": "ID header",
+        "pt": "Cabeçalho de IDs"
+      },
+      "summary": {
+        "en": "Generates a C++ header with FNV-1a hashed asset IDs for the packed files.",
+        "pt": "Gera um cabeçalho C++ com IDs de assets em hash FNV-1a para os ficheiros empacotados."
+      },
+      "status": "done",
+      "paths": [
+        "caf-pack/src/HeaderGenerator.cpp",
+        "caf-pack/include/caf-pack/HeaderGenerator.hpp"
+      ],
+      "docs": [
+        "architecture/cafpack.md"
+      ]
+    },
+    {
+      "id": "external-export",
+      "title": {
+        "en": "External tool export",
+        "pt": "Exportação de ferramentas externas"
+      },
+      "summary": {
+        "en": "Exporting from external art tools straight to caf-pack, phase 4 of cafpack.md and not started.",
+        "pt": "Exportar de ferramentas de arte externas diretamente para o caf-pack, fase 4 do cafpack.md e ainda não iniciada."
+      },
+      "status": "planned",
+      "paths": [],
+      "docs": [
+        "architecture/cafpack.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "id": "runtime",
+  "title": {
+    "en": "Runtime",
+    "pt": "Runtime"
+  },
+  "summary": {
+    "en": "What runs the finished game: the caffeine-runtime player, the shared simulation step, the runtime scene renderer and the offline developer tools.",
+    "pt": "O que corre o jogo final: o leitor caffeine-runtime, o passo de simulação partilhado, o renderizador de cena do runtime e as ferramentas offline de desenvolvimento."
+  },
+  "items": [
+    {
+      "id": "player-app",
+      "title": {
+        "en": "Runtime player",
+        "pt": "Leitor do runtime"
+      },
+      "summary": {
+        "en": "The caffeine-runtime executable: opens a window, feeds keyboard, mouse and gamepad input and runs a project's scenes.",
+        "pt": "O executável caffeine-runtime: abre uma janela, passa a entrada de teclado, rato e comando e corre as cenas de um projeto."
+      },
+      "status": "done",
+      "paths": [
+        "apps/runtime/**"
+      ],
+      "tests": [
+        "tests/test_build_manager.py"
+      ],
+      "docs": [
+        "getting-started/building.md",
+        "releases/runtime-capabilities-patch-notes.md"
+      ]
+    },
+    {
+      "id": "game-simulation",
+      "title": {
+        "en": "Game simulation",
+        "pt": "Simulação do jogo"
+      },
+      "summary": {
+        "en": "The windowless per-frame step shared by the player and the editor's Play mode, with the play clock and the game state stack.",
+        "pt": "O passo por frame sem janela partilhado pelo leitor e pelo modo Play do editor, com o relógio de jogo e a pilha de estados."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/runtime/GameSimulation.*",
+        "src/caffeine/runtime/PlayClock.*",
+        "src/caffeine/runtime/GameStateStack.*"
+      ],
+      "docs": [
+        "scripting/api/gameState.md"
+      ]
+    },
+    {
+      "id": "runtime-renderer",
+      "title": {
+        "en": "Runtime scene renderer",
+        "pt": "Renderizador de cena"
+      },
+      "summary": {
+        "en": "Draws a scene in the player with the GPU renderer, sprites and 2D rigs, and reports the weather for audio.",
+        "pt": "Desenha uma cena no leitor com o renderizador GPU, sprites e rigs 2D, e indica a meteorologia ao áudio."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/runtime/RuntimeSceneRenderer.*"
+      ]
+    },
+    {
+      "id": "render-snapshot",
+      "title": {
+        "en": "Render snapshot",
+        "pt": "Captura de render"
+      },
+      "summary": {
+        "en": "Command-line tool that renders a reference scene to a PNG to check rendering changes without the editor.",
+        "pt": "Ferramenta de linha de comandos que renderiza uma cena de referência para PNG, para verificar alterações de renderização sem o editor."
+      },
+      "status": "done",
+      "paths": [
+        "tools/render-snapshot/**"
+      ],
+      "docs": [
+        "rendering/render-snapshot.md"
+      ]
+    },
+    {
+      "id": "audio-demo",
+      "title": {
+        "en": "Audio demo",
+        "pt": "Demo de áudio"
+      },
+      "summary": {
+        "en": "Command-line tool that renders volumetric-audio scenarios offline to WAV and a JSON trace.",
+        "pt": "Ferramenta de linha de comandos que renderiza offline cenários de áudio volumétrico para WAV e um registo JSON."
+      },
+      "status": "done",
+      "paths": [
+        "tools/audio-demo/**"
+      ],
+      "docs": [
+        "audio/volumetric-audio.md"
+      ]
+    }
+  ]
+}

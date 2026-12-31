@@ -1,0 +1,9 @@
+{
+  "id": "caffeine",
+  "title": {"en": "Caffeine engine", "pt": "Motor Caffeine"},
+  "summary": {
+    "en": "The C++20 engine: core, ECS and scenes, rendering and Photon GI, physics, audio, scripting, terrain and the runtime that ships the game.",
+    "pt": "O motor em C++20: núcleo, ECS e cenas, renderização e Photon GI, física, áudio, scripting, terreno e o runtime que leva o jogo ao jogador."
+  },
+  "area_order": ["foundation", "ecs-scenes", "assets", "rendering", "photon-gi", "post-processing", "weather-environment", "effects", "terrain", "vegetation", "water-fluids", "world", "micromesh", "physics", "audio", "animation", "navigation", "scripting", "input", "runtime-ui", "runtime", "capi-plugins", "debug"]
+}

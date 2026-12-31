@@ -1,0 +1,75 @@
+{
+  "id": "weather-environment",
+  "title": {
+    "en": "Sky and weather",
+    "pt": "Céu e tempo"
+  },
+  "summary": {
+    "en": "The sky, image-based lighting from it, volumetric clouds and the weather settings the renderer reads.",
+    "pt": "O céu, a iluminação baseada na imagem do céu, as nuvens volumétricas e as definições meteorológicas que o renderizador lê."
+  },
+  "items": [
+    {
+      "id": "sky-ibl",
+      "title": {
+        "en": "Sky and IBL",
+        "pt": "Céu e IBL"
+      },
+      "summary": {
+        "en": "Draws the equirectangular sky and builds its mip chain for ambient light and reflection fallback.",
+        "pt": "Desenha o céu equirretangular e constrói a sua cadeia de mips para luz ambiente e reflexo de recurso."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/SkyboxRenderer.*",
+        "src/caffeine/render/GpuEnvironmentMap.*"
+      ],
+      "tests": [
+        "tests/test_forward_render_features.cpp#ibl"
+      ],
+      "docs": [
+        "doppio/environment-guide.md"
+      ]
+    },
+    {
+      "id": "clouds-weather",
+      "title": {
+        "en": "Clouds and weather",
+        "pt": "Nuvens e tempo"
+      },
+      "summary": {
+        "en": "The volumetric cloud profile and the weather (fog, rain, wind, lightning) that the scene and post passes render.",
+        "pt": "O perfil das nuvens volumétricas e o tempo (nevoeiro, chuva, vento, relâmpagos) que as passagens de cena e de pós-processamento desenham."
+      },
+      "status": "done",
+      "paths": [
+        "include/caffeine/environment/VolumetricClouds.hpp"
+      ],
+      "tests": [
+        "tests/test_weather.cpp",
+        "tests/test_weather_gpu.cpp#weather"
+      ],
+      "docs": [
+        "plugins/volumetric-clouds.md",
+        "doppio/environment-guide.md"
+      ]
+    },
+    {
+      "id": "prefiltered-ibl",
+      "title": {
+        "en": "Prefiltered IBL",
+        "pt": "IBL pré-filtrada"
+      },
+      "summary": {
+        "en": "A prefiltered environment cubemap with a BRDF lookup table (split-sum), keeping the current path as fallback.",
+        "pt": "Um cubemap de ambiente pré-filtrado com uma tabela BRDF (split-sum), mantendo o caminho atual como recurso."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/photoreal-world-roadmap.md"
+      ]
+    }
+  ]
+}

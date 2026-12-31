@@ -1,0 +1,102 @@
+{
+  "id": "capi-plugins",
+  "title": {
+    "en": "C API and plugins",
+    "pt": "API C e plugins"
+  },
+  "summary": {
+    "en": "Stable binary interfaces into the engine: the C ABI the Rust editor uses, the editor plugin SDK and the native module ABI for games.",
+    "pt": "Interfaces binárias estáveis para o motor: o ABI C que o editor em Rust usa, o SDK de plugins do editor e o ABI de módulos nativos para jogos."
+  },
+  "items": [
+    {
+      "id": "engine-c-api",
+      "title": {
+        "en": "Engine C API",
+        "pt": "API C do motor"
+      },
+      "summary": {
+        "en": "Session-based C ABI to load, edit, render and save scenes, materials and assets from another language.",
+        "pt": "ABI C baseado em sessões para carregar, editar, renderizar e guardar cenas, materiais e assets a partir de outra linguagem."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/capi/EngineAPI.cpp",
+        "include/caffeine/capi/**"
+      ],
+      "tests": [
+        "tests/test_capi.cpp"
+      ],
+      "docs": [
+        "api/headless-engine-api.md",
+        "api/README.md"
+      ]
+    },
+    {
+      "id": "world-composer-api",
+      "title": {
+        "en": "World Composer API",
+        "pt": "API do World Composer"
+      },
+      "summary": {
+        "en": "Session-free C functions that build and query World Composer compositions.",
+        "pt": "Funções C sem sessão que constroem e consultam composições do World Composer."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/capi/WorldAPI.cpp"
+      ],
+      "tests": [
+        "tests/test_capi.cpp#world"
+      ],
+      "docs": [
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "plugin-sdk",
+      "title": {
+        "en": "Editor plugin SDK",
+        "pt": "SDK de plugins do editor"
+      },
+      "summary": {
+        "en": "Public C++ headers editor plugins build against: plugin entry points, host services and the UI bridge.",
+        "pt": "Cabeçalhos C++ públicos usados pelos plugins do editor: pontos de entrada, serviços do anfitrião e a ponte de UI."
+      },
+      "status": "partial",
+      "paths": [
+        "include/caffeine/plugin/**"
+      ],
+      "docs": [
+        "plugins/README.md",
+        "plugins/writing-a-plugin.md",
+        "plugins/service-registry.md",
+        "editor/plugin-sdk.md"
+      ],
+      "issues": [
+        {
+          "en": "Only the archived C++ editor loads these plugins; the Rust Doppio does not.",
+          "pt": "Só o editor C++ arquivado carrega estes plugins; o Doppio em Rust não."
+        }
+      ]
+    },
+    {
+      "id": "native-modules",
+      "title": {
+        "en": "Native module ABI",
+        "pt": "ABI de módulos nativos"
+      },
+      "summary": {
+        "en": "C header for native game modules that the runtime loads in play mode.",
+        "pt": "Cabeçalho C para módulos nativos de jogo que o runtime carrega no modo de jogo."
+      },
+      "status": "done",
+      "paths": [
+        "include/caffeine/runtime/**"
+      ],
+      "docs": [
+        "scripting/native-modules.md"
+      ]
+    }
+  ]
+}

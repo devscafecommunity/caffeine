@@ -1,0 +1,88 @@
+{
+  "id": "scripting-tools",
+  "title": {
+    "en": "Scripting tools",
+    "pt": "Ferramentas de scripting"
+  },
+  "summary": {
+    "en": "The script editor, its completion and API reference, and the Dryad node editor.",
+    "pt": "O editor de scripts, o seu autocompletar e referência da API, e o editor de nós Dryad."
+  },
+  "items": [
+    {
+      "id": "script-editor",
+      "title": {
+        "en": "Script editor",
+        "pt": "Editor de scripts"
+      },
+      "summary": {
+        "en": "The script pane, its file model and the canvas code editor.",
+        "pt": "O painel de scripts, o seu modelo de ficheiros e o editor de código em canvas."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/script.rs",
+        "doppio/crates/ui/src/uikit/panels/script.rs",
+        "doppio/crates/ui/src/uikit/components/code_editor.rs"
+      ],
+      "docs": [
+        "scripting/first-script.md"
+      ]
+    },
+    {
+      "id": "script-assist",
+      "title": {
+        "en": "Script assist",
+        "pt": "Assistência de scripts"
+      },
+      "summary": {
+        "en": "Symbols, completion and go-to-definition in a script without a language server.",
+        "pt": "Símbolos, autocompletar e ir para definição num script sem servidor de linguagem."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/script_assist.rs"
+      ],
+      "docs": [
+        "scripting/first-script.md"
+      ]
+    },
+    {
+      "id": "script-reference",
+      "title": {
+        "en": "API hover reference",
+        "pt": "Referência da API"
+      },
+      "summary": {
+        "en": "The scripting API reference shown in the code editor's hover tooltip.",
+        "pt": "A referência da API de scripting mostrada na dica do editor de código."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/script_reference.rs"
+      ],
+      "docs": [
+        "scripting/README.md"
+      ]
+    },
+    {
+      "id": "dryad-nodes",
+      "title": {
+        "en": "Dryad nodes",
+        "pt": "Nós Dryad"
+      },
+      "summary": {
+        "en": "The Dryad node graph model, its catalog, the emitter to script text and the node editor pane.",
+        "pt": "O modelo de grafo de nós Dryad, o seu catálogo, o emissor para texto de script e o painel do editor de nós."
+      },
+      "status": "done",
+      "paths": [
+        "doppio/crates/ui/src/uikit/dryad.rs",
+        "doppio/crates/ui/src/uikit/panels/dryad_nodes.rs"
+      ],
+      "docs": [
+        "scripting/dryad-scripts.md"
+      ]
+    }
+  ]
+}

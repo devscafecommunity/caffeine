@@ -1,0 +1,128 @@
+{
+  "id": "vegetation",
+  "title": {
+    "en": "Vegetation",
+    "pt": "Vegetação"
+  },
+  "summary": {
+    "en": "Plants and rocks on terrain: deterministic scatter, painted and procedural vegetation, and its GPU-driven draw with levels of detail.",
+    "pt": "Plantas e rochas sobre o terreno: dispersão determinística, vegetação pintada e procedimental, e o seu desenho na GPU com níveis de detalhe."
+  },
+  "items": [
+    {
+      "id": "vegetation-data",
+      "title": {
+        "en": "Terrain vegetation",
+        "pt": "Vegetação do terreno"
+      },
+      "summary": {
+        "en": "Species palettes, painted and procedural placement per chunk, canopy maps and vegetation strokes stored as terrain data.",
+        "pt": "Paletas de espécies, colocação pintada e procedimental por bloco, mapas de copa e pinceladas de vegetação guardados como dados do terreno."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/terrain/vegetation/**"
+      ],
+      "tests": [
+        "tests/test_terrain_vegetation.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-editing-phase-3.md",
+        "doppio/terrain-editing/terrain-editing-phase-4.md"
+      ]
+    },
+    {
+      "id": "vegetation-gpu",
+      "title": {
+        "en": "GPU vegetation draw",
+        "pt": "Desenho de vegetação na GPU"
+      },
+      "summary": {
+        "en": "Pools plant instances per chunk and culls, picks LOD and draws them on the GPU, including the sun's cascades.",
+        "pt": "Agrupa as instâncias de plantas por bloco e faz culling, escolhe o LOD e desenha-as na GPU, incluindo as cascatas do sol."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/TerrainVegetationGpu.*"
+      ],
+      "tests": [
+        "tests/test_vegetation_lod.cpp#render",
+        "tests/test_vegetation_kit.cpp"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-vegetation-gpu.md",
+        "assets/vegetation-kit.md"
+      ],
+      "issues": [
+        {
+          "en": "Spot and point lights cast no vegetation shadows.",
+          "pt": "As luzes de foco e pontuais não projetam sombras da vegetação."
+        },
+        {
+          "en": "Planar reflections do not draw vegetation.",
+          "pt": "Os reflexos planares não desenham a vegetação."
+        }
+      ]
+    },
+    {
+      "id": "vegetation-lod",
+      "title": {
+        "en": "Vegetation LOD",
+        "pt": "LOD da vegetação"
+      },
+      "summary": {
+        "en": "Builds coarser copies of a species' mesh from its cluster hierarchy and thins loose leaves for distant plants.",
+        "pt": "Constrói cópias mais simples da malha de uma espécie a partir da sua hierarquia de clusters e reduz as folhas soltas das plantas distantes."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/VegetationLod.*"
+      ],
+      "tests": [
+        "tests/test_vegetation_lod.cpp#lod"
+      ],
+      "docs": [
+        "doppio/terrain-editing/terrain-vegetation-gpu.md"
+      ]
+    },
+    {
+      "id": "scatter",
+      "title": {
+        "en": "Scatter",
+        "pt": "Dispersão"
+      },
+      "summary": {
+        "en": "Deterministic chunk-by-chunk scatter of plants and rocks over a terrain, driven by its masks and a biome table.",
+        "pt": "Dispersão determinística, bloco a bloco, de plantas e rochas sobre um terreno, guiada pelas suas máscaras e por uma tabela de biomas."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/scatter/**"
+      ],
+      "tests": [
+        "tests/test_scatter.cpp"
+      ],
+      "docs": [
+        "doppio/photoreal-world-roadmap.md",
+        "doppio/world-composition.md"
+      ]
+    },
+    {
+      "id": "impostors",
+      "title": {
+        "en": "Impostors",
+        "pt": "Impostores"
+      },
+      "summary": {
+        "en": "Octahedral impostors baked per species and variant so distant plants cost a few triangles.",
+        "pt": "Impostores octaédricos pré-calculados por espécie e variante para que as plantas distantes custem poucos triângulos."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/terrain-editing/terrain-vegetation-gpu.md"
+      ]
+    }
+  ]
+}

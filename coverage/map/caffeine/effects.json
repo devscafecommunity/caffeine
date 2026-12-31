@@ -1,0 +1,56 @@
+{
+  "id": "effects",
+  "title": {
+    "en": "Effects",
+    "pt": "Efeitos"
+  },
+  "summary": {
+    "en": "Per-entity visual effects: particles, volumetric lights, fog volumes, reflective surfaces and material shades, in 2D and 3D.",
+    "pt": "Efeitos visuais por entidade: partículas, luzes volumétricas, volumes de nevoeiro, superfícies refletoras e sombreados de material, em 2D e 3D."
+  },
+  "items": [
+    {
+      "id": "effect-system",
+      "title": {
+        "en": "Effect system",
+        "pt": "Sistema de efeitos"
+      },
+      "summary": {
+        "en": "Simulates particles and fog shells and builds the billboards and volume meshes the renderer draws.",
+        "pt": "Simula partículas e camadas de nevoeiro e constrói os billboards e as malhas de volume que o renderizador desenha."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/effects/**"
+      ],
+      "tests": [
+        "tests/test_effects.cpp"
+      ],
+      "docs": [
+        "rendering/volumetric-lighting.md",
+        "scripting/api/particles.md"
+      ]
+    },
+    {
+      "id": "effect-api",
+      "title": {
+        "en": "Effect API",
+        "pt": "API de efeitos"
+      },
+      "summary": {
+        "en": "Helpers that add or configure an effect on an entity, used by the script bindings and plugins.",
+        "pt": "Funções que adicionam ou configuram um efeito numa entidade, usadas pelas ligações de script e pelos plugins."
+      },
+      "status": "done",
+      "paths": [
+        "include/caffeine/effects/**"
+      ],
+      "tests": [
+        "tests/test_effects.cpp"
+      ],
+      "docs": [
+        "scripting/api/effects.md"
+      ]
+    }
+  ]
+}

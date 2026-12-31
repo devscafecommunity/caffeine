@@ -1,0 +1,261 @@
+{
+  "id": "rendering",
+  "title": {
+    "en": "Rendering",
+    "pt": "Renderização"
+  },
+  "summary": {
+    "en": "The forward PBR scene renderer on top of the SDL GPU device layer: meshes, materials, lights, shadows, cameras and 2D drawing.",
+    "pt": "O renderizador de cena PBR forward sobre a camada de dispositivo SDL GPU: malhas, materiais, luzes, sombras, câmaras e desenho 2D."
+  },
+  "items": [
+    {
+      "id": "scene-renderer",
+      "title": {
+        "en": "Scene renderer",
+        "pt": "Renderizador de cena"
+      },
+      "summary": {
+        "en": "Gathers the scene each frame and records the G-buffer, opaque, translucent, water, terrain and sky passes.",
+        "pt": "Recolhe a cena em cada frame e grava as passagens de G-buffer, opacos, translúcidos, água, terreno e céu."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/GpuSceneRenderer.*",
+        "src/caffeine/render/RenderTypes.hpp",
+        "src/caffeine/render/GpuProfile.hpp"
+      ],
+      "tests": [],
+      "docs": [
+        "rendering/render-snapshot.md",
+        "performance/editor-viewport-performance.md"
+      ],
+      "issues": [
+        {
+          "en": "Moving objects have no motion vectors, so TAA, motion blur and Photon history reproject them with the camera matrix only.",
+          "pt": "Os objetos em movimento não têm vetores de movimento, por isso o TAA, o motion blur e o histórico do Photon reprojetam-nos só com a matriz da câmara."
+        }
+      ]
+    },
+    {
+      "id": "forward-features",
+      "title": {
+        "en": "Forward features",
+        "pt": "Funcionalidades forward"
+      },
+      "summary": {
+        "en": "Scene-wide switches for the forward pass, such as reflection mode, occlusion and reflection budgets.",
+        "pt": "Interruptores globais da passagem forward, como o modo de reflexão, a oclusão e os orçamentos de reflexão."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/ForwardRenderFeatures.*",
+        "src/caffeine/render/RenderFeatures.hpp",
+        "src/caffeine/render/ReflectionBudget.hpp"
+      ],
+      "tests": [
+        "tests/test_forward_render_features.cpp"
+      ],
+      "docs": [
+        "rendering/forward-render-features.md",
+        "rendering/reflections.md"
+      ]
+    },
+    {
+      "id": "materials-textures",
+      "title": {
+        "en": "Materials and textures",
+        "pt": "Materiais e texturas"
+      },
+      "summary": {
+        "en": "The GPU texture cache with mipmaps and quality tiers, and the material preview drawn by the scene renderer.",
+        "pt": "A cache de texturas na GPU com mipmaps e níveis de qualidade, e a pré-visualização de materiais desenhada pelo renderizador de cena."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/GpuTextureCache.*",
+        "src/caffeine/render/MaterialPreviewRenderer.*",
+        "src/caffeine/render/TextureQuality.hpp",
+        "src/caffeine/render/StbImageWrite.cpp"
+      ],
+      "tests": [
+        "tests/test_material.cpp",
+        "tests/test_material_slots.cpp",
+        "tests/test_pipeline.cpp",
+        "tests/test_texture_cache.cpp"
+      ],
+      "docs": [
+        "rendering/materials-pbr.md",
+        "rendering/texture-quality-lod.md",
+        "editor/material-editor.md"
+      ]
+    },
+    {
+      "id": "meshes-culling",
+      "title": {
+        "en": "Meshes and culling",
+        "pt": "Malhas e culling"
+      },
+      "summary": {
+        "en": "Built-in procedural meshes, CPU instance batching and the coarse occlusion test that drops hidden draws.",
+        "pt": "Malhas procedimentais incluídas, agrupamento de instâncias na CPU e o teste de oclusão grosseiro que descarta desenhos escondidos."
+      },
+      "status": "partial",
+      "paths": [
+        "src/caffeine/render/GpuProceduralMeshes.*",
+        "src/caffeine/render/InstanceBatch.hpp",
+        "src/caffeine/render/CoarseOcclusion.hpp"
+      ],
+      "tests": [
+        "tests/test_mesh.cpp",
+        "tests/test_mesh_lod.cpp",
+        "tests/test_octree.cpp#frustum"
+      ],
+      "docs": [
+        "rendering/mesh-lod.md",
+        "assets/mesh-loading.md"
+      ],
+      "issues": [
+        {
+          "en": "Coarse occlusion tests against the occluder's bounding box, so a thin mesh can wrongly hide neighbours inside that box.",
+          "pt": "A oclusão grosseira testa contra a caixa envolvente do oclusor, por isso uma malha fina pode esconder por engano os vizinhos dentro dessa caixa."
+        }
+      ]
+    },
+    {
+      "id": "lights-shadows",
+      "title": {
+        "en": "Lights and shadows",
+        "pt": "Luzes e sombras"
+      },
+      "summary": {
+        "en": "Directional cascade, point and spot shadow maps and the culling of shadow casters per cascade.",
+        "pt": "Mapas de sombra em cascata direcional, pontuais e de foco, e o culling dos projetores de sombra por cascata."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/GpuDirectionalShadowMap.*",
+        "src/caffeine/render/GpuPointShadowMap.*",
+        "src/caffeine/render/GpuSpotShadowMap.*",
+        "src/caffeine/render/ShadowCulling.hpp"
+      ],
+      "tests": [
+        "tests/test_shadow_culling.cpp",
+        "tests/test_area_light.cpp"
+      ],
+      "docs": [
+        "rendering/shadow-mapping.md"
+      ]
+    },
+    {
+      "id": "cameras",
+      "title": {
+        "en": "Cameras",
+        "pt": "Câmaras"
+      },
+      "summary": {
+        "en": "2D and 3D cameras with cached view and projection matrices, FPS and orbit modes and screen-to-world conversion.",
+        "pt": "Câmaras 2D e 3D com matrizes de vista e projeção em cache, modos FPS e órbita e conversão de ecrã para mundo."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/Camera2D.hpp",
+        "src/caffeine/render/Camera3D.hpp"
+      ],
+      "tests": [
+        "tests/test_camera2d.cpp",
+        "tests/test_camera3d.cpp",
+        "tests/test_viewport_raycasting.cpp"
+      ],
+      "docs": [
+        "rendering/camera-2d.md",
+        "rendering/camera-3d.md"
+      ]
+    },
+    {
+      "id": "rendering-2d",
+      "title": {
+        "en": "2D rendering",
+        "pt": "Renderização 2D"
+      },
+      "summary": {
+        "en": "Sprite batching with texture atlases, the play-mode vector overlay and the 2D layer drawn over a 3D scene.",
+        "pt": "Agrupamento de sprites com atlas de texturas, a sobreposição vetorial do modo de jogo e a camada 2D desenhada sobre uma cena 3D."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/BatchRenderer.hpp",
+        "src/caffeine/render/TextureAtlas.hpp",
+        "src/caffeine/render/Overlay2D*",
+        "src/caffeine/render/Scene2DOverlay.hpp"
+      ],
+      "tests": [
+        "tests/test_batchrenderer.cpp",
+        "tests/test_textureatlas.cpp"
+      ],
+      "docs": [
+        "rendering/batch-renderer.md",
+        "rendering/overlay-2d-rhi.md"
+      ]
+    },
+    {
+      "id": "shaders",
+      "title": {
+        "en": "Shader compilation",
+        "pt": "Compilação de shaders"
+      },
+      "summary": {
+        "en": "Compiles GLSL to SPIR-V and loads the shader bytecode embedded in the engine.",
+        "pt": "Compila GLSL para SPIR-V e carrega o bytecode de shaders embebido no motor."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/render/ShaderBytecode.*",
+        "src/caffeine/render/ShaderCompiler.*"
+      ],
+      "tests": [],
+      "docs": [
+        "rendering/rhi.md"
+      ]
+    },
+    {
+      "id": "rhi",
+      "title": {
+        "en": "RHI",
+        "pt": "RHI"
+      },
+      "summary": {
+        "en": "The device and command-buffer layer over SDL GPU: textures, buffers, pipelines, compute passes and indirect draws.",
+        "pt": "A camada de dispositivo e command buffers sobre SDL GPU: texturas, buffers, pipelines, passagens de compute e desenhos indiretos."
+      },
+      "status": "done",
+      "paths": [
+        "src/caffeine/rhi/**"
+      ],
+      "tests": [
+        "tests/test_rhi.cpp",
+        "tests/test_rhi_indirect.cpp"
+      ],
+      "docs": [
+        "rendering/rhi.md"
+      ]
+    },
+    {
+      "id": "motion-vectors",
+      "title": {
+        "en": "Motion vectors",
+        "pt": "Vetores de movimento"
+      },
+      "summary": {
+        "en": "A per-object velocity pass for Photon history, TAA and motion blur, with disocclusion tests.",
+        "pt": "Uma passagem de velocidade por objeto para o histórico do Photon, o TAA e o motion blur, com testes de desoclusão."
+      },
+      "status": "planned",
+      "paths": [],
+      "tests": [],
+      "docs": [
+        "doppio/graphics-roadmap.md"
+      ]
+    }
+  ]
+}
