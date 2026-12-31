@@ -21,7 +21,7 @@ use crate::uikit::theme;
 use crate::uikit::world::{self, Composition, OverrideOp};
 use iced::widget::{column, container, row, text, Column};
 use iced::{Element, Length, Point, Vector};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A building block of the composition, as a node of the graph (`world.composition.graph`): terrain, a water
@@ -237,8 +237,33 @@ pub enum OverrideKind {
     Move,
 }
 
+/// The parts of the Rules column that open and close.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    Class,
+    Where,
+    Adapt,
+    Edits,
+}
+
+impl Section {
+    /// What is seldom touched starts closed, so a class and where it grows fit without scrolling.
+    pub const CLOSED_AT_FIRST: [Section; 2] = [Section::Adapt, Section::Edits];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Section::Class => "class",
+            Section::Where => "where",
+            Section::Adapt => "adapt",
+            Section::Edits => "edits",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Edit {
+    /// Opens or closes a section of the Rules column.
+    ToggleSection(Section),
     Undo,
     Redo,
     New,
@@ -341,6 +366,8 @@ pub struct View<'a> {
     pub search: &'a str,
     pub seed_text: &'a str,
     pub region: [f32; 4],
+    /// The sections of the Rules column that are closed.
+    pub collapsed: &'a HashSet<Section>,
     /// Terrain size in metres (the region sliders' range).
     pub size: [f32; 2],
     /// Instances per class id of the coarse preview.
@@ -361,6 +388,24 @@ pub struct View<'a> {
 
 fn heading<'a, Message: 'a>(label: &'a str) -> Element<'a, Message> {
     text(label).size(10).color(theme::TEXT_MUTED).into()
+}
+
+/// A card that opens and closes on its header.
+fn section<'a, Message: Clone + 'a>(
+    view: &View<'a>,
+    section: Section,
+    title: &'a str,
+    body: impl Into<Element<'a, Message>>,
+    emit: &Rc<dyn Fn(Edit) -> Message + 'a>,
+) -> Element<'a, Message> {
+    crate::uikit::components::card::view(
+        title,
+        "",
+        view.collapsed.contains(&section),
+        id::world_section(section.key()).into(),
+        container(body.into()).padding([4, 6]).into(),
+        emit(Edit::ToggleSection(section)),
+    )
 }
 
 fn card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -1033,12 +1078,13 @@ fn rules<'a, Message: Clone + 'a>(
 
     // The selected class.
     let mut class_card = Column::new().spacing(3);
+    let mut where_card = Column::new().spacing(3);
+    let mut adapt_card = Column::new().spacing(3);
     match view
         .selected
         .and_then(|i| comp.classes.get(i).map(|c| (i, c)))
     {
         None => {
-            class_card = class_card.push(heading("RULES"));
             class_card = class_card.push(
                 text("Select a class to edit where it grows.")
                     .size(10)
@@ -1046,7 +1092,6 @@ fn rules<'a, Message: Clone + 'a>(
             );
         }
         Some((index, class)) => {
-            class_card = class_card.push(heading("RULES"));
             class_card = class_card.push(text(class.id.clone()).size(12).color(theme::TEXT));
             for field in ClassField::ALL {
                 let (min, max, step) = field.range();
@@ -1069,7 +1114,6 @@ fn rules<'a, Message: Clone + 'a>(
                     move |on| emit(Edit::SetUnique(index, on))
                 },
             ));
-            class_card = class_card.push(heading("WHERE (TERMS OVER MASKS)"));
             let masks: Vec<String> = world::MASKS.iter().map(|m| (*m).to_owned()).collect();
             for (term_index, term) in class.terms.iter().enumerate() {
                 let mask_emit = emit.clone();
@@ -1077,7 +1121,7 @@ fn rules<'a, Message: Clone + 'a>(
                 if !options.contains(&term.mask) {
                     options.push(term.mask.clone());
                 }
-                class_card = class_card.push(
+                where_card = where_card.push(
                     row![
                         container(dropdown::property(
                             id::world_term(term_index, "mask"),
@@ -1101,7 +1145,7 @@ fn rules<'a, Message: Clone + 'a>(
                     .enumerate()
                 {
                     let emit = emit.clone();
-                    class_card = class_card.push(slider::property_step(
+                    where_card = where_card.push(slider::property_step(
                         id::world_term(
                             term_index,
                             ["rise0", "rise1", "fall1", "fall0"][value_index],
@@ -1114,12 +1158,11 @@ fn rules<'a, Message: Clone + 'a>(
                     ));
                 }
             }
-            class_card = class_card.push(button::compact(
+            where_card = where_card.push(button::compact(
                 id::WORLD_ADD_TERM,
                 "+ Term",
                 emit(Edit::AddTerm(index)),
             ));
-            class_card = class_card.push(heading("ADAPT (GROUND CONTEXT → INSTANCE)"));
             let sources = world::adapt_sources();
             for (adapt_index, adapt) in class.adapt.iter().enumerate() {
                 let mut targets: Vec<String> = world::ADAPT_TARGETS
@@ -1135,7 +1178,7 @@ fn rules<'a, Message: Clone + 'a>(
                 }
                 let (target_emit, mask_emit, amount_emit) =
                     (emit.clone(), emit.clone(), emit.clone());
-                class_card = class_card.push(
+                adapt_card = adapt_card.push(
                     row![
                         container(dropdown::property(
                             id::world_adapt(adapt_index, "target"),
@@ -1164,7 +1207,7 @@ fn rules<'a, Message: Clone + 'a>(
                     .spacing(3)
                     .align_y(iced::Alignment::Center),
                 );
-                class_card = class_card.push(slider::property_step(
+                adapt_card = adapt_card.push(slider::property_step(
                     id::world_adapt(adapt_index, "amount"),
                     "Amount",
                     0.0..=2.0,
@@ -1173,7 +1216,7 @@ fn rules<'a, Message: Clone + 'a>(
                     move |value| amount_emit(Edit::SetAdaptAmount(index, adapt_index, value)),
                 ));
             }
-            class_card = class_card.push(button::compact(
+            adapt_card = adapt_card.push(button::compact(
                 id::WORLD_ADD_ADAPT,
                 "+ Adapt",
                 emit(Edit::AddAdapt(index)),
@@ -1195,11 +1238,27 @@ fn rules<'a, Message: Clone + 'a>(
             );
         }
     }
-    column = column.push(card(class_card));
+    let class_selected = view.selected.is_some_and(|i| i < comp.classes.len());
+    column = column.push(section(view, Section::Class, "Class", class_card, &emit));
+    if class_selected {
+        column = column.push(section(
+            view,
+            Section::Where,
+            "Where it grows",
+            where_card,
+            &emit,
+        ));
+        column = column.push(section(
+            view,
+            Section::Adapt,
+            "How the ground changes it",
+            adapt_card,
+            &emit,
+        ));
+    }
 
     // The edit layer.
     let mut edits = Column::new().spacing(3);
-    edits = edits.push(heading("EDIT LAYER"));
     for (axis, label) in ["Region x0", "Region z0", "Region x1", "Region z1"]
         .into_iter()
         .enumerate()
@@ -1318,6 +1377,6 @@ fn rules<'a, Message: Clone + 'a>(
             OverrideOp::Remove => {}
         }
     }
-    column = column.push(card(edits));
+    column = column.push(section(view, Section::Edits, "Edit layer", edits, &emit));
     column.into()
 }

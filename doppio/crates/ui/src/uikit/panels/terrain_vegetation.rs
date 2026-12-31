@@ -18,6 +18,7 @@ use crate::uikit::theme::{self, ChipTone};
 use doppio_engine::{VegAdaptTarget, VegInfo, VegSpecies, VegTool};
 use iced::widget::{column, container, row, text};
 use iced::{Element, Length};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// The masks a species rule can name.
@@ -183,9 +184,41 @@ impl SpeciesNumber {
 }
 
 /// A change the panel asks for.
+/// The parts of the tab that open and close. The palette and the brush are always open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    Species,
+    Rules,
+    Adapt,
+    Arrangement,
+    Terrain,
+}
+
+impl Section {
+    /// What is seldom touched starts closed, so the palette and the brush fit without scrolling.
+    pub const CLOSED_AT_FIRST: [Section; 4] = [
+        Section::Rules,
+        Section::Adapt,
+        Section::Arrangement,
+        Section::Terrain,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Section::Species => "species",
+            Section::Rules => "rules",
+            Section::Adapt => "adapt",
+            Section::Arrangement => "arrangement",
+            Section::Terrain => "terrain",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Active(bool),
+    /// Opens or closes a section of the tab.
+    ToggleSection(Section),
     /// Vegetation on or off for the terrain.
     Enable(bool),
     Select(usize),
@@ -267,6 +300,8 @@ pub struct View<'a> {
     pub tool: VegTool,
     /// The species (palette indices) painted together with the selected one.
     pub also: &'a [usize],
+    /// The sections that are closed.
+    pub collapsed: &'a HashSet<Section>,
     pub radius: f32,
     pub strength: f32,
     pub spacing: f32,
@@ -300,6 +335,24 @@ fn card<'a, Message: 'a>(title: &'a str, body: Element<'a, Message>) -> Element<
         .width(Length::Fill)
         .style(theme::component_card)
         .into()
+}
+
+/// A card that opens and closes on its header.
+fn section<'a, Message: Clone + 'a>(
+    collapsed: &HashSet<Section>,
+    section: Section,
+    title: &'a str,
+    body: Element<'a, Message>,
+    toggle: Message,
+) -> Element<'a, Message> {
+    crate::uikit::components::card::view(
+        title,
+        "",
+        collapsed.contains(&section),
+        id::terrain_vegetation_section(section.key()).into(),
+        container(body).padding([5, 8]).into(),
+        toggle,
+    )
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -673,7 +726,13 @@ pub fn view<'a, Message: Clone + 'a>(
             "Remove species",
             remove_emit(Edit::RemoveSpecies),
         ));
-        content = content.push(card("Selected species", body.into()));
+        content = content.push(section(
+            view.collapsed,
+            Section::Species,
+            "Selected species",
+            body.into(),
+            emit(Edit::ToggleSection(Section::Species)),
+        ));
 
         // The built-in masks and the terrain's own (painted, or written by Terrain Path).
         let mask_options: Vec<String> = if view.masks.is_empty() {
@@ -733,7 +792,13 @@ pub fn view<'a, Message: Clone + 'a>(
             }
             rules = rules.push(block);
         }
-        content = content.push(card("Where it grows", rules.into()));
+        content = content.push(section(
+            view.collapsed,
+            Section::Rules,
+            "Where it grows",
+            rules.into(),
+            emit(Edit::ToggleSection(Section::Rules)),
+        ));
 
         // How the ground changes it.
         let scale_add_emit = emit.clone();
@@ -823,7 +888,13 @@ pub fn view<'a, Message: Clone + 'a>(
             }
             adapt = adapt.push(block);
         }
-        content = content.push(card("How the ground changes it", adapt.into()));
+        content = content.push(section(
+            view.collapsed,
+            Section::Adapt,
+            "How the ground changes it",
+            adapt.into(),
+            emit(Edit::ToggleSection(Section::Adapt)),
+        ));
     }
 
     // The procedural source.
@@ -852,7 +923,13 @@ pub fn view<'a, Message: Clone + 'a>(
         .spacing(6),
     ]
     .spacing(5);
-    content = content.push(card("Arrangement", source.into()));
+    content = content.push(section(
+        view.collapsed,
+        Section::Arrangement,
+        "Arrangement",
+        source.into(),
+        emit(Edit::ToggleSection(Section::Arrangement)),
+    ));
     // What the vegetation holds and costs, and the way to turn it off: seldom needed, so last.
     let totals = column![
         text(format!(
@@ -870,7 +947,13 @@ pub fn view<'a, Message: Clone + 'a>(
         ),
     ]
     .spacing(5);
-    content = content.push(card("Terrain", totals.into()));
+    content = content.push(section(
+        view.collapsed,
+        Section::Terrain,
+        "Terrain",
+        totals.into(),
+        emit(Edit::ToggleSection(Section::Terrain)),
+    ));
 
     if let Some(note) = view.status {
         content = content.push(status::note(note));
@@ -923,6 +1006,7 @@ mod tests {
             "terrain_vegetation.species.variant.1.remove",
             "terrain_vegetation.species.rule.0.rise0",
             "terrain_vegetation.brush.also.2",
+            "terrain_vegetation.section",
         ] {
             assert!(id::description(key).is_some(), "{key}");
         }

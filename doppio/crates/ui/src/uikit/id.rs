@@ -599,6 +599,11 @@ pub const WORLD_STATUS: UiId = UiId::fixed("world.status");
 pub const WORLD_DROP: UiId = UiId::fixed("world.composition.drop");
 pub const WORLD_GRAPH: UiId = UiId::fixed("world.composition.graph");
 pub const WORLD_BRUSH: UiId = UiId::fixed("world.rules.brush");
+
+/// The header of a section of the World Composer's Rules column that opens and closes (`class`, `where`, `adapt`, `edits`).
+pub fn world_section(section: &str) -> UiId {
+    UiId::dynamic(format!("world.section.{section}"))
+}
 pub const WORLD_BRUSH_RADIUS: UiId = UiId::fixed("world.rules.brush_radius");
 pub const PANE_TERRAIN_GENERATOR: UiId = UiId::fixed("editor.pane.terrain_generator");
 pub const PANE_TAB_TERRAIN_GENERATOR: UiId = UiId::fixed("editor.pane.tab.terrain_generator");
@@ -1208,6 +1213,11 @@ pub fn tpath_point(index: usize) -> UiId {
 /// One species row of the Terrain Vegetation palette.
 pub fn terrain_vegetation_species(index: usize) -> UiId {
     UiId::dynamic(format!("terrain_vegetation.palette.species.{index}"))
+}
+
+/// The header of a section of the Terrain Vegetation tab that opens and closes (`species`, `rules`, `adapt`...).
+pub fn terrain_vegetation_section(section: &str) -> UiId {
+    UiId::dynamic(format!("terrain_vegetation.section.{section}"))
 }
 
 /// The box that adds the `index`-th species to what the brush paints.
@@ -2629,6 +2639,11 @@ pub const CATALOG: &[UiMeta] = &[
         kind: "button",
     },
     UiMeta {
+        id: UiId::fixed("terrain_vegetation.section"),
+        description: "Terrain Vegetation: Opens or closes a section of the tab; ids use terrain_vegetation.section.<name>.",
+        kind: "card",
+    },
+    UiMeta {
         id: UiId::fixed("terrain_vegetation.brush.also"),
         description: "Terrain Vegetation: Paints this species together with the selected one, so a mixed wood is one stroke; boxes use the .N suffix.",
         kind: "list_row",
@@ -3387,6 +3402,11 @@ pub const CATALOG: &[UiMeta] = &[
         id: UiId::fixed("world.composition.material_remove"),
         description: "Removes a material binding; uses the .N suffix.",
         kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("world.section"),
+        description: "World Composer: Opens or closes a section of the Rules column; ids use world.section.<name>.",
+        kind: "card",
     },
     UiMeta {
         id: UiId::fixed("world.rules.class"),

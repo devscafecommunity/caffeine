@@ -83,6 +83,8 @@ pub(super) struct WorldGen {
     pub seed_text: String,
     pub search: String,
     pub region: [f32; 4],
+    /// The sections of the Rules column that are closed.
+    pub collapsed: std::collections::HashSet<panel::Section>,
     pub library: Vec<LibraryItem>,
     pub preview: Option<Vec<(String, u32)>>,
     pub preview_note: String,
@@ -129,6 +131,7 @@ impl WorldGen {
             problems: Vec::new(),
             search: String::new(),
             region: [0.0; 4],
+            collapsed: panel::Section::CLOSED_AT_FIRST.into_iter().collect(),
             library: Vec::new(),
             preview: None,
             preview_note: "No preview yet.".to_owned(),
@@ -248,6 +251,7 @@ impl WorldGen {
             search: &self.search,
             seed_text: &self.seed_text,
             region: self.region,
+            collapsed: &self.collapsed,
             size: self.size,
             preview: self.preview.as_deref(),
             preview_note: &self.preview_note,
@@ -709,6 +713,11 @@ impl App {
     pub(super) fn edit_world(&mut self, edit: Edit) {
         let w = &mut self.worldgen;
         match edit {
+            Edit::ToggleSection(section) => {
+                if !w.collapsed.remove(&section) {
+                    w.collapsed.insert(section);
+                }
+            }
             Edit::Undo => {
                 w.step(false);
             }

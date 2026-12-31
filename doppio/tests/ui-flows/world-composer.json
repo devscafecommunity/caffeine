@@ -111,6 +111,17 @@
     },
     {
       "action": "click",
+      "target": "id:world.section.edits",
+      "label": "open the Edit layer"
+    },
+    {
+      "action": "scroll",
+      "target": "id:world.rules.class.base",
+      "dy": -10,
+      "label": "scroll down to its brush"
+    },
+    {
+      "action": "click",
       "target": "id:world.rules.brush",
       "label": "turn the Remove brush on"
     },

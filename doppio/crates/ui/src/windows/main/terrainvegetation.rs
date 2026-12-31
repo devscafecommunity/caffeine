@@ -10,7 +10,7 @@
 use super::{App, LogLevel, PaneKind};
 use crate::uikit::asset_folders;
 use crate::uikit::panels::terrain_paint::BrushAmount;
-use crate::uikit::panels::terrain_vegetation::{Edit, RULE_MASKS};
+use crate::uikit::panels::terrain_vegetation::{Edit, Section, RULE_MASKS};
 use crate::uikit::vegetation_recipe;
 use doppio_engine::{
     BrushPreset, VegAdapt, VegAdaptTarget, VegBrush, VegInfo, VegRule, VegSpecies, VegTool,
@@ -30,6 +30,8 @@ pub(super) struct State {
     pub tool: VegTool,
     /// The species (palette indices) painted together with the selected one.
     pub also: Vec<usize>,
+    /// The sections of the tab that are closed.
+    pub collapsed: std::collections::HashSet<Section>,
     pub radius: f32,
     pub strength: f32,
     pub spacing: f32,
@@ -62,6 +64,7 @@ impl Default for State {
             selected: 0,
             tool: VegTool::Cover,
             also: Vec::new(),
+            collapsed: Section::CLOSED_AT_FIRST.into_iter().collect(),
             radius: 10.0,
             strength: 0.5,
             spacing: 0.0,
@@ -265,6 +268,12 @@ impl App {
         self.refresh_vegetation_state();
         match edit {
             Edit::Active(on) => self.set_vegetation_tool(on),
+            Edit::ToggleSection(section) => {
+                let closed = &mut self.terrain_vegetation.collapsed;
+                if !closed.remove(&section) {
+                    closed.insert(section);
+                }
+            }
             Edit::Enable(on) => {
                 let (Some(entity), Some(engine)) =
                     (self.terrain_vegetation.entity, self.engine.as_mut())

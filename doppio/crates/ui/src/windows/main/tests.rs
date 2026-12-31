@@ -18881,6 +18881,41 @@ mod terrain_vegetation {
     }
 
     #[test]
+    fn the_sections_that_are_seldom_touched_start_closed_and_open_on_a_click() {
+        use crate::uikit::panels::terrain_vegetation::Section;
+        let Some((mut harness, _id)) = scene() else {
+            return;
+        };
+        with_species(&mut harness);
+        harness.dispatch(Message::ShowTerrainVegetation);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        // The palette, the brush and the selected species are there; the rules and the seed are one click away.
+        assert!(harness.has(Id::from(id::TV_TOOL)));
+        assert!(harness.has(Id::from(id::TV_NAME)));
+        assert!(!harness.has(Id::from(id::TV_RULE_ADD)));
+        assert!(!harness.has(Id::from(id::TV_SEED)));
+        for section in Section::CLOSED_AT_FIRST {
+            assert!(harness.has(Id::from(id::terrain_vegetation_section(section.key()))));
+        }
+        harness.dispatch(Message::TerrainVegetation(Edit::ToggleSection(
+            Section::Rules,
+        )));
+        assert!(harness.has(Id::from(id::TV_RULE_ADD)));
+        assert!(!harness.has(Id::from(id::TV_SEED)));
+        harness.dispatch(Message::TerrainVegetation(Edit::ToggleSection(
+            Section::Species,
+        )));
+        assert!(!harness.has(Id::from(id::TV_NAME)));
+        // Opening and closing a section is not an edit of the scene.
+        let steps = harness.app().history.len();
+        harness.dispatch(Message::TerrainVegetation(Edit::ToggleSection(
+            Section::Rules,
+        )));
+        assert!(!harness.has(Id::from(id::TV_RULE_ADD)));
+        assert_eq!(harness.app().history.len(), steps);
+    }
+
+    #[test]
     fn planting_needs_vegetation_and_says_so() {
         let Some((mut harness, id)) = scene() else {
             return;
@@ -20317,4 +20352,20 @@ fn the_showcase_world_is_valid_and_a_few_thousand_instances() {
         assert!(preview.iter().all(|(_, n)| *n > 0), "{preview:?}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The Rules column of the World Composer opens on the class and where it grows; the rest is one click away.
+#[test]
+fn the_world_composer_keeps_seldom_used_rules_closed() {
+    use crate::uikit::panels::world_composer::{Edit, Section};
+    let mut harness = Harness::empty();
+    harness.dispatch(Message::ShowWorldComposer);
+    for section in [Section::Class, Section::Edits] {
+        assert!(harness.has(Id::from(id::world_section(section.key()))));
+    }
+    assert!(!harness.has(Id::from(id::WORLD_BRUSH)));
+    harness.dispatch(Message::WorldGen(Edit::ToggleSection(Section::Edits)));
+    assert!(harness.has(Id::from(id::WORLD_BRUSH)));
+    harness.dispatch(Message::WorldGen(Edit::ToggleSection(Section::Edits)));
+    assert!(!harness.has(Id::from(id::WORLD_BRUSH)));
 }
