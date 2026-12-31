@@ -782,6 +782,7 @@ impl App {
                 }
             },
             Edit::Place => self.place_nature(),
+            Edit::PaintOnTerrain => self.paint_nature_on_terrain(),
             Edit::AddToScatter => self.add_nature_to_scatter_plan(),
             Edit::Expose { node, param, name } => self.expose_nature_param(node, &param, name),
             Edit::Unexpose(name) => {
@@ -937,6 +938,94 @@ impl App {
     fn nature_dir(&self) -> Option<PathBuf> {
         self.asset_root_dir()
             .map(|root| asset_folders::resolve(&root, asset_folders::AssetFolder::NatureModels))
+    }
+
+    /// Paint on terrain: the model becomes a species of the terrain's palette, grown where the brush paints it. The model
+    /// is the colour and the terrain the canvas: nothing is placed here.
+    pub(super) fn paint_nature_on_terrain(&mut self) {
+        use crate::uikit::panels::terrain_vegetation::{Edit as Plants, SpeciesNumber as Number};
+        let name = self.nature.name.clone();
+        let (width, height) = match self.nature.graph.build(self.nature.quality) {
+            Ok(model) => {
+                let (lo, hi) = model.bounds();
+                ((hi[0] - lo[0]).max(hi[2] - lo[2]), hi[1] - lo[1])
+            }
+            Err(error) => {
+                self.nature.status = Some(format!("Graph: {error}"));
+                return;
+            }
+        };
+        self.export_nature();
+        self.refresh_assets();
+        let file = recipe::file_name(&nature::slug(&name), recipe::Kind::Nature);
+        let saved = self
+            .asset_root_dir()
+            .zip(self.nature_dir())
+            .filter(|(_, dir)| dir.join(&file).is_file())
+            .map(|(root, dir)| format!("{}/{file}", asset_folders::relative(&root, &dir)));
+        let Some(path) = saved else {
+            // The export says what went wrong; without a word from it, say that much.
+            if !self
+                .nature
+                .status
+                .as_ref()
+                .is_some_and(|s| s.starts_with("Could not") || s.starts_with("Graph"))
+            {
+                self.nature.status = Some(format!("{file} was not saved"));
+            }
+            return;
+        };
+        self.show_terrain_vegetation_pane();
+        if self.terrain_vegetation.entity.is_none() {
+            self.nature.status = Some(
+                "There is no terrain to paint on: add one from the Hierarchy's + menu".to_owned(),
+            );
+            return;
+        }
+        if !self.terrain_vegetation.info.is_some_and(|i| i.enabled) {
+            self.edit_terrain_vegetation(Plants::Enable(true));
+        }
+        // The same model again selects its species and bakes it anew, instead of adding a second one.
+        let palette = &self.terrain_vegetation.species;
+        match palette.iter().position(|s| s.recipe == path) {
+            Some(index) => {
+                self.edit_terrain_vegetation(Plants::Select(index));
+                self.edit_terrain_vegetation(Plants::BakeRecipe);
+            }
+            None => {
+                let before = palette.len();
+                self.edit_terrain_vegetation(Plants::AddSpecies);
+                if self.terrain_vegetation.species.len() == before {
+                    self.nature.status = self.terrain_vegetation.status.clone();
+                    return;
+                }
+                self.edit_terrain_vegetation(Plants::Name(name.clone()));
+                // A start from the model's size: plants stand a little closer than they are wide, the room is the
+                // trunk's and not the crown's, the bigger plant gets its spot first, and small things are not drawn far
+                // away.
+                let spacing = (width * 0.8).max(0.05);
+                let room = (width * 0.2).clamp(0.05, 6.0);
+                for (number, value) in [
+                    (Number::Priority, (room * 10.0).round().clamp(0.0, 100.0)),
+                    (
+                        Number::Density,
+                        (10_000.0 / (spacing * spacing))
+                            .round()
+                            .clamp(1.0, 50_000.0),
+                    ),
+                    (Number::Radius, room),
+                    (Number::Distance, (height * 40.0).round().clamp(60.0, 400.0)),
+                ] {
+                    self.edit_terrain_vegetation(Plants::Number(number, value));
+                }
+                self.edit_terrain_vegetation(Plants::Recipe(path));
+            }
+        }
+        self.edit_terrain_vegetation(Plants::Tool(doppio_engine::VegTool::Cover));
+        self.edit_terrain_vegetation(Plants::Active(true));
+        self.nature.status = Some(format!(
+            "{name} is in the terrain's palette: drag on the terrain to paint it"
+        ));
     }
 
     /// Export: the same bundle as *Place in scene* (models, materials, textures, recipes, prefab), without leaving the

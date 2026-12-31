@@ -191,6 +191,10 @@ config, or `build/plugins/`) and enabled in the Plugin Manager. Override with
 - **Nature Generator**: `caffeine-website/content/en/docs/doppio/nature-generator-guide.md` documents the separate nature tool
   (rocks, trees, plants built with a node graph: Mesh/Skeleton/Points ports, quality modes from low poly to hi-fi, your own materials and textures, `.obj` export, placement with per-part materials).
   Keep it current when that tool changes.
+- **Terrain Vegetation**: `caffeine-website/content/en/docs/doppio/terrain-vegetation-guide.md` documents painting plants on a terrain
+  (the palette as a colour picker, *Paint area* and *Clear area*, mixed strokes, **Paint on terrain** from the Nature Generator, C ABI 39).
+  Nothing places itself on a terrain: a species grows where it was painted, and whole worlds are the World Composer's. Keep it current
+  when the tab, the brush or the engine's vegetation changes.
 - **Terrain Generator**: `caffeine-website/content/en/docs/doppio/terrain-generator-guide.md` documents the terrain tool (node graph of
   field sources, modifiers, masks and erosion; presets; splat layers from slope, height and sea level; the C ABI
   v8 terrain and its limits). `reference/nerthus` (MIT) is study material only: nothing is copied from it.

@@ -66,6 +66,9 @@ struct VegetationSpecies {
     f32 maxDistance = 250.0f;
     /// The procedural source: on or off without losing anything else.
     bool procedural = true;
+    /// The procedural source grows it only where its coverage was painted (`TerrainVegetation::coverageAt`), thinner where
+    /// the paint is thinner. Off: everywhere its rules allow, as a whole world does.
+    bool painted = false;
     bool visible = true;
     /// Where it may stand: every term must hold (slope, height, curvature or a stored mask, each 0..1).
     std::vector<BiomeTerm> rules;
@@ -78,7 +81,7 @@ struct VegetationSpecies {
 
 /// The text of a species list: `species Name` starts a block; `uid`, `mesh` (repeatable), `material`, `slot_material`
 /// (repeatable), `recipe`, `recipe_hash`, `adapt` (repeatable: `scale <mask> <at 0> <at 1>` or `tint <mask> r g b r g b`),
-/// `density`, `radius`, `priority`, `scale`, `tilt`, `sink`, `tint_jitter`, `tint`, `distance`, `procedural`, `visible`
+/// `density`, `radius`, `priority`, `scale`, `tilt`, `sink`, `tint_jitter`, `tint`, `distance`, `procedural`, `painted`, `visible`
 /// and `rule` (repeatable: mask and four numbers) follow. `#` starts a comment; unknown keys are skipped.
 std::string vegetationSpeciesToText(const std::vector<VegetationSpecies>& species);
 /// Reads that text. On failure `error` names the line; `out` is left as it was.

@@ -15,12 +15,17 @@
 // stands on the ground as it is, so **sculpting re-projects the vegetation for free**, and an instance whose spot no longer
 // satisfies its species' rules is hidden, not deleted.
 //
+// A species can be **painted**: the procedural source then grows it only where a brush covered the ground. The coverage
+// is a grid of 2 m cells per species, kept only for the chunks that were painted, so it costs nothing on the rest of a
+// large world. What is stored is where the species lives, not its plants: they still come from the seed.
+//
 // Nothing overlaps: instances conflict when closer than the sum of their radii; priority decides (manual wins a tie).
 
 #include "core/Types.hpp"
 #include "math/Vec3.hpp"
 #include "terrain/vegetation/VegetationSpecies.hpp"
 
+#include <array>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -127,6 +132,28 @@ public:
     usize overrideCount() const { return m_overrides.size(); }
     std::vector<std::pair<u64, VegetationOverride>> allOverrides() const;
 
+    // --- painted coverage of the species that grow only where painted
+    static constexpr i32 kCoverCells = 16;  ///< cells along the side of a chunk (2 m each)
+    static constexpr f32 kCoverCellM = kChunkM / static_cast<f32>(kCoverCells);
+    using CoverBlock = std::array<u8, kCoverCells * kCoverCells>;
+    struct CoverEntry {
+        u32 uid = 0;
+        i32 cx = 0, cz = 0;
+        CoverBlock cells{};
+    };
+    /// The cells of a chunk (row-major, z rows), or null where nothing was painted.
+    const CoverBlock* coverBlock(u32 uid, i32 cx, i32 cz) const;
+    /// Stores a chunk's cells; null, or all zero, forgets the chunk.
+    void setCoverBlock(u32 uid, i32 cx, i32 cz, const CoverBlock* block);
+    /// One cell, by its index over the whole ground (cell `i` spans `i * kCoverCellM` to the next).
+    u8 coverCell(u32 uid, i32 cellX, i32 cellZ) const;
+    void setCoverCell(u32 uid, i32 cellX, i32 cellZ, u8 value);
+    /// 0..1 at a point (metres from the terrain's centre), smooth between cells.
+    f32 coverageAt(u32 uid, f32 x, f32 z) const;
+    bool hasCoverage(u32 uid) const;
+    /// Every stored chunk, sorted by species and chunk: for saving, undo and tests.
+    std::vector<CoverEntry> allCoverage() const;
+
     /// Moves when anything that changes what is drawn changes (species, seed, instances, overrides).
     u32 revision() const { return m_revision; }
     void touch() { ++m_revision; }
@@ -142,7 +169,7 @@ public:
     /// Everything within `radius` of a point (the chunks it touches, then filtered).
     void resolveArea(f32 x, f32 z, f32 radius, const VegetationField& field, std::vector<VegetationResolved>& out) const;
 
-    // --- the file (`.terrainveg`): `TVEG`, a version, the seed, the species text, the manual instances, the overrides, a CRC-32
+    // --- the file (`.terrainveg`): `TVEG`, a version, the seed, the species text, the manual instances, the overrides, the painted coverage (version 2), a CRC-32
     std::vector<u8> toBytes() const;
     static bool fromBytes(const u8* data, usize size, TerrainVegetation& out, std::string* error = nullptr);
     bool save(const std::string& path, std::string* error = nullptr) const;
@@ -159,6 +186,7 @@ private:
     std::unordered_map<u64, u64> m_where;                               ///< manual id -> chunk key
     usize m_manualCount = 0;
     std::unordered_map<u64, VegetationOverride> m_overrides;
+    std::unordered_map<u32, std::unordered_map<u64, CoverBlock>> m_cover;  ///< species uid -> chunk key -> cells
     u32 m_nextUid = 1;
     u64 m_idCounter = 0;
     u32 m_revision = 1;

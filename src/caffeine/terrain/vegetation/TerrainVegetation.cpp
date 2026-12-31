@@ -13,7 +13,7 @@ namespace Caffeine::Terrain {
 namespace {
 
 constexpr u32 kMagic = 0x47455654u;  // "TVEG"
-constexpr u32 kFileVersion = 1;
+constexpr u32 kFileVersion = 2;  // 2: the painted coverage
 constexpr u32 kSaltManualId = 1;
 constexpr u32 kSaltProceduralId = 2;
 
@@ -113,6 +113,7 @@ bool TerrainVegetation::removeSpecies(u32 index) {
             }
         }
     }
+    m_cover.erase(uid);
     m_species.erase(m_species.begin() + index);
     touch();
     return true;
@@ -147,7 +148,84 @@ void TerrainVegetation::setAllSpecies(std::vector<VegetationSpecies> species) {
             }
         }
     }
+    for (auto it = m_cover.begin(); it != m_cover.end();) it = indexOfUid(it->first) < 0 ? m_cover.erase(it) : std::next(it);
     touch();
+}
+
+// --------------------------------------------------------------------------------------------------------- coverage
+
+const TerrainVegetation::CoverBlock* TerrainVegetation::coverBlock(u32 uid, i32 cx, i32 cz) const {
+    const auto species = m_cover.find(uid);
+    if (species == m_cover.end()) return nullptr;
+    const auto block = species->second.find(chunkKey(cx, cz));
+    return block == species->second.end() ? nullptr : &block->second;
+}
+
+void TerrainVegetation::setCoverBlock(u32 uid, i32 cx, i32 cz, const CoverBlock* block) {
+    const bool blank = !block || std::all_of(block->begin(), block->end(), [](u8 v) { return v == 0; });
+    if (blank) {
+        const auto species = m_cover.find(uid);
+        if (species == m_cover.end() || species->second.erase(chunkKey(cx, cz)) == 0) return;
+        if (species->second.empty()) m_cover.erase(species);
+    } else {
+        m_cover[uid][chunkKey(cx, cz)] = *block;
+    }
+    touch();
+}
+
+u8 TerrainVegetation::coverCell(u32 uid, i32 cellX, i32 cellZ) const {
+    const CoverBlock* block = coverBlock(uid, cellX >> 4, cellZ >> 4);
+    return block ? (*block)[static_cast<usize>((cellZ & 15) * kCoverCells + (cellX & 15))] : 0;
+}
+
+void TerrainVegetation::setCoverCell(u32 uid, i32 cellX, i32 cellZ, u8 value) {
+    auto& blocks = m_cover[uid];
+    const u64 key = chunkKey(cellX >> 4, cellZ >> 4);
+    auto block = blocks.find(key);
+    if (block == blocks.end()) {
+        if (value == 0) {
+            if (blocks.empty()) m_cover.erase(uid);
+            return;
+        }
+        block = blocks.emplace(key, CoverBlock{}).first;
+    }
+    u8& cell = block->second[static_cast<usize>((cellZ & 15) * kCoverCells + (cellX & 15))];
+    if (cell == value) return;
+    cell = value;
+    touch();
+}
+
+f32 TerrainVegetation::coverageAt(u32 uid, f32 x, f32 z) const {
+    const auto species = m_cover.find(uid);
+    if (species == m_cover.end()) return 0.0f;
+    const auto& blocks = species->second;
+    // Cell centres are the samples; between them the value is blended, so an edge is soft, not a staircase.
+    const f32 fx = x / kCoverCellM - 0.5f, fz = z / kCoverCellM - 0.5f;
+    const i32 ix = static_cast<i32>(std::floor(fx)), iz = static_cast<i32>(std::floor(fz));
+    const f32 tx = fx - static_cast<f32>(ix), tz = fz - static_cast<f32>(iz);
+    const auto cell = [&blocks](i32 cellX, i32 cellZ) {
+        const auto block = blocks.find(chunkKey(cellX >> 4, cellZ >> 4));
+        return block == blocks.end() ? 0.0f : static_cast<f32>(block->second[static_cast<usize>((cellZ & 15) * kCoverCells + (cellX & 15))]) / 255.0f;
+    };
+    const f32 near = cell(ix, iz) * (1.0f - tx) + cell(ix + 1, iz) * tx;
+    const f32 far = cell(ix, iz + 1) * (1.0f - tx) + cell(ix + 1, iz + 1) * tx;
+    return near * (1.0f - tz) + far * tz;
+}
+
+bool TerrainVegetation::hasCoverage(u32 uid) const { return m_cover.count(uid) != 0; }
+
+std::vector<TerrainVegetation::CoverEntry> TerrainVegetation::allCoverage() const {
+    std::vector<CoverEntry> all;
+    for (const auto& species : m_cover) {
+        for (const auto& block : species.second) {
+            all.push_back({species.first, static_cast<i32>(static_cast<u32>(block.first)), static_cast<i32>(static_cast<u32>(block.first >> 32)), block.second});
+        }
+    }
+    std::sort(all.begin(), all.end(), [](const CoverEntry& a, const CoverEntry& b) {
+        if (a.uid != b.uid) return a.uid < b.uid;
+        return a.cz != b.cz ? a.cz < b.cz : a.cx < b.cx;
+    });
+    return all;
 }
 
 void TerrainVegetation::setSeed(u64 seed) {
@@ -335,6 +413,7 @@ void TerrainVegetation::resolveChunk(i32 cx, i32 cz, const VegetationField& fiel
         std::vector<Scatter::ScatterClass> classes;
         for (const VegetationSpecies& s : m_species) {
             if (!s.procedural || !s.visible || s.meshes.empty() || s.densityPerHa <= 0.0f) continue;
+            if (s.painted && !hasCoverage(s.uid)) continue;  // nothing painted yet: nothing grows
             Scatter::ScatterClass c;
             c.id = s.uid;
             c.priority = s.priority;
@@ -355,7 +434,9 @@ void TerrainVegetation::resolveChunk(i32 cx, i32 cz, const VegetationField& fiel
             scatterField.normal = field.normal ? field.normal : [](f32, f32) { return Vec3(0.0f, 1.0f, 0.0f); };
             scatterField.density = [&](u32 uid, f32 x, f32 z) {
                 const i32 index = indexOfUid(uid);
-                return index < 0 || !field.density ? 1.0f : field.density(static_cast<u32>(index), x, z);
+                if (index < 0) return 1.0f;
+                const f32 suits = field.density ? field.density(static_cast<u32>(index), x, z) : 1.0f;
+                return suits > 0.0f && m_species[static_cast<usize>(index)].painted ? suits * coverageAt(uid, x, z) : suits;
             };
             for (const Scatter::Instance& inst : Scatter::scatterChunk(m_seed, cx, cz, kChunkM, classes, scatterField)) {
                 const i32 index = indexOfUid(inst.classId);
@@ -462,6 +543,14 @@ std::vector<u8> TerrainVegetation::toBytes() const {
         putF(out, o.dz);
         out.insert(out.end(), o.tint, o.tint + 3);
     }
+    const std::vector<CoverEntry> cover = allCoverage();
+    put32(out, static_cast<u32>(cover.size()));
+    for (const CoverEntry& entry : cover) {
+        put32(out, entry.uid);
+        put32(out, static_cast<u32>(entry.cx));
+        put32(out, static_cast<u32>(entry.cz));
+        out.insert(out.end(), entry.cells.begin(), entry.cells.end());
+    }
     put32(out, IO::crc32(out.data(), out.size()));
     return out;
 }
@@ -474,7 +563,8 @@ bool TerrainVegetation::fromBytes(const u8* data, usize size, TerrainVegetation&
     if (size < 12) return fail("the file is too short to be a vegetation file");
     Reader head{data, data + size};
     if (head.u32v() != kMagic) return fail("not a vegetation file (the signature is wrong)");
-    if (head.u32v() > kFileVersion) return fail("the vegetation file is from a newer version");
+    const u32 version = head.u32v();
+    if (version > kFileVersion) return fail("the vegetation file is from a newer version");
     const u32 stored = static_cast<u32>(data[size - 4]) | (static_cast<u32>(data[size - 3]) << 8) | (static_cast<u32>(data[size - 2]) << 16) |
                        (static_cast<u32>(data[size - 1]) << 24);
     if (IO::crc32(data, size - 4) != stored) return fail("the vegetation file is damaged (the checksum does not match)");
@@ -523,6 +613,15 @@ bool TerrainVegetation::fromBytes(const u8* data, usize size, TerrainVegetation&
         o.dz = r.f32v();
         for (u8& t : o.tint) t = r.u8v();
         if (r.ok) veg.setOverride(id, o);
+    }
+    const u32 coverCount = version >= 2 ? r.u32v() : 0;
+    if (!r.ok || static_cast<u64>(coverCount) * (12ull + sizeof(CoverBlock)) > static_cast<u64>(r.end - r.p)) return fail("the vegetation file is truncated");
+    for (u32 n = 0; n < coverCount; ++n) {
+        const u32 uid = r.u32v();
+        const i32 cx = static_cast<i32>(r.u32v()), cz = static_cast<i32>(r.u32v());
+        CoverBlock cells;
+        for (u8& cell : cells) cell = r.u8v();
+        if (r.ok) veg.setCoverBlock(uid, cx, cz, &cells);
     }
     if (!r.ok || r.p != r.end) return fail("the vegetation file is truncated or has extra bytes");
     veg.m_revision = 1;

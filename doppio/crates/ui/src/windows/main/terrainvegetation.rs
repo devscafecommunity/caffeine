@@ -1,9 +1,9 @@
 //! Editor side of the **Terrain Vegetation** pane (terrain editing roadmap, phase 3): the species palette of a terrain, the
 //! vegetation brush and the procedural source.
 //!
-//! Vegetation is terrain data, not entities: a palette of species (`doppio_engine::VegSpecies`) and two stacking sources,
-//! the procedural one (every species with a density grows by itself, deterministic for the seed) and the manual one
-//! (what the brush places). The palette is edited through the engine (`veg_species_apply`), every edit is one engine record
+//! Vegetation is terrain data, not entities: a palette of species (`doppio_engine::VegSpecies`) that the brush paints on
+//! the ground like colours. The paint says where a species lives; the engine arranges its plants there from the seed, with
+//! the room each needs. Single plants can still be placed and edited by hand. The palette is edited through the engine (`veg_species_apply`), every edit is one engine record
 //! and one undo step (a slider drag folds into one), and the brush is a stroke on the same mouse path as sculpting and
 //! painting (`terraineditor.rs`). Every change arrives as an [`Edit`] message, so an agent can do what the mouse can.
 
@@ -28,6 +28,8 @@ pub(super) struct State {
     pub species: Vec<VegSpecies>,
     pub selected: usize,
     pub tool: VegTool,
+    /// The species (palette indices) painted together with the selected one.
+    pub also: Vec<usize>,
     pub radius: f32,
     pub strength: f32,
     pub spacing: f32,
@@ -58,7 +60,8 @@ impl Default for State {
             info: None,
             species: Vec::new(),
             selected: 0,
-            tool: VegTool::Paint,
+            tool: VegTool::Cover,
+            also: Vec::new(),
             radius: 10.0,
             strength: 0.5,
             spacing: 0.0,
@@ -112,6 +115,8 @@ impl App {
         if state.only >= state.species.len() as i32 {
             state.only = -1;
         }
+        let count = state.species.len();
+        state.also.retain(|index| *index < count);
     }
 
     pub(super) fn show_terrain_vegetation_pane(&mut self) {
@@ -236,8 +241,10 @@ impl App {
     }
 
     fn new_species(name: String) -> VegSpecies {
+        // A new species places nothing by itself: it grows where the brush paints it.
         VegSpecies {
             name,
+            painted: true,
             ..VegSpecies::default()
         }
     }
@@ -388,6 +395,10 @@ impl App {
             Edit::Procedural(on) => {
                 self.edit_selected_species("Edit species", "procedural", |s| s.procedural = on)
             }
+            Edit::Painted(on) => self.edit_selected_species("Edit species", "painted", |s| {
+                s.painted = on;
+                s.procedural |= on;
+            }),
             Edit::Visible(on) => {
                 self.edit_selected_species("Edit species", "visible", |s| s.visible = on)
             }
@@ -549,6 +560,13 @@ impl App {
                 );
             }
             Edit::Tool(tool) => self.terrain_vegetation.tool = tool,
+            Edit::Also(index, on) => {
+                let state = &mut self.terrain_vegetation;
+                state.also.retain(|other| *other != index);
+                if on && index < state.species.len() {
+                    state.also.push(index);
+                }
+            }
             Edit::Brush(amount, value) => {
                 let range = amount.range();
                 let value = value.clamp(*range.start(), *range.end());
@@ -805,6 +823,8 @@ impl App {
             tool = match tool {
                 VegTool::Paint => VegTool::Erase,
                 VegTool::Erase => VegTool::Paint,
+                VegTool::Cover => VegTool::Uncover,
+                VegTool::Uncover => VegTool::Cover,
                 other => other,
             };
         }
@@ -812,6 +832,12 @@ impl App {
             shape,
             tool,
             species: state.selected as u32,
+            also: state
+                .also
+                .iter()
+                .filter(|index| **index != state.selected)
+                .map(|index| *index as u32)
+                .collect(),
             only_species: state.only,
             per_100m2: state.per_100m2,
             amount: state.amount,

@@ -12,6 +12,8 @@
 //   Scale, Rotate, Tint   change what is under it
 //   Replace  swaps one species for another (a procedural instance becomes a manual one of the new species)
 //   Thin     removes a share of what is under it, evenly
+//   Cover    paints where a species lives (its coverage): the procedural source then grows it there, nothing overlapping
+//   Uncover  takes the coverage away again
 // Every decision is a hash of the stroke's seed and the stamp, so the same path gives the same result at any sampling rate.
 
 #include "ecs/TerrainComponents.hpp"
@@ -20,21 +22,25 @@
 #include "terrain/edit/TerrainStroke.hpp"
 #include "terrain/vegetation/TerrainVegetation.hpp"
 
+#include <array>
+#include <map>
 #include <unordered_map>
 #include <vector>
 
 namespace Caffeine::Terrain {
 
-enum class VegetationTool : u8 { Paint, Erase, Scale, Rotate, Tint, Replace, Thin };
+enum class VegetationTool : u8 { Paint, Erase, Scale, Rotate, Tint, Replace, Thin, Cover, Uncover };
 
 struct VegetationBrush {
     /// Radius, strength (the share of what is under a stamp that an erase, thin or tint takes), spacing, falloff, stamp
     /// picture, jitter, symmetry, seed and protection. `mode` of this struct is not used.
     StrokeBrush shape;
     VegetationTool tool = VegetationTool::Paint;
-    /// Paint, Replace: the species placed (palette index).
+    /// Paint, Replace, Cover: the species placed (palette index).
     u32 species = 0;
-    /// Erase, Scale, Rotate, Tint, Thin, Replace: act only on this species (palette index); -1 acts on all.
+    /// Cover: more species (palette indices) covered by the same stroke, so a mixed wood is one drag.
+    std::vector<u32> alsoSpecies;
+    /// Erase, Scale, Rotate, Tint, Thin, Replace, Uncover: act only on this species (palette index); -1 acts on all.
     i32 onlySpecies = -1;
     /// Paint: candidate instances per 100 m2 per stamp at full weight.
     f32 per100m2 = 2.0f;
@@ -52,6 +58,14 @@ struct VegManualChange {
     VegetationInstance before, after;
 };
 
+/// The painted coverage of a species in one chunk.
+struct VegCoverChange {
+    u32 uid = 0;
+    i32 cx = 0, cz = 0;
+    bool hasBefore = false, hasAfter = false;
+    TerrainVegetation::CoverBlock before{}, after{};
+};
+
 struct VegOverrideChange {
     u64 id = 0;
     bool hasBefore = false, hasAfter = false;
@@ -62,6 +76,7 @@ struct VegOverrideChange {
 struct VegetationRecord {
     std::vector<VegManualChange> manual;
     std::vector<VegOverrideChange> overrides;
+    std::vector<VegCoverChange> cover;
     // Palette-level changes (bake, species edits, reseed): the state before and after.
     bool speciesChanged = false;
     std::string speciesBefore, speciesAfter;
@@ -74,7 +89,7 @@ struct VegetationRecord {
     bool hasChunks = false;
     i32 minChunkX = 0, minChunkZ = 0, maxChunkX = 0, maxChunkZ = 0;
 
-    bool empty() const { return manual.empty() && overrides.empty() && !speciesChanged && !seedChanged && !proceduralChanged; }
+    bool empty() const { return manual.empty() && overrides.empty() && cover.empty() && !speciesChanged && !seedChanged && !proceduralChanged; }
     usize bytes() const;
     /// A change of species, seed or the procedural switch moves every chunk.
     bool wholeTerrain() const { return speciesChanged || seedChanged || proceduralChanged; }
@@ -91,6 +106,9 @@ public:
     /// Extends the path to `point` and lays the stamps that fall on the new stretch. Returns how many.
     u32 addPoint(const StrokePoint& point);
     u32 stamps() const { return m_stamps; }
+    VegetationTool tool() const { return m_brush.tool; }
+    /// Cover: one more species for the stamps still to come.
+    void alsoCover(u32 speciesIndex);
     void setMasks(const TerrainMasks* masks) { m_masks = masks; }
     VegetationRecord finish();
 
@@ -99,6 +117,14 @@ private:
     void applyStamp(const StampParams& params, u32 stampNumber);
     void touchManual(u64 id);
     void touchOverride(u64 id);
+    /// What a stroke did to a chunk of coverage: the cells before it, and how far it moved each (kept as a real number, so
+    /// a soft brush adds up over many stamps instead of rounding to nothing).
+    struct CoverTouch {
+        bool had = false;
+        TerrainVegetation::CoverBlock before{};
+        std::array<f32, TerrainVegetation::kCoverCells * TerrainVegetation::kCoverCells> moved{};
+    };
+    CoverTouch& touchCover(u32 uid, i32 cx, i32 cz);
     VegetationOverride overrideOf(u64 id) const;
 
     TerrainVegetation& m_veg;
@@ -110,6 +136,7 @@ private:
     const TerrainMasks* m_masks = nullptr;
     std::unordered_map<u64, std::pair<bool, VegetationInstance>> m_manualBefore;
     std::unordered_map<u64, std::pair<bool, VegetationOverride>> m_overrideBefore;
+    std::map<std::pair<u32, u64>, CoverTouch> m_coverTouched;
     bool m_hasLast = false;
     f64 m_lastX = 0.0, m_lastZ = 0.0;
     f32 m_lastPressure = 1.0f;

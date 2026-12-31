@@ -25,11 +25,11 @@ pub const EXAMPLES: &[ExampleInfo] = &[
     ExampleInfo {
     key: "forest",
     name: "Forest",
-    description: "The forest benchmark, built in front of you: hills, a footpath, a clearing, eleven species and four \
-                  cameras.",
+    description: "The forest benchmark, built in front of you: half a kilometre of hills, a footpath, a clearing, \
+                  fourteen species painted on the ground with the vegetation brush, and five cameras.",
     systems: "Terrain Generator · Material Generator · Terrain Paint · Terrain Path · Nature Generator · Terrain Vegetation · Sky · Lights · \
               Performance · Color Grading · Cameras",
-    version: 23,
+    version: 24,
     },
     ExampleInfo {
         key: "light_room",

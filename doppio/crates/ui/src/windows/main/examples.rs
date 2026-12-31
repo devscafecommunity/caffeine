@@ -277,7 +277,8 @@ fn save_the_scene() -> Step {
 
 // ------------------------------------------------------------------ Forest
 
-const SIZE_M: f32 = 256.0;
+/// Half a kilometre a side: room to paint a wood and leave ground open.
+const SIZE_M: f32 = 512.0;
 
 /// Where the footpath runs: its x at a z, metres from the middle.
 fn trail_x(z: f32) -> f32 {
@@ -753,7 +754,78 @@ fn forest_plants() -> Vec<Step> {
             }),
         );
     }
+    // Nothing grows yet: a species lives where the brush paints it. The wood stops short of the east side, which stays
+    // open ground with grass and stones only.
+    steps.push(paint_plants(
+        "paint the wood over the hills",
+        &[Home::Forest, Home::Drifts],
+        80.0,
+        true,
+    ));
+    steps.push(paint_plants(
+        "paint the grass and the stones everywhere",
+        &[Home::Everywhere, Home::Clearing],
+        SIZE_M * 0.5 - 16.0,
+        false,
+    ));
     steps
+}
+
+/// Covers the terrain with every species of these homes in one set of strokes, as the Terrain Vegetation brush does:
+/// sweeps from the west side to `east`, one beside the other.
+fn paint_plants(label: &str, homes: &'static [Home], east: f32, open_beyond: bool) -> Step {
+    use terrain_paint::BrushAmount;
+    use terrain_vegetation::Edit;
+    const RADIUS: f32 = 80.0;
+    let members: Vec<usize> = (0..PLANTS.len())
+        .filter(|k| homes.contains(&PLANTS[*k].home))
+        .collect();
+    let half = SIZE_M * 0.5;
+    let mut acts = vec![
+        plants(Edit::Tool(doppio_engine::VegTool::Cover)),
+        plants(Edit::Select(members[0])),
+        plants(Edit::Brush(BrushAmount::Radius, RADIUS)),
+        plants(Edit::Brush(BrushAmount::Strength, 1.0)),
+    ];
+    // The others are laid down by the same strokes.
+    acts.extend(members[1..].iter().map(|k| plants(Edit::Also(*k, true))));
+    let rows = (SIZE_M / RADIUS).ceil() as i32;
+    for row in 0..=rows {
+        let z = (-half + row as f32 * RADIUS).min(half);
+        let stops = ((east + half) / (RADIUS * 0.5)).ceil() as i32;
+        acts.push(send(Message::TerrainVegetationStroke {
+            terrain: None,
+            points: (0..=stops)
+                .map(|k| {
+                    let x = (-half + k as f32 * RADIUS * 0.5).min(east);
+                    [x as f64, 0.0, z as f64]
+                })
+                .collect(),
+        }));
+    }
+    acts.extend(members[1..].iter().map(|k| plants(Edit::Also(*k, false))));
+    step(label, acts).expect(move |app| {
+        let (engine, terrain) = app
+            .engine
+            .as_ref()
+            .zip(app.terrain_vegetation.entity)
+            .ok_or("there is no terrain")?;
+        for index in &members {
+            let painted = |x: f32, z: f32| {
+                engine
+                    .veg_coverage(terrain, *index as u32, x + half, z + half)
+                    .unwrap_or(0.0)
+            };
+            let name = PLANTS[*index].name;
+            if painted(0.0, 0.0) < 0.95 || painted(-half + 20.0, half - 20.0) < 0.95 {
+                return Err(format!("the {name} was not painted over the hills"));
+            }
+            if open_beyond && painted(half - 30.0, 0.0) > 0.0 {
+                return Err(format!("the {name} was painted on the open side"));
+            }
+        }
+        Ok(())
+    })
 }
 
 /// The recipe the Nature Generator saved for a preset, as the asset list names it.
@@ -957,7 +1029,7 @@ fn forest() -> Vec<Step> {
         path(Path::WriteMask(true)),
         path(Path::MaskName("path".to_owned())),
     ];
-    acts.extend((-6..=6).map(|i| {
+    acts.extend((-12..=12).map(|i| {
         let z = i as f32 * 20.0;
         path(Path::AddPoint {
             world: [trail_x(z) as f64, 0.0, z as f64],
@@ -1033,6 +1105,8 @@ fn forest() -> Vec<Step> {
         ],
     ));
     steps.push(camera("Camera · Canopy", -70.0, -100.0, 34.0, 0.55, 0.28));
+    // From the open side, along the line where the brush stopped.
+    steps.push(camera("Camera · Edge", 178.0, -210.0, 7.0, 0.0, 0.1));
     steps.push(camera(
         "Camera · Undergrowth",
         trail_x(8.0),

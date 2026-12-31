@@ -34,7 +34,7 @@ bool VegetationSpecies::operator==(const VegetationSpecies& other) const {
         densityPerHa != other.densityPerHa || radius != other.radius || priority != other.priority || minScale != other.minScale ||
         maxScale != other.maxScale || tilt != other.tilt || sinkM != other.sinkM || tintJitter != other.tintJitter ||
         tint[0] != other.tint[0] || tint[1] != other.tint[1] || tint[2] != other.tint[2] || maxDistance != other.maxDistance ||
-        procedural != other.procedural || visible != other.visible || rules.size() != other.rules.size()) {
+        procedural != other.procedural || painted != other.painted || visible != other.visible || rules.size() != other.rules.size()) {
         return false;
     }
     for (usize i = 0; i < rules.size(); ++i) {
@@ -68,6 +68,7 @@ std::string vegetationSpeciesToText(const std::vector<VegetationSpecies>& list) 
         out << "  tint " << num(s.tint[0]) << " " << num(s.tint[1]) << " " << num(s.tint[2]) << "\n";
         out << "  distance " << num(s.maxDistance) << "\n";
         out << "  procedural " << (s.procedural ? 1 : 0) << "\n";
+        if (s.painted) out << "  painted 1\n";
         out << "  visible " << (s.visible ? 1 : 0) << "\n";
         for (const VegetationAdapt& a : s.adapt) {
             if (a.target == 0) {
@@ -173,10 +174,10 @@ bool vegetationSpeciesFromText(const std::string& text, std::vector<VegetationSp
         } else if (key == "distance") {
             if (!number(s.maxDistance, "a number of metres")) return false;
             s.maxDistance = std::max(s.maxDistance, 1.0f);
-        } else if (key == "procedural" || key == "visible") {
+        } else if (key == "procedural" || key == "visible" || key == "painted") {
             int value = 0;
             if (!(words >> value)) return fail("`" + key + "` needs 0 or 1");
-            (key == "procedural" ? s.procedural : s.visible) = value != 0;
+            (key == "procedural" ? s.procedural : key == "painted" ? s.painted : s.visible) = value != 0;
         } else if (key == "rule") {
             BiomeTerm term;
             if (!(words >> term.mask >> term.rise0 >> term.rise1 >> term.fall1 >> term.fall0)) {

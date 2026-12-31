@@ -18277,6 +18277,36 @@ mod example_projects;
 mod forest_benchmark;
 mod leaf_grid;
 
+/// Paints the selected species over the whole terrain, as one dab of a very wide brush, and leaves the brush on the tool
+/// that places single plants.
+pub(super) fn paint_species_everywhere(harness: &mut Harness) {
+    use crate::uikit::panels::terrain_paint::BrushAmount;
+    use crate::uikit::panels::terrain_vegetation::Edit;
+    use doppio_engine::VegTool;
+    let (radius, strength) = {
+        let state = &harness.app().terrain_vegetation;
+        (state.radius, state.strength)
+    };
+    for edit in [
+        Edit::Tool(VegTool::Cover),
+        Edit::Brush(BrushAmount::Radius, 500.0),
+        Edit::Brush(BrushAmount::Strength, 1.0),
+    ] {
+        harness.dispatch(Message::TerrainVegetation(edit));
+    }
+    harness.dispatch(Message::TerrainVegetationStroke {
+        terrain: None,
+        points: vec![[0.0, 0.0, 0.0]],
+    });
+    for edit in [
+        Edit::Brush(BrushAmount::Radius, radius),
+        Edit::Brush(BrushAmount::Strength, strength),
+        Edit::Tool(VegTool::Paint),
+    ] {
+        harness.dispatch(Message::TerrainVegetation(edit));
+    }
+}
+
 mod terrain_vegetation {
     use super::*;
     use crate::uikit::panels::terrain_paint::{BrushAmount, RuleCorner};
@@ -18349,7 +18379,7 @@ mod terrain_vegetation {
             .map_or(0, |(_, total)| total)
     }
 
-    /// Vegetation on and two species: a pine that grows by itself and a rock that is only ever placed by hand.
+    /// Vegetation on and two species: a pine painted over the whole terrain and a rock that is only ever placed by hand.
     fn with_species(harness: &mut Harness) {
         harness.dispatch(Message::TerrainVegetation(Edit::Enable(true)));
         harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
@@ -18359,6 +18389,7 @@ mod terrain_vegetation {
             density_per_ha: 300.0,
             radius_m: 2.0,
         }));
+        paint_species_everywhere(harness);
         harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
             name: "Rock".to_owned(),
             meshes: vec!["Meshes/rock.obj".to_owned()],
@@ -18408,7 +18439,86 @@ mod terrain_vegetation {
     }
 
     #[test]
-    fn a_species_grows_by_itself_and_one_that_is_hidden_does_not() {
+    fn a_new_species_places_nothing_until_it_is_painted_and_one_stroke_takes_two() {
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        harness.dispatch(Message::ShowTerrainVegetation);
+        assert_eq!(harness.app().terrain_vegetation.tool, VegTool::Cover);
+        harness.dispatch(Message::TerrainVegetation(Edit::Enable(true)));
+        for (name, density_per_ha, radius_m) in [("Oak", 300.0, 2.0), ("Fern", 3000.0, 0.3)] {
+            harness.dispatch(Message::TerrainVegetation(Edit::AddSpeciesWith {
+                name: name.to_owned(),
+                meshes: vec!["Meshes/pine.obj".to_owned()],
+                tint: [1.0; 3],
+                density_per_ha,
+                radius_m,
+            }));
+        }
+        let species = &harness.app().terrain_vegetation.species;
+        assert!(species.iter().all(|s| s.painted && s.procedural));
+        assert_eq!(nearby(&harness, id, 400.0), 0, "nothing places itself");
+
+        // The oak alone, in a band along x.
+        let band = |harness: &mut Harness, z: f64| {
+            harness.dispatch(Message::TerrainVegetationStroke {
+                terrain: None,
+                points: vec![[-40.0, 0.0, z], [40.0, 0.0, z]],
+            });
+        };
+        let count = |harness: &Harness, species: u32| {
+            let engine = harness.app().engine.as_ref().unwrap();
+            let (plants, total) = engine.veg_instances(id, 0.0, 0.0, 400.0, 20000).unwrap();
+            assert_eq!(plants.len(), total as usize);
+            for plant in &plants {
+                assert!(!plant.manual);
+                assert!(plant.position[0].abs() < 52.0, "{:?}", plant.position);
+            }
+            plants.iter().filter(|p| p.species == species).count()
+        };
+        // The bigger plant gets its spot first: with the same priority the many ferns would take most of the oaks' room.
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Number(
+            SpeciesNumber::Priority,
+            5.0,
+        )));
+        let steps = harness.app().history.len();
+        band(&mut harness, -60.0);
+        assert_eq!(harness.app().history.len(), steps + 1);
+        let oaks = count(&harness, 0);
+        assert!(oaks > 10, "{oaks} oaks in the band");
+        assert_eq!(count(&harness, 1), 0);
+        assert_eq!(info(&harness, id).manual_instances, 0);
+        harness.dispatch(Message::Undo);
+        assert_eq!(nearby(&harness, id, 400.0), 0);
+        harness.dispatch(Message::Redo);
+        assert_eq!(count(&harness, 0), oaks);
+
+        // Both in one stroke, in another band.
+        harness.dispatch(Message::TerrainVegetation(Edit::Also(1, true)));
+        assert_eq!(harness.app().terrain_vegetation.also, vec![1]);
+        band(&mut harness, 60.0);
+        let (more_oaks, ferns) = (count(&harness, 0), count(&harness, 1));
+        assert!(more_oaks > oaks + 10, "{oaks} -> {more_oaks} oaks");
+        assert!(ferns > 100, "{ferns} ferns");
+        harness.dispatch(Message::TerrainVegetation(Edit::Also(1, false)));
+        assert!(harness.app().terrain_vegetation.also.is_empty());
+
+        // Clearing the ferns leaves the oaks; a species set to cover the terrain by itself does, and can be painted again.
+        harness.dispatch(Message::TerrainVegetation(Edit::Tool(VegTool::Uncover)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Only(1)));
+        band(&mut harness, 60.0);
+        assert_eq!(count(&harness, 1), 0);
+        assert!(count(&harness, 0) >= more_oaks);
+        harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        harness.dispatch(Message::TerrainVegetation(Edit::Painted(false)));
+        assert!(nearby(&harness, id, 400.0) > 500, "it covers the terrain");
+        harness.dispatch(Message::TerrainVegetation(Edit::Painted(true)));
+        assert!(nearby(&harness, id, 400.0) < 300);
+    }
+
+    #[test]
+    fn a_painted_species_grows_and_one_that_is_hidden_does_not() {
         let Some((mut harness, id)) = scene() else {
             return;
         };
@@ -18423,7 +18533,7 @@ mod terrain_vegetation {
             "the new species is selected"
         );
         let grown = nearby(&harness, id, 400.0);
-        assert!(grown > 500, "{grown} pines grow by themselves");
+        assert!(grown > 500, "{grown} pines grow in the paint");
 
         harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
         harness.dispatch(Message::TerrainVegetation(Edit::Visible(false)));
@@ -18705,6 +18815,62 @@ mod terrain_vegetation {
     }
 
     #[test]
+    fn a_model_of_the_nature_generator_is_painted_on_the_terrain() {
+        use crate::uikit::panels::nature_generator::Edit as Nature;
+        let Some((mut harness, id)) = scene() else {
+            return;
+        };
+        let _root = project(&mut harness, "veg-nature");
+        let presets = &harness.app.nature.presets;
+        let shrub = presets.iter().position(|p| p.name == "Shrub").unwrap();
+        harness.dispatch(Message::NatureGen(Nature::ApplyPreset(shrub)));
+        harness.dispatch(Message::NatureGen(Nature::PaintOnTerrain));
+        let state = &harness.app().terrain_vegetation;
+        assert!(
+            state.info.is_some_and(|i| i.enabled),
+            "{:?} {:?}",
+            harness.app().nature.status,
+            state.status
+        );
+        assert_eq!(state.species.len(), 1, "{:?}", harness.app().nature.status);
+        let species = &state.species[0];
+        assert_eq!(species.name, "Shrub");
+        assert!(species.painted && species.procedural);
+        assert!(!species.meshes.is_empty(), "{:?}", state.status);
+        assert!(
+            species.recipe.ends_with("shrub.generator.nature"),
+            "{}",
+            species.recipe
+        );
+        // Its numbers come from the model's size: a shrub is not a tree and not a blade of grass.
+        assert!(
+            (200.0..20_000.0).contains(&species.density_per_ha),
+            "{}",
+            species.density_per_ha
+        );
+        assert!(
+            (0.1..1.5).contains(&species.radius_m),
+            "{}",
+            species.radius_m
+        );
+        assert!(state.active, "the brush is on");
+        assert_eq!(state.tool, VegTool::Cover);
+        assert_eq!(nearby(&harness, id, 400.0), 0, "nothing was placed");
+
+        harness.dispatch(Message::TerrainVegetationStroke {
+            terrain: None,
+            points: vec![[-20.0, 0.0, 0.0], [20.0, 0.0, 0.0]],
+        });
+        let painted = nearby(&harness, id, 400.0);
+        assert!(painted > 10, "{painted} shrubs where the brush went");
+
+        // The same model again is the same species, baked anew: not a second one.
+        harness.dispatch(Message::NatureGen(Nature::PaintOnTerrain));
+        assert_eq!(harness.app().terrain_vegetation.species.len(), 1);
+        assert_eq!(nearby(&harness, id, 400.0), painted);
+    }
+
+    #[test]
     fn planting_needs_vegetation_and_says_so() {
         let Some((mut harness, id)) = scene() else {
             return;
@@ -18849,6 +19015,7 @@ mod terrain_vegetation {
             radius_m: 2.0,
         }));
         harness.dispatch(Message::TerrainVegetation(Edit::Select(0)));
+        paint_species_everywhere(&mut harness);
         let ids = |harness: &Harness| -> Vec<u64> {
             let mut list: Vec<u64> = harness
                 .app()

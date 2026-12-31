@@ -681,6 +681,145 @@ TEST_CASE("Vegetation - editing a species reaches every instance, and removing o
 
 // ------------------------------------------------------------------------------------------------------------ file
 
+namespace {
+
+VegetationBrush coverBrush(u32 species, f32 radius = 10.0f) {
+    VegetationBrush brush = paintBrush(species, radius);
+    brush.tool = VegetationTool::Cover;
+    return brush;
+}
+
+VegetationSpecies painted(VegetationSpecies species) {
+    species.painted = true;
+    return species;
+}
+
+}  // namespace
+
+TEST_CASE("Painted vegetation - a species grows only where the brush covered the ground, nothing overlapping, and it undoes", "[terrain][vegetation][cover]") {
+    TerrainVegetation veg;
+    veg.addSpecies(painted(tree("Oak", 400.0f, 2.0f, 1)));
+    const u32 uid = veg.species()[0].uid;
+    REQUIRE(resolveAll(veg, flatField()).empty());  // it does not place itself
+
+    const VegetationRecord record = run(veg, coverBrush(0), {{0.0, 0.0}, {40.0, 0.0}}, flatField());
+    REQUIRE_FALSE(record.empty());
+    REQUIRE(record.hasChunks);
+    REQUIRE(veg.manualCount() == 0);  // where it lives is stored, not its plants
+    REQUIRE(veg.coverageAt(uid, 20.0f, 0.0f) == Approx(1.0f));
+    REQUIRE(veg.coverageAt(uid, 20.0f, 30.0f) == 0.0f);
+    const auto grown = resolveAll(veg, flatField());
+    // 400 a hectare over the 20 m band of 40 m and its two round ends: about 45, less those that had no room.
+    REQUIRE(grown.size() > 15);
+    REQUIRE(grown.size() < 70);
+    for (const VegetationResolved& r : grown) {
+        REQUIRE(r.x > -12.0f);
+        REQUIRE(r.x < 52.0f);
+        REQUIRE(std::fabs(r.z) < 12.0f);
+        REQUIRE_FALSE(r.manual);
+    }
+    for (usize a = 0; a < grown.size(); ++a) {
+        for (usize b = a + 1; b < grown.size(); ++b) {
+            const f32 dx = grown[a].x - grown[b].x, dz = grown[a].z - grown[b].z;
+            const f32 reach = 2.0f * grown[a].scale + 2.0f * grown[b].scale;
+            REQUIRE(dx * dx + dz * dz >= reach * reach * 0.999f);
+        }
+    }
+
+    // Painting the same ground again adds nothing: the plants are a function of the seed and the paint.
+    run(veg, coverBrush(0), {{0.0, 0.0}, {40.0, 0.0}}, flatField());
+    REQUIRE(idsOf(resolveAll(veg, flatField())) == idsOf(grown));
+
+    record.applyBefore(veg);
+    REQUIRE(resolveAll(veg, flatField()).empty());
+    REQUIRE_FALSE(veg.hasCoverage(uid));
+    record.applyAfter(veg);
+    REQUIRE(idsOf(resolveAll(veg, flatField())) == idsOf(grown));
+}
+
+TEST_CASE("Painted vegetation - a soft, weak brush thins the growth and adds up over strokes", "[terrain][vegetation][cover]") {
+    TerrainVegetation veg;
+    veg.addSpecies(painted(tree("Fern", 4000.0f, 0.2f, 1)));
+    const u32 uid = veg.species()[0].uid;
+    VegetationBrush weak = coverBrush(0, 16.0f);
+    weak.shape.strength = 0.1f;
+    weak.shape.spacingM = 1000.0f;  // one stamp
+    run(veg, weak, {{0.0, 0.0}}, flatField());
+    const f32 once = veg.coverageAt(uid, 0.0f, 0.0f);
+    REQUIRE(once == Approx(0.2f).margin(0.01f));
+    const usize thin = resolveAll(veg, flatField()).size();
+    for (int n = 0; n < 4; ++n) run(veg, weak, {{0.0, 0.0}}, flatField());
+    REQUIRE(veg.coverageAt(uid, 0.0f, 0.0f) == Approx(1.0f).margin(0.02f));
+    const usize full = resolveAll(veg, flatField()).size();
+    REQUIRE(thin > 20);
+    REQUIRE(full > thin * 3);
+}
+
+TEST_CASE("Painted vegetation - one stroke covers several species, the higher priority keeps its room, and uncover clears one or all", "[terrain][vegetation][cover]") {
+    TerrainVegetation veg;
+    veg.addSpecies(painted(tree("Oak", 300.0f, 2.5f, 5)));
+    veg.addSpecies(painted(tree("Fern", 3000.0f, 0.3f, 1)));
+    veg.addSpecies(tree("Rock", 0.0f, 1.0f, 9));
+    VegetationBrush both = coverBrush(0, 20.0f);
+    both.alsoSpecies = {1};
+    run(veg, both, {{0.0, 0.0}}, flatField());
+    const auto grown = resolveAll(veg, flatField());
+    usize oaks = 0, ferns = 0;
+    for (const VegetationResolved& r : grown) (r.species == 0 ? oaks : ferns) += 1;
+    REQUIRE(oaks > 8);
+    REQUIRE(ferns > 100);
+    for (const VegetationResolved& oak : grown) {
+        if (oak.species != 0) continue;
+        for (const VegetationResolved& fern : grown) {
+            if (fern.species != 1) continue;
+            // The source that grows them keeps the species' room, whatever the size of the plant.
+            const f32 reach = 2.5f + 0.3f, dx = oak.x - fern.x, dz = oak.z - fern.z;
+            REQUIRE(dx * dx + dz * dz >= reach * reach * 0.999f);
+        }
+    }
+
+    VegetationBrush clear = coverBrush(0, 30.0f);
+    clear.tool = VegetationTool::Uncover;
+    clear.onlySpecies = 1;
+    const VegetationRecord cleared = run(veg, clear, {{0.0, 0.0}}, flatField());
+    REQUIRE_FALSE(veg.hasCoverage(veg.species()[1].uid));
+    REQUIRE(veg.hasCoverage(veg.species()[0].uid));
+    for (const VegetationResolved& r : resolveAll(veg, flatField())) REQUIRE(r.species == 0);
+    cleared.applyBefore(veg);
+    REQUIRE(idsOf(resolveAll(veg, flatField())) == idsOf(grown));
+    clear.onlySpecies = -1;
+    run(veg, clear, {{0.0, 0.0}}, flatField());
+    REQUIRE(resolveAll(veg, flatField()).empty());
+}
+
+TEST_CASE("Painted vegetation - the paint is in the file, leaves with its species and comes back with an undo", "[terrain][vegetation][cover]") {
+    TerrainVegetation veg;
+    veg.addSpecies(painted(tree("Oak", 300.0f, 2.0f, 2)));
+    veg.addSpecies(painted(tree("Birch", 300.0f, 1.5f, 1)));
+    run(veg, coverBrush(0, 24.0f), {{-40.0, -40.0}}, flatField());
+    run(veg, coverBrush(1, 24.0f), {{40.0, 40.0}}, flatField());
+    const auto grown = idsOf(resolveAll(veg, flatField()));
+    REQUIRE(grown.size() > 20);
+
+    const std::vector<u8> bytes = veg.toBytes();
+    TerrainVegetation back;
+    std::string error;
+    REQUIRE(TerrainVegetation::fromBytes(bytes.data(), bytes.size(), back, &error));
+    REQUIRE(back.toBytes() == bytes);
+    REQUIRE(back.species()[0].painted);
+    REQUIRE(idsOf(resolveAll(back, flatField())) == grown);
+
+    // The species list without the birch.
+    std::vector<VegetationSpecies> kept = {veg.species()[0]};
+    const VegetationRecord removed = editSpeciesFromText(veg, vegetationSpeciesToText(kept), &error);
+    REQUIRE_FALSE(removed.cover.empty());
+    REQUIRE(veg.allCoverage().size() < back.allCoverage().size());
+    removed.applyBefore(veg);
+    REQUIRE(veg.toBytes() == bytes);
+    removed.applyAfter(veg);
+    REQUIRE(veg.species().size() == 1);
+}
+
 TEST_CASE("Vegetation file - round trips and notices damage", "[terrain][vegetation]") {
     TerrainVegetation veg;
     veg.addSpecies(tree("Pine", 300.0f, 2.0f, 2));
