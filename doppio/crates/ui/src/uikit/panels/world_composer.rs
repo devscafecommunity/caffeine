@@ -9,6 +9,7 @@
 //! The panel is a pure view: `windows/main/worldgen.rs` owns the composition and handles every `Edit`.
 
 use crate::uikit::components::node_canvas::{self, Port, PortKind};
+use crate::uikit::components::toolbar;
 use crate::uikit::components::{
     button, checkbox, dropdown, list_row, scroll, slider, status, text_field, toggle_chip,
     tree_view,
@@ -359,7 +360,7 @@ pub struct View<'a> {
 }
 
 fn heading<'a, Message: 'a>(label: &'a str) -> Element<'a, Message> {
-    text(label).size(8).color(theme::TEXT_MUTED).into()
+    text(label).size(10).color(theme::TEXT_MUTED).into()
 }
 
 fn card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -611,57 +612,41 @@ pub fn view<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let emit: Rc<dyn Fn(Edit) -> Message + 'a> = Rc::new(on_edit);
 
-    let title = row![
-        container(text(" ").size(2))
-            .width(Length::Fixed(3.0))
-            .height(Length::Fixed(24.0))
-            .style(theme::terrain_bar),
-        column![
-            text("World Composer").size(13).color(theme::TEXT),
-            text(format!(
-                "{}{} · {} class{} · seed {}",
-                view.name,
-                if view.dirty { " •" } else { "" },
-                view.comp.classes.len(),
-                if view.comp.classes.len() == 1 {
-                    ""
-                } else {
-                    "es"
-                },
-                view.comp.seed
-            ))
-            .size(9)
-            .color(theme::TEXT_MUTED),
-        ]
-        .spacing(0),
+    // The world's name, then editing the composition, then looking at it, and building last.
+    let mut actions = row![
+        container(text_field::property(id::WORLD_NAME, "Name", view.name, {
+            let emit = emit.clone();
+            move |value| emit(Edit::SetName(value))
+        }))
+        .width(Length::Fixed(220.0)),
+        toolbar::divider(),
+        button::compact(id::WORLD_UNDO, "↶", emit(Edit::Undo)),
+        button::compact(id::WORLD_REDO, "↷", emit(Edit::Redo)),
+        button::compact(id::WORLD_NEW, "New", emit(Edit::New)),
+        button::compact(id::WORLD_SAVE, "Save", emit(Edit::Save)),
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center);
+    if view.dirty {
+        actions = actions.push(text("not saved").size(10).color(theme::WARNING));
+    }
     let header = container(
-        row![
-            title,
-            iced::widget::space::horizontal(),
-            container(text_field::property(id::WORLD_NAME, "Name", view.name, {
-                let emit = emit.clone();
-                move |value| emit(Edit::SetName(value))
-            }))
-            .width(Length::Fixed(200.0)),
-            button::compact(id::WORLD_UNDO, "↶", emit(Edit::Undo)),
-            button::compact(id::WORLD_REDO, "↷", emit(Edit::Redo)),
-            button::compact(id::WORLD_NEW, "New", emit(Edit::New)),
-            button::compact(id::WORLD_SAVE, "Save", emit(Edit::Save)),
-            button::compact(id::WORLD_PREVIEW, "Preview", emit(Edit::Preview)),
-            button::compact(
+        actions
+            .push(toolbar::divider())
+            .push(button::compact(id::WORLD_FRAME, "Frame", emit(Edit::Frame)))
+            .push(button::compact(
+                id::WORLD_PREVIEW,
+                "Preview",
+                emit(Edit::Preview),
+            ))
+            .push(toolbar::divider())
+            .push(button::compact(
                 id::WORLD_SAVE_PREFAB,
                 "Save as prefab",
-                emit(Edit::SaveAsPrefab)
-            ),
-            button::primary(id::WORLD_BUILD, "Build", emit(Edit::Build)),
-            button::compact(id::WORLD_FRAME, "Frame", emit(Edit::Frame)),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center)
-        .wrap(),
+                emit(Edit::SaveAsPrefab),
+            ))
+            .push(button::primary(id::WORLD_BUILD, "Build", emit(Edit::Build)))
+            .wrap(),
     )
     .padding([4, 7])
     .style(theme::panel_title);
@@ -689,7 +674,7 @@ pub fn view<'a, Message: Clone + 'a>(
         if view.problems.len() > 4 {
             footer = footer.push(
                 text(format!("… and {} more", view.problems.len() - 4))
-                    .size(9)
+                    .size(10)
                     .color(theme::TEXT_MUTED),
             );
         }
@@ -776,16 +761,11 @@ fn library<'a, Message: Clone + 'a>(
     }
     if !any {
         column = column.push(
-            text("No recipes yet: bake a terrain, a tree or a water body in its generator and its .generator.* file shows up here.")
-                .size(9)
+            text("No recipes yet: save one in a generator.")
+                .size(10)
                 .color(theme::TEXT_MUTED),
         );
     }
-    column = column.push(
-        text("Click a recipe, or drag it onto the Composition, to add it: a terrain becomes the ground, a nature recipe a class, water a river, a material a binding.")
-            .size(8)
-            .color(theme::TEXT_MUTED),
-    );
     column.into()
 }
 
@@ -1338,11 +1318,6 @@ fn rules<'a, Message: Clone + 'a>(
             OverrideOp::Remove => {}
         }
     }
-    edits = edits.push(
-        text("Hand edits are kept as `override` lines and applied after generation, so the rest of the world never moves.")
-            .size(8)
-            .color(theme::TEXT_MUTED),
-    );
     column = column.push(card(edits));
     column.into()
 }
