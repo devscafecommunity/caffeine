@@ -9,6 +9,7 @@
 //! project assets**: the Part node lists the project's `.mat` files and images.
 
 use crate::uikit::asset_kind::AssetKind;
+use crate::uikit::components::toolbar;
 use crate::uikit::components::{
     asset_field, button, checkbox, dropdown, material_preview, node_canvas, scroll, slider, status,
     text_field, texture_slot, toggle_chip, tree_view,
@@ -235,28 +236,6 @@ pub fn view<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let emit: Rc<dyn Fn(Edit) -> Message + 'a> = Rc::new(on_edit);
 
-    let title = container(
-        row![
-            container(text(" ").size(2))
-                .width(Length::Fixed(3.0))
-                .height(Length::Fixed(24.0))
-                .style(theme::nature_bar),
-            column![
-                text("Nature Generator").size(13).color(theme::TEXT),
-                text(format!(
-                    "{}{} · {}",
-                    view.name,
-                    if view.dirty { " •" } else { "" },
-                    view.stats
-                ))
-                .size(9)
-                .color(theme::TEXT_MUTED),
-            ]
-            .spacing(0),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center),
-    );
     let preset_lookup = view.presets.to_vec();
     let preset_emit = emit.clone();
     let preset = dropdown::property(
@@ -287,16 +266,17 @@ pub fn view<'a, Message: Clone + 'a>(
             ))
         },
     );
+    // The model, then editing the graph, then what leaves the panel: files first, the scene last.
     let header = container(
         row![
-            title,
-            iced::widget::space::horizontal(),
             container(preset).width(Length::Fixed(240.0)),
-            container(quality).width(Length::Fixed(220.0)),
+            container(quality).width(Length::Fixed(200.0)),
+            toolbar::divider(),
             button::compact(id::NATUREGEN_UNDO, "↶", emit(Edit::Undo)),
             button::compact(id::NATUREGEN_REDO, "↷", emit(Edit::Redo)),
             button::compact(id::NATUREGEN_FIT, "Fit", emit(Edit::Fit)),
             button::compact(id::NATUREGEN_NEW, "New", emit(Edit::New)),
+            toolbar::divider(),
             button::compact(id::NATUREGEN_EXPORT, "Export", emit(Edit::Export)),
             button::compact(
                 id::NATUREGEN_CARD,
@@ -306,19 +286,7 @@ pub fn view<'a, Message: Clone + 'a>(
                     rows: 2
                 })
             ),
-            checkbox::inline(
-                id::NATUREGEN_MERGE_PARTS,
-                "Merge parts",
-                view.merge_parts,
-                {
-                    let emit = emit.clone();
-                    move |value| emit(Edit::SetMergeParts(value))
-                }
-            ),
-            checkbox::inline(id::NATUREGEN_MICROMESH, "Micromesh", view.micromesh, {
-                let emit = emit.clone();
-                move |value| emit(Edit::SetMicromesh(value))
-            }),
+            toolbar::divider(),
             button::compact(
                 id::NATUREGEN_SCATTER,
                 "Add to scatter plan",
@@ -349,7 +317,7 @@ pub fn view<'a, Message: Clone + 'a>(
             move |value| emit(Edit::SetSearch(value))
         },
     ));
-    toolbox = toolbox.push(text("ADD NODE").size(8).color(theme::TEXT_MUTED));
+    toolbox = toolbox.push(text("ADD NODE").size(10).color(theme::TEXT_MUTED));
     let needle = view.search.trim().to_lowercase();
     let mut items = Vec::new();
     for category in ops::CATEGORIES {
@@ -424,11 +392,6 @@ pub fn view<'a, Message: Clone + 'a>(
             move |value| emit(Edit::SetSnap(value))
         },
     ));
-    toolbox = toolbox.push(
-        text("Wire Mesh, Skeleton and Points ports of the same colour. Every mesh reaching Output goes through a Part node, which names it and gives it a material.")
-            .size(8)
-            .color(theme::TEXT_MUTED),
-    );
 
     // Canvas.
     let canvas_emit = emit.clone();
@@ -473,7 +436,7 @@ pub fn view<'a, Message: Clone + 'a>(
     right = right.push(
         container(
             column![
-                text("3D PREVIEW").size(8).color(theme::TEXT_MUTED),
+                text("3D PREVIEW").size(10).color(theme::TEXT_MUTED),
                 material_preview::view(
                     id::NATUREGEN_PREVIEW,
                     view.preview,
@@ -482,11 +445,6 @@ pub fn view<'a, Message: Clone + 'a>(
                     move |p| move_emit(Edit::PreviewMove(p)),
                     release
                 ),
-                text(
-                    "Drag to orbit. A quick shape render; Place in scene shows the real materials."
-                )
-                .size(8)
-                .color(theme::TEXT_MUTED),
             ]
             .spacing(3),
         )
@@ -501,9 +459,29 @@ pub fn view<'a, Message: Clone + 'a>(
                     let emit = emit.clone();
                     move |value| emit(Edit::SetName(value))
                 }),
-                status::chip(view.stats.to_owned(), theme::ChipTone::Neutral),
+                checkbox::inline(
+                    id::NATUREGEN_MERGE_PARTS,
+                    "Merge parts",
+                    view.merge_parts,
+                    {
+                        let emit = emit.clone();
+                        move |value| emit(Edit::SetMergeParts(value))
+                    }
+                ),
+                checkbox::inline(id::NATUREGEN_MICROMESH, "Micromesh", view.micromesh, {
+                    let emit = emit.clone();
+                    move |value| emit(Edit::SetMicromesh(value))
+                }),
+                status::chip(
+                    if view.dirty {
+                        format!("{} · not saved", view.stats)
+                    } else {
+                        view.stats.to_owned()
+                    },
+                    theme::ChipTone::Neutral
+                ),
             ]
-            .spacing(3),
+            .spacing(4),
         )
         .width(Length::Fill)
         .padding(4)
@@ -538,7 +516,7 @@ fn properties<'a, Message: Clone + 'a>(
     let Some(node) = view.selected.and_then(|id| graph.node(id)) else {
         return container(
             column![
-                text("NODE").size(8).color(theme::TEXT_MUTED),
+                text("NODE").size(10).color(theme::TEXT_MUTED),
                 text("Select a node to edit its parameters.")
                     .size(10)
                     .color(theme::TEXT_MUTED),
@@ -573,7 +551,7 @@ fn properties<'a, Message: Clone + 'a>(
     );
     body = body.push(
         text(def.category.to_uppercase())
-            .size(8)
+            .size(10)
             .color(theme::TEXT_MUTED),
     );
     for (index, spec) in def.params.iter().enumerate() {
@@ -656,7 +634,7 @@ fn properties<'a, Message: Clone + 'a>(
         let edit_emit = emit.clone();
         body = body.push(
             text("The library material is read-only. Add an edit node to change its colours, surface and wind; it keeps the library asset and writes a copy.")
-                .size(8)
+                .size(10)
                 .color(theme::TEXT_MUTED),
         );
         body = body.push(button::compact(
@@ -746,11 +724,11 @@ fn exposed_parameters<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let graph: &'a NatureGraph = view.graph;
     let mut body = Column::new().spacing(3);
-    body = body.push(text("EXPOSED PARAMETERS").size(8).color(theme::TEXT_MUTED));
+    body = body.push(text("EXPOSED PARAMETERS").size(10).color(theme::TEXT_MUTED));
     if graph.exposed.is_empty() {
         body = body.push(
             text("Nothing is exposed. Press Expose beside a parameter so the World Composer can drive it from the ground.")
-                .size(8)
+                .size(10)
                 .color(theme::TEXT_MUTED),
         );
     }
@@ -771,7 +749,7 @@ fn exposed_parameters<'a, Message: Clone + 'a>(
             .unwrap_or(exposure.name.as_str());
         body = body.push(
             row![
-                text(source).size(9).color(theme::TEXT),
+                text(source).size(10).color(theme::TEXT),
                 iced::widget::space::horizontal(),
                 button::compact(
                     id::naturegen_exposed_remove(index),
