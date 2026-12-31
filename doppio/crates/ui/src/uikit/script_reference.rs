@@ -1081,7 +1081,8 @@ pub fn reference_page(entry: &Entry) -> String {
     ];
     let module = module_of(entry);
     if matches!(module, "language" | "lifecycle") {
-        return "scripting/scripting.md".to_owned();
+        // The language and the hooks are on the section's first page ("How a script runs").
+        return "scripting/README.md".to_owned();
     }
     if API_PAGES.contains(&module) {
         format!("scripting/api/{module}.md")
@@ -1093,7 +1094,8 @@ pub fn reference_page(entry: &Entry) -> String {
 /// Public URL of the same page, for machines without an engine checkout.
 pub fn reference_url(entry: &Entry) -> String {
     let page = reference_page(entry);
-    let page = page.trim_end_matches(".md");
+    // A folder's README is served at the folder's own address.
+    let page = page.trim_end_matches(".md").trim_end_matches("/README");
     format!("https://devscafecommunity.github.io/caffeine-website/docs/{page}")
 }
 
