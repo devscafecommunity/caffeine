@@ -72,7 +72,8 @@
       "docs": [
         "doppio/terrain-editing/terrain-editing-phase-3.md",
         "doppio/terrain-editing/terrain-editing-phase-4.md",
-        "doppio/terrain-editing/terrain-vegetation-gpu.md"
+        "doppio/terrain-editing/terrain-vegetation-gpu.md",
+        "doppio/terrain-editing/terrain-vegetation-guide.md"
       ]
     },
     {
