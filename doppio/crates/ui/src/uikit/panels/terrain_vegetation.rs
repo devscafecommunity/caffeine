@@ -332,12 +332,9 @@ pub fn view<'a, Message: Clone + 'a>(
                     ChipTone::Neutral
                 },
             ),
-            checkbox::inline(
-                id::TV_ACTIVE,
-                "Brush on (click or drag on the terrain)",
-                view.active,
-                move |on| active_emit(Edit::Active(on)),
-            ),
+            checkbox::inline(id::TV_ACTIVE, "Brush on", view.active, move |on| {
+                active_emit(Edit::Active(on))
+            },),
         ]
         .spacing(8)
         .align_y(iced::Alignment::Center),
@@ -406,23 +403,148 @@ pub fn view<'a, Message: Clone + 'a>(
             ),
         ]
         .spacing(6),
-        text(format!(
-            "{} species · {} single plants · {} edits of grown plants · {} on the GPU",
-            view.species.len(),
-            info.manual_instances,
-            info.overrides,
-            megabytes(info.gpu_bytes)
-        ))
-        .size(9)
-        .color(theme::TEXT_MUTED),
-        button::compact(
-            id::TV_DISABLE,
-            "Stop drawing vegetation",
-            disable_emit(Edit::Enable(false))
-        ),
     ]
     .spacing(5);
     content = content.push(card("Species", palette.into()));
+
+    // The brush.
+    let names: Vec<String> = std::iter::once("All species".to_owned())
+        .chain(
+            view.species
+                .iter()
+                .enumerate()
+                .map(|(i, s)| format!("{i}  {}", s.name)),
+        )
+        .collect();
+    let only_lookup = names.clone();
+    let only_emit = emit.clone();
+    let tool_options: Vec<String> = VegTool::ALL.iter().map(|t| t.label().to_owned()).collect();
+    let tool_lookup = tool_options.clone();
+    let tool_emit = emit.clone();
+    let respect_emit = emit.clone();
+    let shared_emit = emit.clone();
+    let mut brush = column![dropdown::property(
+        id::TV_TOOL,
+        "Tool",
+        tool_options,
+        Some(view.tool.label().to_owned()),
+        move |picked: String| {
+            tool_emit(Edit::Tool(
+                tool_lookup
+                    .iter()
+                    .position(|o| *o == picked)
+                    .map_or(VegTool::Paint, |i| VegTool::ALL[i]),
+            ))
+        },
+    )]
+    .spacing(4);
+    if !matches!(view.tool, VegTool::Paint | VegTool::Cover) {
+        brush = brush.push(dropdown::property(
+            id::TV_ONLY,
+            "Acts on",
+            names.clone(),
+            names.get((view.only + 1).max(0) as usize).cloned(),
+            move |picked: String| {
+                only_emit(Edit::Only(
+                    only_lookup
+                        .iter()
+                        .position(|n| *n == picked)
+                        .map_or(-1, |i| i as i32 - 1),
+                ))
+            },
+        ));
+    }
+    for (amount, value, slider_id) in [
+        (BrushAmount::Radius, view.radius, id::TV_BRADIUS),
+        (BrushAmount::Strength, view.strength, id::TV_BSTRENGTH),
+        (BrushAmount::Spacing, view.spacing, id::TV_BSPACING),
+    ] {
+        let amount_emit = emit.clone();
+        brush = brush.push(slider::property_step(
+            slider_id,
+            amount.label(),
+            amount.range(),
+            value,
+            amount.step(),
+            move |v| amount_emit(Edit::Brush(amount, v)),
+        ));
+    }
+    if matches!(view.tool, VegTool::Cover) {
+        // Only what stops the brush is said: a species that cannot be painted, or none to paint.
+        let blocked = match view.species.get(view.selected) {
+            Some(species) if species.procedural && species.painted => None,
+            Some(species) => Some(format!(
+                "{} is not a painted species: press Grow only where painted.",
+                species.name
+            )),
+            None => Some("Add a species to paint.".to_owned()),
+        };
+        if let Some(blocked) = blocked {
+            brush = brush.push(text(blocked).size(10).color(theme::WARNING));
+        }
+        // A mixed wood in one stroke: the other painted species the brush lays down with the selected one.
+        let others: Vec<usize> = (0..view.species.len())
+            .filter(|i| {
+                *i != view.selected && view.species[*i].procedural && view.species[*i].painted
+            })
+            .collect();
+        if !others.is_empty() {
+            brush = brush.push(
+                text("Painted together with it")
+                    .size(10)
+                    .color(theme::TEXT_MUTED),
+            );
+        }
+        for index in others {
+            let also_emit = emit.clone();
+            brush = brush.push(checkbox::property(
+                id::terrain_vegetation_also(index),
+                view.species[index].name.clone(),
+                view.also.contains(&index),
+                move |on| also_emit(Edit::Also(index, on)),
+            ));
+        }
+    }
+    if matches!(view.tool, VegTool::Paint) {
+        let per_emit = emit.clone();
+        brush = brush.push(slider::property_step(
+            id::TV_PER100,
+            "Per 100 m2",
+            0.0..=100.0,
+            view.per_100m2,
+            0.1,
+            move |v| per_emit(Edit::Per100(v)),
+        ));
+        brush = brush.push(checkbox::property(
+            id::TV_RESPECT,
+            "Only where the species' rules allow",
+            view.respect_rules,
+            move |on| respect_emit(Edit::Respect(on)),
+        ));
+    }
+    if matches!(view.tool, VegTool::Scale | VegTool::Rotate) {
+        let amount_emit = emit.clone();
+        let (label, range) = if matches!(view.tool, VegTool::Scale) {
+            ("Scale by", -1.0..=2.0)
+        } else {
+            ("Turn (deg)", -180.0..=180.0)
+        };
+        brush = brush.push(slider::property_step(
+            id::TV_AMOUNT,
+            label,
+            range,
+            view.amount,
+            0.05,
+            move |v| amount_emit(Edit::Amount(v)),
+        ));
+    }
+    brush = brush.push(checkbox::property(
+        id::TV_SHARED,
+        "Shape from the Terrain Brush",
+        view.shared_shape,
+        move |on| shared_emit(Edit::Shared(on)),
+    ));
+    content = content.push(card("Brush", brush.into()));
 
     // The selected species.
     if let Some(species) = view.species.get(view.selected) {
@@ -447,7 +569,7 @@ pub fn view<'a, Message: Clone + 'a>(
             body = body.push(
                 row![
                     text(format!("Variant {index}"))
-                        .size(9)
+                        .size(10)
                         .color(theme::TEXT_MUTED)
                         .width(Length::Fixed(60.0)),
                     text(mesh.clone()).size(10),
@@ -464,8 +586,8 @@ pub fn view<'a, Message: Clone + 'a>(
         }
         if species.meshes.is_empty() {
             body = body.push(
-                text("No mesh yet: the species is not drawn. Select a mesh in the Assets panel and add it as a variant.")
-                    .size(9)
+                text("No mesh yet: the species is not drawn.")
+                    .size(10)
                     .color(theme::TEXT_MUTED),
             );
         }
@@ -518,7 +640,7 @@ pub fn view<'a, Message: Clone + 'a>(
                         species.slot_materials.len()
                     )
                 })
-                .size(9)
+                .size(10)
                 .color(theme::TEXT_MUTED),
             );
         }
@@ -527,11 +649,11 @@ pub fn view<'a, Message: Clone + 'a>(
         if !(species.procedural && species.painted) {
             body = body.push(
                 text(if species.procedural {
-                    "This species covers the whole terrain by itself, wherever its rules allow. Whole worlds are grown in the World Composer; here a species grows where you paint it."
+                    "Covers the whole terrain by itself."
                 } else {
-                    "This species holds only the single plants placed by hand."
+                    "Holds only plants placed by hand."
                 })
-                .size(9)
+                .size(10)
                 .color(theme::TEXT_MUTED),
             );
             body = body.push(button::compact(
@@ -572,8 +694,8 @@ pub fn view<'a, Message: Clone + 'a>(
         .spacing(4);
         if species.rules.is_empty() {
             rules = rules.push(
-                text("The species grows wherever it is painted. Add a rule to keep it off steep ground, off a height band... even inside the paint.")
-                    .size(9)
+                text("No rules: it grows wherever it is painted.")
+                    .size(10)
                     .color(theme::TEXT_MUTED),
             );
         }
@@ -643,13 +765,6 @@ pub fn view<'a, Message: Clone + 'a>(
             ),
         ]
         .spacing(4);
-        if species.adapt.is_empty() {
-            adapt = adapt.push(
-                text("The ground can change a plant: wetter is bigger and greener, steeper is smaller, higher is stunted. Pick a mask to add one.")
-                    .size(9)
-                    .color(theme::TEXT_MUTED),
-            );
-        }
         for (index, term) in species.adapt.iter().enumerate() {
             let remove_adapt_emit = emit.clone();
             let is_tint = matches!(term.target, VegAdaptTarget::Tint);
@@ -711,169 +826,51 @@ pub fn view<'a, Message: Clone + 'a>(
         content = content.push(card("How the ground changes it", adapt.into()));
     }
 
-    // The brush.
-    let names: Vec<String> = std::iter::once("All species".to_owned())
-        .chain(
-            view.species
-                .iter()
-                .enumerate()
-                .map(|(i, s)| format!("{i}  {}", s.name)),
-        )
-        .collect();
-    let only_lookup = names.clone();
-    let only_emit = emit.clone();
-    let tool_options: Vec<String> = VegTool::ALL.iter().map(|t| t.label().to_owned()).collect();
-    let tool_lookup = tool_options.clone();
-    let tool_emit = emit.clone();
-    let respect_emit = emit.clone();
-    let shared_emit = emit.clone();
-    let mut brush = column![dropdown::property(
-        id::TV_TOOL,
-        "Tool",
-        tool_options,
-        Some(view.tool.label().to_owned()),
-        move |picked: String| {
-            tool_emit(Edit::Tool(
-                tool_lookup
-                    .iter()
-                    .position(|o| *o == picked)
-                    .map_or(VegTool::Paint, |i| VegTool::ALL[i]),
-            ))
-        },
-    )]
-    .spacing(4);
-    if !matches!(view.tool, VegTool::Paint | VegTool::Cover) {
-        brush = brush.push(dropdown::property(
-            id::TV_ONLY,
-            "Acts on",
-            names.clone(),
-            names.get((view.only + 1).max(0) as usize).cloned(),
-            move |picked: String| {
-                only_emit(Edit::Only(
-                    only_lookup
-                        .iter()
-                        .position(|n| *n == picked)
-                        .map_or(-1, |i| i as i32 - 1),
-                ))
-            },
-        ));
-    }
-    for (amount, value, slider_id) in [
-        (BrushAmount::Radius, view.radius, id::TV_BRADIUS),
-        (BrushAmount::Strength, view.strength, id::TV_BSTRENGTH),
-        (BrushAmount::Spacing, view.spacing, id::TV_BSPACING),
-    ] {
-        let amount_emit = emit.clone();
-        brush = brush.push(slider::property_step(
-            slider_id,
-            amount.label(),
-            amount.range(),
-            value,
-            amount.step(),
-            move |v| amount_emit(Edit::Brush(amount, v)),
-        ));
-    }
-    if matches!(view.tool, VegTool::Cover) {
-        brush = brush.push(
-            text(match view.species.get(view.selected) {
-                Some(species) if species.procedural && species.painted => format!(
-                    "Drag on the terrain: {} grows where the brush goes, {:.0} a hectare at full strength, each with {:.1} m of room. Ctrl clears.",
-                    species.name, species.density_per_ha, species.radius_m
-                ),
-                Some(species) => format!(
-                    "{} does not grow from paint yet: use Grow only where painted above.",
-                    species.name
-                ),
-                None => "Add a species to paint.".to_owned(),
-            })
-            .size(9)
-            .color(theme::TEXT_MUTED),
-        );
-        // A mixed wood in one stroke: the other painted species the brush lays down with the selected one.
-        let others: Vec<usize> = (0..view.species.len())
-            .filter(|i| {
-                *i != view.selected && view.species[*i].procedural && view.species[*i].painted
-            })
-            .collect();
-        if !others.is_empty() {
-            brush = brush.push(
-                text("Painted together with it")
-                    .size(9)
-                    .color(theme::TEXT_MUTED),
-            );
-        }
-        for index in others {
-            let also_emit = emit.clone();
-            brush = brush.push(checkbox::property(
-                id::terrain_vegetation_also(index),
-                view.species[index].name.clone(),
-                view.also.contains(&index),
-                move |on| also_emit(Edit::Also(index, on)),
-            ));
-        }
-    }
-    if matches!(view.tool, VegTool::Paint) {
-        let per_emit = emit.clone();
-        brush = brush.push(slider::property_step(
-            id::TV_PER100,
-            "Per 100 m2",
-            0.0..=100.0,
-            view.per_100m2,
-            0.1,
-            move |v| per_emit(Edit::Per100(v)),
-        ));
-        brush = brush.push(checkbox::property(
-            id::TV_RESPECT,
-            "Only where the species' rules allow",
-            view.respect_rules,
-            move |on| respect_emit(Edit::Respect(on)),
-        ));
-    }
-    if matches!(view.tool, VegTool::Scale | VegTool::Rotate) {
-        let amount_emit = emit.clone();
-        let (label, range) = if matches!(view.tool, VegTool::Scale) {
-            ("Scale by", -1.0..=2.0)
-        } else {
-            ("Turn (deg)", -180.0..=180.0)
-        };
-        brush = brush.push(slider::property_step(
-            id::TV_AMOUNT,
-            label,
-            range,
-            view.amount,
-            0.05,
-            move |v| amount_emit(Edit::Amount(v)),
-        ));
-    }
-    brush = brush.push(checkbox::property(
-        id::TV_SHARED,
-        "Shape from the Terrain Brush (stamp, jitter, symmetry, protection)",
-        view.shared_shape,
-        move |on| shared_emit(Edit::Shared(on)),
-    ));
-    content = content.push(card("Brush", brush.into()));
-
     // The procedural source.
     let seed_emit = emit.clone();
     let reseed_emit = emit.clone();
     let bake_emit = emit.clone();
     let rederive_emit = emit.clone();
     let source = column![
-        slider::property_step(id::TV_SEED, "Seed", 0.0..=9999.0, (view.seed % 10000) as f32, 1.0, move |v| {
-            seed_emit(Edit::Seed(v.round() as u64))
-        }),
+        slider::property_step(
+            id::TV_SEED,
+            "Seed",
+            0.0..=9999.0,
+            (view.seed % 10000) as f32,
+            1.0,
+            move |v| { seed_emit(Edit::Seed(v.round() as u64)) }
+        ),
         row![
             button::compact(id::TV_RESEED, "Reseed", reseed_emit(Edit::Reseed)),
             button::compact(id::TV_BAKE, "Bake selected", bake_emit(Edit::Bake)),
-            button::compact(id::TV_REDERIVE, "Re-derive selected", rederive_emit(Edit::Rederive)),
+            button::compact(
+                id::TV_REDERIVE,
+                "Re-derive selected",
+                rederive_emit(Edit::Rederive)
+            ),
         ]
         .spacing(6),
-        text("The seed arranges the plants inside what you painted. Baking turns the selected species' grown plants into single ones you can move and edit one by one; re-deriving takes them back.")
-            .size(9)
-            .color(theme::TEXT_MUTED),
     ]
     .spacing(5);
     content = content.push(card("Arrangement", source.into()));
+    // What the vegetation holds and costs, and the way to turn it off: seldom needed, so last.
+    let totals = column![
+        text(format!(
+            "{} placed by hand · {} edited · {} on the GPU",
+            info.manual_instances,
+            info.overrides,
+            megabytes(info.gpu_bytes)
+        ))
+        .size(10)
+        .color(theme::TEXT_MUTED),
+        button::compact(
+            id::TV_DISABLE,
+            "Stop drawing vegetation",
+            disable_emit(Edit::Enable(false))
+        ),
+    ]
+    .spacing(5);
+    content = content.push(card("Terrain", totals.into()));
 
     if let Some(note) = view.status {
         content = content.push(status::note(note));

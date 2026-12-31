@@ -18868,6 +18868,16 @@ mod terrain_vegetation {
         harness.dispatch(Message::NatureGen(Nature::PaintOnTerrain));
         assert_eq!(harness.app().terrain_vegetation.species.len(), 1);
         assert_eq!(nearby(&harness, id, 400.0), painted);
+        // A picture of the tab for review: DOPPIO_UX_OUT names the folder.
+        if let Ok(dir) = std::env::var("DOPPIO_UX_OUT") {
+            harness
+                .capture(
+                    &id::PANE_TERRAIN_VEGETATION,
+                    &std::path::Path::new(&dir).join("terrain-vegetation.png"),
+                    Some("Terrain Vegetation"),
+                )
+                .unwrap();
+        }
     }
 
     #[test]
