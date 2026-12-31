@@ -1,4 +1,8 @@
-//! Terrain Vegetation panel: the species palette of a terrain, the vegetation brush and the procedural source.
+//! Terrain Vegetation panel: the species palette of a terrain and the brush that paints it on the ground.
+//!
+//! The palette works like a colour picker: pick a species, drag on the terrain, and it grows where the brush went. What
+//! is painted is where the species lives; the engine arranges the plants there from the seed, with the room each needs, so
+//! nothing overlaps. Nothing places itself here: a whole world grown by rules is the World Composer's work.
 //!
 //! A pure view. The vegetation lives in the engine (`doppio_engine::VegSpecies`); the app
 //! (`windows/main/terrainvegetation.rs`) reads it, applies every edit through the engine's species calls and records one
@@ -204,6 +208,8 @@ pub enum Edit {
     Material(String),
     Number(SpeciesNumber, f32),
     Procedural(bool),
+    /// The species grows only where the brush painted it (on also turns its growth on).
+    Painted(bool),
     Visible(bool),
     /// The recipe the species' variants are baked from (a project path); setting it bakes at once.
     Recipe(String),
@@ -237,6 +243,8 @@ pub enum Edit {
     RemoveRule(usize),
     Rule(usize, RuleCorner, f32),
     Tool(VegTool),
+    /// Paint area: this species (palette index) is painted together with the selected one, or no longer.
+    Also(usize, bool),
     Brush(BrushAmount, f32),
     Per100(f32),
     Amount(f32),
@@ -257,6 +265,8 @@ pub struct View<'a> {
     pub species: &'a [VegSpecies],
     pub selected: usize,
     pub tool: VegTool,
+    /// The species (palette indices) painted together with the selected one.
+    pub also: &'a [usize],
     pub radius: f32,
     pub strength: f32,
     pub spacing: f32,
@@ -338,7 +348,7 @@ pub fn view<'a, Message: Clone + 'a>(
             "Vegetation",
             column![
                 text(format!(
-                    "{terrain} has no vegetation yet. Turning it on gives it a palette of species (trees, plants, rocks) that grow by themselves by rules and that you can paint, erase and edit by hand. Plants are terrain data, not entities."
+                    "{terrain} has no vegetation yet. Turning it on gives it a palette of species (trees, plants, rocks): pick one and paint it on the ground. The plants are arranged for you where you painted, with room between them. They are terrain data, not entities."
                 ))
                 .size(10)
                 .color(theme::TEXT_MUTED),
@@ -360,10 +370,10 @@ pub fn view<'a, Message: Clone + 'a>(
         let select_emit = emit.clone();
         let detail = format!(
             "{}{}{}",
-            if species.procedural {
-                "grows"
-            } else {
-                "manual"
+            match (species.procedural, species.painted) {
+                (true, true) => "painted",
+                (true, false) => "everywhere",
+                (false, _) => "by hand",
             },
             if species.manual_instances > 0 {
                 format!(" · {} placed", species.manual_instances)
@@ -397,7 +407,7 @@ pub fn view<'a, Message: Clone + 'a>(
         ]
         .spacing(6),
         text(format!(
-            "{} species · {} placed by hand · {} edits of grown plants · {} on the GPU",
+            "{} species · {} single plants · {} edits of grown plants · {} on the GPU",
             view.species.len(),
             info.manual_instances,
             info.overrides,
@@ -512,12 +522,24 @@ pub fn view<'a, Message: Clone + 'a>(
                 .color(theme::TEXT_MUTED),
             );
         }
-        body = body.push(checkbox::property(
-            id::TV_PROCEDURAL,
-            "Grows by itself (density, rules and the seed)",
-            species.procedural,
-            move |on| procedural_emit(Edit::Procedural(on)),
-        ));
+        // A species grows where it was painted. One from an older scene, or made for a whole world, may still cover the
+        // terrain by itself, and one may hold only single plants: both can be turned into a painted one.
+        if !(species.procedural && species.painted) {
+            body = body.push(
+                text(if species.procedural {
+                    "This species covers the whole terrain by itself, wherever its rules allow. Whole worlds are grown in the World Composer; here a species grows where you paint it."
+                } else {
+                    "This species holds only the single plants placed by hand."
+                })
+                .size(9)
+                .color(theme::TEXT_MUTED),
+            );
+            body = body.push(button::compact(
+                id::TV_PROCEDURAL,
+                "Grow only where painted",
+                procedural_emit(Edit::Painted(true)),
+            ));
+        }
         body = body.push(checkbox::property(
             id::TV_VISIBLE,
             "Drawn",
@@ -550,7 +572,7 @@ pub fn view<'a, Message: Clone + 'a>(
         .spacing(4);
         if species.rules.is_empty() {
             rules = rules.push(
-                text("The species grows everywhere. Add a rule to keep it off steep ground, off a height band...")
+                text("The species grows wherever it is painted. Add a rule to keep it off steep ground, off a height band... even inside the paint.")
                     .size(9)
                     .color(theme::TEXT_MUTED),
             );
@@ -720,7 +742,7 @@ pub fn view<'a, Message: Clone + 'a>(
         },
     )]
     .spacing(4);
-    if !matches!(view.tool, VegTool::Paint) {
+    if !matches!(view.tool, VegTool::Paint | VegTool::Cover) {
         brush = brush.push(dropdown::property(
             id::TV_ONLY,
             "Acts on",
@@ -750,6 +772,45 @@ pub fn view<'a, Message: Clone + 'a>(
             amount.step(),
             move |v| amount_emit(Edit::Brush(amount, v)),
         ));
+    }
+    if matches!(view.tool, VegTool::Cover) {
+        brush = brush.push(
+            text(match view.species.get(view.selected) {
+                Some(species) if species.procedural && species.painted => format!(
+                    "Drag on the terrain: {} grows where the brush goes, {:.0} a hectare at full strength, each with {:.1} m of room. Ctrl clears.",
+                    species.name, species.density_per_ha, species.radius_m
+                ),
+                Some(species) => format!(
+                    "{} does not grow from paint yet: use Grow only where painted above.",
+                    species.name
+                ),
+                None => "Add a species to paint.".to_owned(),
+            })
+            .size(9)
+            .color(theme::TEXT_MUTED),
+        );
+        // A mixed wood in one stroke: the other painted species the brush lays down with the selected one.
+        let others: Vec<usize> = (0..view.species.len())
+            .filter(|i| {
+                *i != view.selected && view.species[*i].procedural && view.species[*i].painted
+            })
+            .collect();
+        if !others.is_empty() {
+            brush = brush.push(
+                text("Painted together with it")
+                    .size(9)
+                    .color(theme::TEXT_MUTED),
+            );
+        }
+        for index in others {
+            let also_emit = emit.clone();
+            brush = brush.push(checkbox::property(
+                id::terrain_vegetation_also(index),
+                view.species[index].name.clone(),
+                view.also.contains(&index),
+                move |on| also_emit(Edit::Also(index, on)),
+            ));
+        }
     }
     if matches!(view.tool, VegTool::Paint) {
         let per_emit = emit.clone();
@@ -807,12 +868,12 @@ pub fn view<'a, Message: Clone + 'a>(
             button::compact(id::TV_REDERIVE, "Re-derive selected", rederive_emit(Edit::Rederive)),
         ]
         .spacing(6),
-        text("Baking turns a species' grown plants into manual ones (it stops growing by itself) so you can edit them one by one; re-deriving takes them back.")
+        text("The seed arranges the plants inside what you painted. Baking turns the selected species' grown plants into single ones you can move and edit one by one; re-deriving takes them back.")
             .size(9)
             .color(theme::TEXT_MUTED),
     ]
     .spacing(5);
-    content = content.push(card("Procedural source", source.into()));
+    content = content.push(card("Arrangement", source.into()));
 
     if let Some(note) = view.status {
         content = content.push(status::note(note));
@@ -864,6 +925,7 @@ mod tests {
             "terrain_vegetation.palette.species.3",
             "terrain_vegetation.species.variant.1.remove",
             "terrain_vegetation.species.rule.0.rise0",
+            "terrain_vegetation.brush.also.2",
         ] {
             assert!(id::description(key).is_some(), "{key}");
         }

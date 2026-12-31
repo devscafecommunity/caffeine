@@ -1211,10 +1211,16 @@ pub enum VegTool {
     Tint = 4,
     Replace = 5,
     Thin = 6,
+    /// Paints where a species lives: its plants grow there by the seed, none overlapping (C ABI 39).
+    Cover = 7,
+    /// Takes that paint away (C ABI 39).
+    Uncover = 8,
 }
 
 impl VegTool {
-    pub const ALL: [VegTool; 7] = [
+    pub const ALL: [VegTool; 9] = [
+        VegTool::Cover,
+        VegTool::Uncover,
         VegTool::Paint,
         VegTool::Erase,
         VegTool::Scale,
@@ -1226,7 +1232,9 @@ impl VegTool {
 
     pub fn label(self) -> &'static str {
         match self {
-            VegTool::Paint => "Paint",
+            VegTool::Cover => "Paint area",
+            VegTool::Uncover => "Clear area",
+            VegTool::Paint => "Place by hand",
             VegTool::Erase => "Erase",
             VegTool::Scale => "Scale",
             VegTool::Rotate => "Rotate",
@@ -1290,6 +1298,8 @@ pub struct VegSpecies {
     pub tint: [f32; 3],
     pub max_distance_m: f32,
     pub procedural: bool,
+    /// The procedural source grows it only where its coverage was painted (C ABI 39).
+    pub painted: bool,
     pub visible: bool,
     pub rules: Vec<VegRule>,
     pub adapt: Vec<VegAdapt>,
@@ -1318,6 +1328,7 @@ impl Default for VegSpecies {
             tint: [1.0, 1.0, 1.0],
             max_distance_m: 250.0,
             procedural: true,
+            painted: false,
             visible: true,
             rules: Vec::new(),
             adapt: Vec::new(),
@@ -1331,8 +1342,10 @@ impl Default for VegSpecies {
 pub struct VegBrush {
     pub shape: BrushPreset,
     pub tool: VegTool,
-    /// Paint and Replace: the species placed (palette index).
+    /// Paint, Replace and Cover: the species placed (palette index).
     pub species: u32,
+    /// Cover: more species (palette indices) the same stroke covers.
+    pub also: Vec<u32>,
     /// The other tools: act on this species only; -1 for all.
     pub only_species: i32,
     pub per_100m2: f32,
@@ -1462,7 +1475,11 @@ impl RawVegSpecies {
         raw.tint_jitter = species.tint_jitter;
         raw.tint = species.tint;
         raw.max_distance_m = species.max_distance_m;
-        raw.procedural = i32::from(species.procedural);
+        raw.procedural = match (species.procedural, species.painted) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        };
         raw.visible = i32::from(species.visible);
         raw.rule_count = species.rules.len().min(VEG_RULES_MAX) as u32;
         for (slot, rule) in raw.rules.iter_mut().zip(&species.rules) {
@@ -1515,6 +1532,7 @@ impl RawVegSpecies {
             tint: self.tint,
             max_distance_m: self.max_distance_m,
             procedural: self.procedural != 0,
+            painted: self.procedural == 2,
             visible: self.visible != 0,
             rules: self.rules[..(self.rule_count as usize).min(VEG_RULES_MAX)]
                 .iter()
@@ -2121,6 +2139,8 @@ type VegSpeciesApplyFn = unsafe extern "C" fn(
     usize,
 ) -> i32;
 type VegPaintBeginFn = unsafe extern "C" fn(*mut c_void, u32, *const RawVegBrush) -> i32;
+type VegPaintAlsoFn = unsafe extern "C" fn(*mut c_void, u32) -> i32;
+type VegCoverageFn = unsafe extern "C" fn(*const c_void, u32, u32, f32, f32, *mut f32) -> i32;
 type VegSpeciesRecordFn = unsafe extern "C" fn(*mut c_void, u32, u32, *mut u32) -> i32;
 type VegReseedFn = unsafe extern "C" fn(*mut c_void, u32, u64, *mut u32) -> i32;
 type VegInstancesFn = unsafe extern "C" fn(
@@ -2464,6 +2484,8 @@ struct Functions {
     veg_rederive: Option<VegSpeciesRecordFn>,
     veg_reseed: Option<VegReseedFn>,
     veg_instances: Option<VegInstancesFn>,
+    veg_paint_also: Option<VegPaintAlsoFn>,
+    veg_coverage: Option<VegCoverageFn>,
     layers_enable: Option<LayersEnableFn>,
     layers_info: Option<LayersInfoFn>,
     palette_layer: Option<PaletteLayerFn>,
@@ -2753,6 +2775,12 @@ impl Engine {
             veg_reseed: unsafe { load_symbol(library, b"caffeine_session_terrain_veg_reseed\0") },
             veg_instances: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_veg_instances\0")
+            },
+            veg_paint_also: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_paint_also\0")
+            },
+            veg_coverage: unsafe {
+                load_symbol(library, b"caffeine_session_terrain_veg_coverage\0")
             },
             layers_enable: unsafe {
                 load_symbol(library, b"caffeine_session_terrain_layers_enable\0")
@@ -3800,7 +3828,25 @@ impl Engine {
             tint: brush.tint,
             respect_rules: i32::from(brush.respect_rules),
         };
-        result(unsafe { begin(self.session, entity, &raw) })
+        result(unsafe { begin(self.session, entity, &raw) })?;
+        if let (VegTool::Cover, Some(also)) = (brush.tool, self.functions.veg_paint_also) {
+            for species in &brush.also {
+                result(unsafe { also(self.session, *species) })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the engine library has painted vegetation (C ABI 39).
+    pub fn has_painted_vegetation(&self) -> bool {
+        self.functions.veg_paint_also.is_some() && self.functions.veg_coverage.is_some()
+    }
+
+    /// How much of a species was painted at (x, z) metres from the terrain's corner, 0 to 1.
+    pub fn veg_coverage(&self, entity: u32, species: u32, x: f32, z: f32) -> Option<f32> {
+        let coverage = self.functions.veg_coverage?;
+        let mut value = 0.0f32;
+        (unsafe { coverage(self.session, entity, species, x, z, &mut value) } == 0).then_some(value)
     }
 
     /// Turns a species' procedural instances into manual ones. Returns the undo record.
@@ -6345,6 +6391,7 @@ mod tests {
                     },
                     tool: VegTool::Erase,
                     species: 0,
+                    also: Vec::new(),
                     only_species: -1,
                     per_100m2: 1.0,
                     amount: 0.0,
@@ -6371,6 +6418,76 @@ mod tests {
         hidden[0].visible = false;
         engine.veg_species_apply(entity, &hidden, 0).unwrap();
         assert!(green(&mut engine) < before / 10);
+
+        // A painted species does not place itself: it grows where a stroke covered the ground, and nowhere else.
+        if engine.has_painted_vegetation() {
+            let mut painted = engine.veg_species_list(entity);
+            painted[0].visible = true;
+            painted[0].painted = true;
+            engine.veg_species_apply(entity, &painted, 0).unwrap();
+            assert!(engine.veg_species_list(entity)[0].painted);
+            let (_, none) = engine.veg_instances(entity, 0.0, 0.0, 400.0, 1).unwrap();
+            assert_eq!(none, 0, "nothing was painted yet");
+            assert!(green(&mut engine) < before / 10);
+            engine
+                .terrain_veg_paint_begin(
+                    entity,
+                    &VegBrush {
+                        shape: BrushPreset {
+                            radius_m: 40.0,
+                            strength: 1.0,
+                            ..engine
+                                .builtin_brushes()
+                                .into_iter()
+                                .find(|b| b.name == "Round hard")
+                                .unwrap()
+                        },
+                        tool: VegTool::Cover,
+                        species: 0,
+                        also: Vec::new(),
+                        only_species: -1,
+                        per_100m2: 0.0,
+                        amount: 0.0,
+                        tint: [1.0; 3],
+                        respect_rules: true,
+                    },
+                )
+                .expect("begin");
+            engine
+                .terrain_stroke_point([40.0, 0.0, 0.0], 1.0)
+                .expect("point");
+            let covered = engine.terrain_stroke_end().expect("end");
+            assert!(covered.record != 0);
+            // The terrain's corner is at -128: the stroke is at 168, 128 from it.
+            assert!(engine.veg_coverage(entity, 0, 168.0, 128.0).unwrap() > 0.9);
+            assert_eq!(engine.veg_coverage(entity, 0, 40.0, 128.0), Some(0.0));
+            let (grown, total) = engine.veg_instances(entity, 0.0, 0.0, 400.0, 4000).unwrap();
+            // 300 a hectare on half a hectare, less those without room.
+            assert!((40..=200).contains(&total), "{total} grew in the paint");
+            for plant in &grown {
+                let (dx, dz) = (plant.position[0] - 40.0, plant.position[2]);
+                assert!(
+                    dx * dx + dz * dz < 44.0 * 44.0,
+                    "{dx} {dz} is outside the paint"
+                );
+                assert!(!plant.manual);
+            }
+            let shown = green(&mut engine);
+            assert!(
+                shown > 30 && shown < before / 2,
+                "{shown} of {before} green pixels"
+            );
+            engine.terrain_stroke_revert(covered.record).unwrap();
+            assert_eq!(
+                engine.veg_instances(entity, 0.0, 0.0, 400.0, 1).unwrap().1,
+                0
+            );
+            engine.terrain_stroke_reapply(covered.record).unwrap();
+            assert_eq!(
+                engine.veg_instances(entity, 0.0, 0.0, 400.0, 1).unwrap().1,
+                total
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

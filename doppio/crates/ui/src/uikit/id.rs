@@ -623,6 +623,7 @@ pub const NATUREGEN_QUALITY: UiId = UiId::fixed("naturegen.quality");
 pub const NATUREGEN_NAME: UiId = UiId::fixed("naturegen.name");
 pub const NATUREGEN_EXPORT: UiId = UiId::fixed("naturegen.export");
 pub const NATUREGEN_PLACE: UiId = UiId::fixed("naturegen.place");
+pub const NATUREGEN_PAINT: UiId = UiId::fixed("naturegen.paint");
 pub const NATUREGEN_CARD: UiId = UiId::fixed("naturegen.bake_card");
 pub const NATUREGEN_STATS: UiId = UiId::fixed("naturegen.stats");
 pub const SHOW_NATURE_GENERATOR: UiId = UiId::fixed("editor.menu.view.nature_generator");
@@ -1207,6 +1208,11 @@ pub fn tpath_point(index: usize) -> UiId {
 /// One species row of the Terrain Vegetation palette.
 pub fn terrain_vegetation_species(index: usize) -> UiId {
     UiId::dynamic(format!("terrain_vegetation.palette.species.{index}"))
+}
+
+/// The box that adds the `index`-th species to what the brush paints.
+pub fn terrain_vegetation_also(index: usize) -> UiId {
+    UiId::dynamic(format!("terrain_vegetation.brush.also.{index}"))
 }
 
 /// A widget of the `index`-th variant of the selected species (`path`, `remove`).
@@ -2439,7 +2445,7 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: TV_ACTIVE,
-        description: "Terrain Vegetation: Turns the vegetation brush on: a left click or drag on the terrain places or edits plants.",
+        description: "Terrain Vegetation: Turns the vegetation brush on: a left click or drag on the terrain paints the selected species, or edits plants.",
         kind: "checkbox",
     },
     UiMeta {
@@ -2484,8 +2490,8 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: TV_PROCEDURAL,
-        description: "Terrain Vegetation: The species grows by itself by its density, rules and the seed.",
-        kind: "checkbox",
+        description: "Terrain Vegetation: Makes a species that covers the whole terrain by itself, or one placed only by hand, grow only where the brush paints it.",
+        kind: "button",
     },
     UiMeta {
         id: TV_VISIBLE,
@@ -2604,22 +2610,32 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: TV_SEED,
-        description: "Terrain Vegetation: The world seed of the procedural source.",
+        description: "Terrain Vegetation: The seed that arranges the plants inside what was painted.",
         kind: "slider",
     },
     UiMeta {
         id: TV_RESEED,
-        description: "Terrain Vegetation: Grows the procedural vegetation from another seed (edits keyed to the old trees fall away).",
+        description: "Terrain Vegetation: Arranges the plants from another seed, in the same painted places (edits keyed to the old plants fall away).",
         kind: "button",
     },
     UiMeta {
         id: TV_BAKE,
-        description: "Terrain Vegetation: Turns the selected species' procedural plants into manual ones you can edit one by one.",
+        description: "Terrain Vegetation: Turns the selected species' grown plants into single ones you can edit one by one.",
         kind: "button",
     },
     UiMeta {
         id: TV_REDERIVE,
-        description: "Terrain Vegetation: Removes the baked plants of the selected species and lets it grow by itself again.",
+        description: "Terrain Vegetation: Removes the baked plants of the selected species and grows it from its paint again.",
+        kind: "button",
+    },
+    UiMeta {
+        id: UiId::fixed("terrain_vegetation.brush.also"),
+        description: "Terrain Vegetation: Paints this species together with the selected one, so a mixed wood is one stroke; boxes use the .N suffix.",
+        kind: "list_row",
+    },
+    UiMeta {
+        id: NATUREGEN_PAINT,
+        description: "Saves the model as a recipe, adds it to the terrain's palette as a species and turns the vegetation brush on, ready to paint it on the ground.",
         kind: "button",
     },
     UiMeta {

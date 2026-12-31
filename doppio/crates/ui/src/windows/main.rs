@@ -10159,6 +10159,7 @@ impl App {
                         species: &self.terrain_vegetation.species,
                         selected: self.terrain_vegetation.selected,
                         tool: self.terrain_vegetation.tool,
+                        also: &self.terrain_vegetation.also,
                         radius: self.terrain_vegetation.radius,
                         strength: self.terrain_vegetation.strength,
                         spacing: self.terrain_vegetation.spacing,

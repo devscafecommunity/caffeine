@@ -467,7 +467,7 @@ pub fn run() -> iced::Result {
         )
         .action(
             "terrain_vegetation_edit_species",
-            "Edits the selected species: `name`, `material` take a string, `procedural` and `visible` a bool, `add_variant` a project path of a mesh, `remove_variant` an index, and these take a number: density (per hectare), radius, priority, min_scale, max_scale, tilt, sink, tint_jitter, tint_r, tint_g, tint_b, distance. One undo step (a run of edits of one field is one). args: { \"field\": string, \"value\": string | number | bool }",
+            "Edits the selected species: `name`, `material` take a string, `painted` (grows only where the brush covered the ground), `procedural` and `visible` a bool, `add_variant` a project path of a mesh, `remove_variant` an index, and these take a number: density (per hectare), radius, priority, min_scale, max_scale, tilt, sink, tint_jitter, tint_r, tint_g, tint_b, distance. One undo step (a run of edits of one field is one). args: { \"field\": string, \"value\": string | number | bool }",
             |args| {
                 let field = required_str(args, "field")?;
                 let value = args.get("value").ok_or("missing \"value\"")?;
@@ -556,7 +556,7 @@ pub fn run() -> iced::Result {
         )
         .action(
             "terrain_vegetation_set",
-            "Sets one vegetation brush setting: `tool` (paint, erase, scale, rotate, tint, replace, thin) takes a name; `radius`, `strength`, `spacing`, `per_100m2`, `amount`, `seed` a number; `only_species` an index (-1 for all); `respect_rules` and `shared_shape` a bool. args: { \"field\": string, \"value\": string | number | bool }",
+            "Sets one vegetation brush setting: `tool` takes a name (cover paints where the selected species lives and uncover clears it; paint places single plants; erase, scale, rotate, tint, replace, thin edit plants); `also` takes { \"species\": palette index, \"on\": bool } and adds a species to what cover paints; `radius`, `strength`, `spacing`, `per_100m2`, `amount`, `seed` a number; `only_species` an index (-1 for all); `respect_rules` and `shared_shape` a bool. args: { \"field\": string, \"value\": string | number | bool }",
             |args| {
                 let field = required_str(args, "field")?;
                 let value = args.get("value").ok_or("missing \"value\"")?;
@@ -565,17 +565,17 @@ pub fn run() -> iced::Result {
         )
         .action(
             "terrain_vegetation_reseed",
-            "Grows the procedural vegetation from the seed in the panel (set it with terrain_vegetation_set `seed`). One undo step. args: {}",
+            "Arranges the plants anew, in the same painted places, from the seed in the panel (set it with terrain_vegetation_set `seed`). One undo step. args: {}",
             |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Reseed)),
         )
         .action(
             "terrain_vegetation_bake",
-            "Turns the selected species' grown plants into manual ones (it stops growing by itself). One undo step. args: {}",
+            "Turns the selected species' grown plants into single ones that can be edited one by one (it stops growing from its paint). One undo step. args: {}",
             |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Bake)),
         )
         .action(
             "terrain_vegetation_rederive",
-            "Removes the baked plants of the selected species and lets it grow by itself again. One undo step. args: {}",
+            "Removes the baked plants of the selected species and grows it from its paint again. One undo step. args: {}",
             |_| Ok(Message::TerrainVegetation(terrain_vegetation_panel::Edit::Rederive)),
         )
         .action(
@@ -2120,6 +2120,11 @@ pub fn run() -> iced::Result {
             "nature_place",
             "Places the Nature Generator model in the scene as a group of entities, one per part, each with its own material.",
             |_| Ok(Message::NatureGen(nature_generator::Edit::Place)),
+        )
+        .action(
+            "nature_paint_on_terrain",
+            "Saves the Nature Generator model as a recipe, adds it to the terrain's vegetation palette as a species that grows only where it is painted, and turns the vegetation brush on (Paint area). Paint it with terrain_vegetation_stroke.",
+            |_| Ok(Message::NatureGen(nature_generator::Edit::PaintOnTerrain)),
         )
         // Nature Generator: exposed parameters (the World Composer drives them by name).
         .action(
@@ -3899,6 +3904,10 @@ fn terrain_vegetation_species_edit(
             .as_bool()
             .map(Edit::Procedural)
             .ok_or_else(|| "\"procedural\" takes a bool".to_owned()),
+        "painted" => value
+            .as_bool()
+            .map(Edit::Painted)
+            .ok_or_else(|| "\"painted\" takes a bool".to_owned()),
         "visible" => value
             .as_bool()
             .map(Edit::Visible)
@@ -3930,7 +3939,7 @@ fn terrain_vegetation_species_edit(
     }
 }
 
-fn terrain_vegetation_brush_edit(
+pub(super) fn terrain_vegetation_brush_edit(
     field: &str,
     value: &Value,
 ) -> Result<terrain_vegetation_panel::Edit, String> {
@@ -3946,7 +3955,15 @@ fn terrain_vegetation_brush_edit(
             VegTool::ALL
                 .iter()
                 .find(|t| {
-                    normalized(t.label()) == wanted || (wanted == "thin" && **t == VegTool::Thin)
+                    // The names from before the tools were renamed keep working.
+                    let alias = match **t {
+                        VegTool::Thin => "thin",
+                        VegTool::Paint => "paint",
+                        VegTool::Cover => "cover",
+                        VegTool::Uncover => "uncover",
+                        _ => "",
+                    };
+                    normalized(t.label()) == wanted || alias == wanted
                 })
                 .map(|t| Edit::Tool(*t))
                 .ok_or_else(|| format!("no vegetation tool called \"{wanted}\""))
@@ -3971,6 +3988,14 @@ fn terrain_vegetation_brush_edit(
             .as_bool()
             .map(Edit::Respect)
             .ok_or_else(|| "\"respect_rules\" takes a bool".to_owned()),
+        "also" => {
+            let species = value
+                .get("species")
+                .and_then(Value::as_u64)
+                .ok_or("\"also\" takes { \"species\": palette index, \"on\": bool }")?;
+            let on = value.get("on").and_then(Value::as_bool).unwrap_or(true);
+            Ok(Edit::Also(species as usize, on))
+        }
         "sharedshape" => value
             .as_bool()
             .map(Edit::Shared)
@@ -4008,6 +4033,7 @@ fn vegetation_species_json(index: usize, s: &doppio_engine::VegSpecies) -> Value
     out.insert("tint_jitter".to_owned(), json!(s.tint_jitter));
     out.insert("max_distance_m".to_owned(), json!(s.max_distance_m));
     out.insert("procedural".to_owned(), json!(s.procedural));
+    out.insert("painted".to_owned(), json!(s.painted));
     out.insert("visible".to_owned(), json!(s.visible));
     out.insert("manual_instances".to_owned(), json!(s.manual_instances));
     let rules: Vec<Value> = s
@@ -4050,6 +4076,7 @@ fn terrain_vegetation_json(app: &App) -> Value {
         "species": veg.species.iter().enumerate().map(|(i, s)| vegetation_species_json(i, s)).collect::<Vec<_>>(),
         "brush": {
             "tool": veg.tool.label(),
+            "also": veg.also,
             "radius": veg.radius,
             "strength": veg.strength,
             "spacing": veg.spacing,

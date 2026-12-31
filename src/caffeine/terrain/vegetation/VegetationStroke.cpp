@@ -20,7 +20,8 @@ u8 byteOf(f32 value) { return static_cast<u8>(std::clamp(value * 255.0f + 0.5f, 
 }  // namespace
 
 usize VegetationRecord::bytes() const {
-    return manual.size() * sizeof(VegManualChange) + overrides.size() * sizeof(VegOverrideChange) + speciesBefore.size() + speciesAfter.size();
+    return manual.size() * sizeof(VegManualChange) + overrides.size() * sizeof(VegOverrideChange) + cover.size() * sizeof(VegCoverChange) +
+           speciesBefore.size() + speciesAfter.size();
 }
 
 void VegetationRecord::applyBefore(TerrainVegetation& veg) const {
@@ -40,6 +41,7 @@ void VegetationRecord::applyBefore(TerrainVegetation& veg) const {
     for (auto it = overrides.rbegin(); it != overrides.rend(); ++it) {
         veg.setOverride(it->id, it->hasBefore ? it->before : VegetationOverride{});
     }
+    for (const VegCoverChange& c : cover) veg.setCoverBlock(c.uid, c.cx, c.cz, c.hasBefore ? &c.before : nullptr);
 }
 
 void VegetationRecord::applyAfter(TerrainVegetation& veg) const {
@@ -51,6 +53,7 @@ void VegetationRecord::applyAfter(TerrainVegetation& veg) const {
         }
     }
     for (const VegOverrideChange& c : overrides) veg.setOverride(c.id, c.hasAfter ? c.after : VegetationOverride{});
+    for (const VegCoverChange& c : cover) veg.setCoverBlock(c.uid, c.cx, c.cz, c.hasAfter ? &c.after : nullptr);
     if (seedChanged) veg.setSeed(seedAfter);
     if (proceduralChanged) veg.setProceduralEnabled(proceduralAfter);
     if (speciesChanged) {
@@ -124,6 +127,23 @@ void VegetationStroke::touchOverride(u64 id) {
     m_overrideBefore[id] = now ? std::make_pair(true, *now) : std::make_pair(false, VegetationOverride{});
 }
 
+VegetationStroke::CoverTouch& VegetationStroke::touchCover(u32 uid, i32 cx, i32 cz) {
+    const auto key = std::make_pair(uid, TerrainVegetation::chunkKey(cx, cz));
+    const auto found = m_coverTouched.find(key);
+    if (found != m_coverTouched.end()) return found->second;
+    CoverTouch touch;
+    if (const TerrainVegetation::CoverBlock* now = m_veg.coverBlock(uid, cx, cz)) {
+        touch.had = true;
+        touch.before = *now;
+    }
+    return m_coverTouched.emplace(key, touch).first->second;
+}
+
+void VegetationStroke::alsoCover(u32 speciesIndex) {
+    if (speciesIndex == m_brush.species || speciesIndex >= m_veg.species().size()) return;
+    if (std::find(m_brush.alsoSpecies.begin(), m_brush.alsoSpecies.end(), speciesIndex) == m_brush.alsoSpecies.end()) m_brush.alsoSpecies.push_back(speciesIndex);
+}
+
 VegetationOverride VegetationStroke::overrideOf(u64 id) const {
     const VegetationOverride* now = m_veg.findOverride(id);
     return now ? *now : VegetationOverride{};
@@ -146,6 +166,44 @@ void VegetationStroke::applyStamp(const StampParams& params, u32 stampNumber) {
         }
         return w;
     };
+
+    if (m_brush.tool == VegetationTool::Cover || m_brush.tool == VegetationTool::Uncover) {
+        const bool cover = m_brush.tool == VegetationTool::Cover;
+        std::vector<u32> uids;
+        if (cover) {
+            if (m_brush.species < palette.size()) uids.push_back(palette[m_brush.species].uid);
+            for (const u32 index : m_brush.alsoSpecies) {
+                if (index < palette.size()) uids.push_back(palette[index].uid);
+            }
+        } else {
+            for (usize index = 0; index < palette.size(); ++index) {
+                const bool wanted = m_brush.onlySpecies < 0 || static_cast<usize>(m_brush.onlySpecies) == index;
+                if (wanted && m_veg.hasCoverage(palette[index].uid)) uids.push_back(palette[index].uid);
+            }
+        }
+        if (uids.empty()) return;
+        constexpr i32 side = TerrainVegetation::kCoverCells;
+        constexpr f32 cellM = TerrainVegetation::kCoverCellM;
+        // Half strength fills the middle of the brush in one stamp; the soft rim fills as stamps overlap.
+        const f32 gain = std::clamp(m_brush.shape.strength * 2.0f, 0.0f, 2.0f) * (cover ? 1.0f : -1.0f);
+        const i32 x0 = static_cast<i32>(std::floor((params.x - params.radius) / cellM)), x1 = static_cast<i32>(std::floor((params.x + params.radius) / cellM));
+        const i32 z0 = static_cast<i32>(std::floor((params.z - params.radius) / cellM)), z1 = static_cast<i32>(std::floor((params.z + params.radius) / cellM));
+        for (i32 cellZ = z0; cellZ <= z1; ++cellZ) {
+            for (i32 cellX = x0; cellX <= x1; ++cellX) {
+                const f32 w = weightAt((static_cast<f32>(cellX) + 0.5f) * cellM, (static_cast<f32>(cellZ) + 0.5f) * cellM);
+                if (w <= 0.0f) continue;
+                const usize at = static_cast<usize>((cellZ & (side - 1)) * side + (cellX & (side - 1)));
+                for (const u32 uid : uids) {
+                    CoverTouch& touch = touchCover(uid, cellX >> 4, cellZ >> 4);
+                    const f32 before = static_cast<f32>(touch.before[at]) / 255.0f;
+                    // No further than empty or full: the stroke cannot bank paint it has no room for.
+                    touch.moved[at] = std::clamp(touch.moved[at] + w * gain, -before, 1.0f - before);
+                    m_veg.setCoverCell(uid, cellX, cellZ, byteOf(before + touch.moved[at]));
+                }
+            }
+        }
+        return;
+    }
 
     f32 widest = 0.0f;
     for (const VegetationSpecies& s : palette) widest = std::max(widest, s.radius * s.maxScale);
@@ -320,7 +378,9 @@ void VegetationStroke::applyStamp(const StampParams& params, u32 stampNumber) {
                 }
                 break;
             }
-            case VegetationTool::Paint: break;
+            case VegetationTool::Paint:
+            case VegetationTool::Cover:
+            case VegetationTool::Uncover: break;
         }
     }
 }
@@ -376,6 +436,29 @@ VegetationRecord VegetationStroke::finish() {
         if (now) change.after = *now;
         record.overrides.push_back(change);
     }
+    for (const auto& entry : m_coverTouched) {
+        const u32 uid = entry.first.first;
+        const i32 cx = static_cast<i32>(static_cast<u32>(entry.first.second)), cz = static_cast<i32>(static_cast<u32>(entry.first.second >> 32));
+        const TerrainVegetation::CoverBlock* now = m_veg.coverBlock(uid, cx, cz);
+        if (now && std::all_of(now->begin(), now->end(), [](u8 v) { return v == 0; })) {
+            m_veg.setCoverBlock(uid, cx, cz, nullptr);  // rubbed out: the chunk is forgotten
+            now = nullptr;
+        }
+        const CoverTouch& touch = entry.second;
+        if (touch.had == (now != nullptr) && (!now || touch.before == *now)) continue;
+        VegCoverChange change;
+        change.uid = uid;
+        change.cx = cx;
+        change.cz = cz;
+        change.hasBefore = touch.had;
+        change.before = touch.before;
+        change.hasAfter = now != nullptr;
+        if (now) change.after = *now;
+        record.cover.push_back(change);
+        // The blend between cells and the room plants need reach into the chunks around.
+        include((static_cast<f32>(cx) - 0.5f) * TerrainVegetation::kChunkM, (static_cast<f32>(cz) - 0.5f) * TerrainVegetation::kChunkM);
+        include((static_cast<f32>(cx) + 1.5f) * TerrainVegetation::kChunkM, (static_cast<f32>(cz) + 1.5f) * TerrainVegetation::kChunkM);
+    }
     // An override carries no position: the chunks it touches are those the stamps covered.
     if (!record.overrides.empty() && !record.hasChunks) {
         record.hasChunks = true;
@@ -404,6 +487,19 @@ VegetationRecord editSpeciesFromText(TerrainVegetation& veg, const std::string& 
         change.hasBefore = true;
         change.before = inst;
         record.manual.push_back(change);
+    }
+    // So does where they were painted.
+    for (const TerrainVegetation::CoverEntry& entry : veg.allCoverage()) {
+        bool kept = false;
+        for (const VegetationSpecies& s : list) kept |= s.uid == entry.uid;
+        if (kept) continue;
+        VegCoverChange change;
+        change.uid = entry.uid;
+        change.cx = entry.cx;
+        change.cz = entry.cz;
+        change.hasBefore = true;
+        change.before = entry.cells;
+        record.cover.push_back(change);
     }
     veg.setAllSpecies(std::move(list));
     record.speciesAfter = vegetationSpeciesToText(veg.species());

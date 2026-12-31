@@ -4983,7 +4983,7 @@ void vegSpeciesToC(const Caffeine::Terrain::VegetationSpecies& s, uint32_t manua
     out.tint_jitter = s.tintJitter;
     for (int i = 0; i < 3; ++i) out.tint[i] = s.tint[i];
     out.max_distance_m = s.maxDistance;
-    out.procedural = s.procedural ? 1 : 0;
+    out.procedural = !s.procedural ? 0 : s.painted ? 2 : 1;
     out.visible = s.visible ? 1 : 0;
     out.rule_count = static_cast<uint32_t>(std::min<size_t>(s.rules.size(), CAFFEINE_VEG_RULES_MAX));
     for (uint32_t i = 0; i < out.rule_count; ++i) {
@@ -5037,6 +5037,7 @@ Caffeine::Terrain::VegetationSpecies vegSpeciesFromC(const CaffeineVegSpecies& i
     for (int i = 0; i < 3; ++i) s.tint[i] = in.tint[i];
     s.maxDistance = in.max_distance_m;
     s.procedural = in.procedural != 0;
+    s.painted = in.procedural == 2;
     s.visible = in.visible != 0;
     for (uint32_t i = 0; i < std::min<uint32_t>(in.rule_count, CAFFEINE_VEG_RULES_MAX); ++i) {
         Caffeine::Terrain::BiomeTerm term;
@@ -5200,8 +5201,8 @@ CaffeineResult caffeine_session_terrain_veg_paint_begin(CaffeineSession* session
     auto& cache = Terrain::TerrainCache::instance();
     auto* heightmap = cache.heightmapFor(target.entity);
     if (!heightmap || heightmap->empty()) return CAFFEINE_NOT_FOUND;
-    if (brush->tool < CAFFEINE_VEG_PAINT || brush->tool > CAFFEINE_VEG_THIN) return CAFFEINE_INVALID_ARGUMENT;
-    const bool needsSpecies = brush->tool == CAFFEINE_VEG_PAINT || brush->tool == CAFFEINE_VEG_REPLACE;
+    if (brush->tool < CAFFEINE_VEG_PAINT || brush->tool > CAFFEINE_VEG_UNCOVER) return CAFFEINE_INVALID_ARGUMENT;
+    const bool needsSpecies = brush->tool == CAFFEINE_VEG_PAINT || brush->tool == CAFFEINE_VEG_REPLACE || brush->tool == CAFFEINE_VEG_COVER;
     if (needsSpecies && brush->species >= target.veg->species().size()) return CAFFEINE_INVALID_ARGUMENT;
     if (brush->only_species >= static_cast<int32_t>(target.veg->species().size())) return CAFFEINE_INVALID_ARGUMENT;
 
@@ -5235,6 +5236,31 @@ CaffeineResult caffeine_session_terrain_veg_paint_begin(CaffeineSession* session
     session->terrainStroke.veg->setMasks(cache.masksFor(target.entity));
     session->terrainStroke.vegRadius = std::max(settings.brush.radiusM, 0.1f);
     session->terrainStroke.entity = entityId;
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_veg_paint_also(CaffeineSession* session, uint32_t species) {
+    using namespace Caffeine;
+    if (!session) return CAFFEINE_INVALID_ARGUMENT;
+    if (!session->terrainStroke.veg || session->terrainStroke.veg->tool() != Terrain::VegetationTool::Cover) return CAFFEINE_NOT_FOUND;
+    VegTarget target;
+    if (const CaffeineResult found = vegTarget(*session, session->terrainStroke.entity, target); found != CAFFEINE_OK) return found;
+    if (species >= target.veg->species().size()) return CAFFEINE_INVALID_ARGUMENT;
+    session->terrainStroke.veg->alsoCover(species);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_terrain_veg_coverage(const CaffeineSession* session, CaffeineEntity entityId, uint32_t species, float x, float z,
+                                                     float* out) {
+    using namespace Caffeine;
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    *out = 0.0f;
+    ECS::Entity entity;
+    const ECS::TerrainComponent* component = terrainOf(const_cast<CaffeineSession&>(*session), entityId, entity);
+    if (!component) return CAFFEINE_NOT_FOUND;
+    const Terrain::TerrainVegetation* veg = Terrain::TerrainCache::instance().vegetationFor(entity);
+    if (!veg || species >= veg->species().size()) return CAFFEINE_NOT_FOUND;
+    *out = veg->coverageAt(veg->species()[species].uid, x - component->worldSizeX * 0.5f, z - component->worldSizeZ * 0.5f);
     return CAFFEINE_OK;
 }
 

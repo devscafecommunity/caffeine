@@ -79,6 +79,8 @@ pub enum Edit {
         rows: u32,
     },
     Place,
+    /// Adds the model to the terrain's palette as a species and turns the vegetation brush on.
+    PaintOnTerrain,
     /// Writes the model as a class of the default scatter plan.
     AddToScatter,
     /// Exposes a node's numeric parameter (by key) so the World Composer can drive it; `None`
@@ -322,7 +324,12 @@ pub fn view<'a, Message: Clone + 'a>(
                 "Add to scatter plan",
                 emit(Edit::AddToScatter)
             ),
-            button::primary(id::NATUREGEN_PLACE, "Place in scene", emit(Edit::Place)),
+            button::compact(id::NATUREGEN_PLACE, "Place in scene", emit(Edit::Place)),
+            button::primary(
+                id::NATUREGEN_PAINT,
+                "Paint on terrain",
+                emit(Edit::PaintOnTerrain)
+            ),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center)

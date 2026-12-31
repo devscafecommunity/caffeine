@@ -2494,6 +2494,144 @@ TEST_CASE("C API terrain vegetation: species, procedural and painted instances, 
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("C API painted vegetation: a species grows where a Cover stroke went, with a second species, undo and a scene round trip", "[capi][terrain][vegetation]") {
+    CHECK(caffeine_capi_version() >= 39u);
+    CaffeineSession* session = caffeine_session_create();
+    REQUIRE(session != nullptr);
+    CaffeineEntity entity = caffeine_session_create_entity(session, "Ground");
+    CaffeineTerrain terrain{};
+    terrain.resolution_x = 129;
+    terrain.resolution_z = 129;
+    terrain.size_x = 256.0f;
+    terrain.size_z = 256.0f;
+    terrain.max_height = 80.0f;
+    std::vector<float> heights(129 * 129, 0.3f);
+    REQUIRE(caffeine_session_set_terrain(session, entity, &terrain, heights.data(), nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_vegetation_enable(session, entity, 1) == CAFFEINE_OK);
+
+    CaffeineVegSpecies oak{};
+    std::snprintf(oak.name, sizeof(oak.name), "%s", "Oak");
+    oak.mesh_count = 1;
+    std::snprintf(oak.meshes[0], sizeof(oak.meshes[0]), "%s", "Meshes/oak.obj");
+    oak.density_per_ha = 300.0f;
+    oak.radius_m = 2.0f;
+    oak.priority = 2;
+    oak.min_scale = oak.max_scale = 1.0f;
+    oak.tint[0] = oak.tint[1] = oak.tint[2] = 1.0f;
+    oak.max_distance_m = 300.0f;
+    oak.procedural = 2;  // only where painted
+    oak.visible = 1;
+    CaffeineVegSpecies fern = oak;
+    std::snprintf(fern.name, sizeof(fern.name), "%s", "Fern");
+    fern.density_per_ha = 3000.0f;
+    fern.radius_m = 0.3f;
+    fern.priority = 1;
+    std::vector<CaffeineVegSpecies> list = {oak, fern};
+    char error[200] = {};
+    uint32_t record = 0;
+    REQUIRE(caffeine_session_terrain_veg_species_apply(session, entity, list.data(), 2, 0, &record, error, sizeof(error)) == CAFFEINE_OK);
+    CaffeineVegSpecies back{};
+    REQUIRE(caffeine_session_terrain_veg_species(session, entity, 0, &back) == CAFFEINE_OK);
+    CHECK(back.procedural == 2);
+
+    // Nothing places itself.
+    std::vector<CaffeineVegInstance> found(20000);
+    uint32_t count = 99;
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 200.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    CHECK(count == 0);
+    CHECK(caffeine_session_terrain_veg_paint_also(session, 1) == CAFFEINE_NOT_FOUND);  // no stroke is open
+
+    CaffeineVegBrush brush{};
+    for (uint32_t i = 0; i < caffeine_terrain_brush_count(); ++i) {
+        REQUIRE(caffeine_terrain_brush_at(i, &brush.shape) == CAFFEINE_OK);
+        if (std::string(brush.shape.name) == "Round hard") break;
+    }
+    brush.shape.radius_m = 20.0f;
+    brush.shape.strength = 1.0f;
+    brush.tool = CAFFEINE_VEG_COVER;
+    brush.species = 0;
+    brush.only_species = -1;
+    brush.species = 7;
+    CHECK(caffeine_session_terrain_veg_paint_begin(session, entity, &brush) == CAFFEINE_INVALID_ARGUMENT);
+    brush.species = 0;
+    REQUIRE(caffeine_session_terrain_veg_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    CHECK(caffeine_session_terrain_veg_paint_also(session, 9) == CAFFEINE_INVALID_ARGUMENT);
+    REQUIRE(caffeine_session_terrain_veg_paint_also(session, 1) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 30.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    CaffeineTerrainStrokeResult result{};
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    CHECK(result.record != 0);
+
+    // Coordinates are from the terrain's corner: the stroke is at 158, 128.
+    float cover = -1.0f;
+    REQUIRE(caffeine_session_terrain_veg_coverage(session, entity, 0, 158.0f, 128.0f, &cover) == CAFFEINE_OK);
+    CHECK(cover > 0.9f);
+    REQUIRE(caffeine_session_terrain_veg_coverage(session, entity, 1, 158.0f, 128.0f, &cover) == CAFFEINE_OK);
+    CHECK(cover > 0.9f);
+    REQUIRE(caffeine_session_terrain_veg_coverage(session, entity, 0, 60.0f, 128.0f, &cover) == CAFFEINE_OK);
+    CHECK(cover == 0.0f);
+    CHECK(caffeine_session_terrain_veg_coverage(session, entity, 5, 0.0f, 0.0f, &cover) == CAFFEINE_NOT_FOUND);
+
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 200.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    const uint32_t grown = count;
+    uint32_t oaks = 0, ferns = 0;
+    for (uint32_t i = 0; i < grown; ++i) {
+        CHECK(found[i].manual == 0);
+        const float dx = found[i].x - 30.0f, dz = found[i].z;
+        CHECK(dx * dx + dz * dz < 23.0f * 23.0f);
+        (found[i].species == 0 ? oaks : ferns) += 1;
+    }
+    CHECK(oaks > 8);
+    CHECK(ferns > 100);
+    CaffeineVegInfo info{};
+    REQUIRE(caffeine_session_terrain_vegetation(session, entity, &info) == CAFFEINE_OK);
+    CHECK(info.manual_instances == 0);  // the paint is stored, not the plants
+
+    REQUIRE(caffeine_session_terrain_stroke_revert(session, result.record) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 200.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    CHECK(count == 0);
+    REQUIRE(caffeine_session_terrain_stroke_reapply(session, result.record) == CAFFEINE_OK);
+
+    // Uncover the ferns only.
+    brush.tool = CAFFEINE_VEG_UNCOVER;
+    brush.only_species = 1;
+    brush.shape.radius_m = 40.0f;
+    REQUIRE(caffeine_session_terrain_veg_paint_begin(session, entity, &brush) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_point(session, 30.0, 0.0, 0.0, 1.0f, nullptr) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_stroke_end(session, &result) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_terrain_veg_instances(session, entity, 0.0, 0.0, 200.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    CHECK(count >= oaks);
+    CHECK(count < oaks + 30);  // a few oaks more, where ferns no longer matter; no fern
+    for (uint32_t i = 0; i < count; ++i) CHECK(found[i].species == 0);
+    const uint32_t oaksOnly = count;
+
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "caffeine_painted_vegetation_project";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "Scenes");
+    const std::string scene = (root / "Scenes" / "main.caf").string();
+    REQUIRE(caffeine_session_save_scene(session, scene.c_str()) == CAFFEINE_OK);
+    caffeine_session_destroy(session);
+
+    CaffeineSession* second = caffeine_session_create();
+    REQUIRE(caffeine_session_load_scene(second, scene.c_str()) == CAFFEINE_OK);
+    CaffeineEntity loaded = 0;
+    bool haveGround = false;
+    for (uint32_t i = 0; i < caffeine_session_entity_count(second); ++i) {
+        CaffeineEntityInfo entityInfo{};
+        if (caffeine_session_entity_at(second, i, &entityInfo) == CAFFEINE_OK && std::string(entityInfo.name) == "Ground") {
+            loaded = entityInfo.id;
+            haveGround = true;
+        }
+    }
+    REQUIRE(haveGround);
+    REQUIRE(caffeine_session_terrain_veg_species(second, loaded, 0, &back) == CAFFEINE_OK);
+    CHECK(back.procedural == 2);
+    REQUIRE(caffeine_session_terrain_veg_instances(second, loaded, 0.0, 0.0, 200.0f, found.data(), static_cast<uint32_t>(found.size()), &count) == CAFFEINE_OK);
+    CHECK(count == oaksOnly);
+    caffeine_session_destroy(second);
+    std::filesystem::remove_all(root);
+}
+
 TEST_CASE("C API builds a World Composer composition without a session", "[capi][world]") {
     CHECK(caffeine_capi_version() >= 32);
     constexpr uint32_t N = 65;

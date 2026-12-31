@@ -880,6 +880,7 @@ fn planted_trees_shade_the_sky_below_them() {
     ] {
         harness.dispatch(Message::TerrainVegetation(edit));
     }
+    paint_species_everywhere(&mut harness);
     let terrain = harness.app.terrain_vegetation.entity.unwrap();
     let engine = harness.app.engine.as_ref().unwrap();
     let half = engine.terrain(terrain).unwrap().size.map(|size| size * 0.5);
@@ -1116,4 +1117,35 @@ fn the_sun_hall_has_rays_in_the_air_and_no_sky_on_its_inner_walls() {
         }
     }
     std::fs::remove_dir_all(root).ok();
+}
+
+#[cfg(feature = "agent")]
+#[test]
+fn agents_reach_the_painting_of_vegetation() {
+    use crate::uikit::panels::terrain_vegetation::Edit;
+    use doppio_engine::VegTool;
+    let brush =
+        |field: &str, value| super::super::agent::terrain_vegetation_brush_edit(field, &value);
+    for (name, tool) in [
+        ("cover", VegTool::Cover),
+        ("paint area", VegTool::Cover),
+        ("uncover", VegTool::Uncover),
+        ("paint", VegTool::Paint),
+        ("thin", VegTool::Thin),
+    ] {
+        assert_eq!(
+            brush("tool", serde_json::json!(name)),
+            Ok(Edit::Tool(tool)),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        brush("also", serde_json::json!({"species": 2, "on": true})),
+        Ok(Edit::Also(2, true))
+    );
+    assert_eq!(
+        brush("also", serde_json::json!({"species": 2, "on": false})),
+        Ok(Edit::Also(2, false))
+    );
+    assert!(brush("also", serde_json::json!(true)).is_err());
 }

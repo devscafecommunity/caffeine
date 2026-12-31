@@ -283,6 +283,8 @@ fn build(harness: &mut Harness, root: &Path, scene: &Path) -> u32 {
                 kind.preset
             );
             VegSpecies {
+                // The benchmark measures the engine on a terrain that is covered: nothing is painted here.
+                painted: false,
                 density_per_ha: kind.per_ha,
                 radius_m: kind.room,
                 priority: priority * 10,

@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 38
+#define CAFFEINE_CAPI_VERSION 39
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -1426,7 +1426,7 @@ typedef struct CaffeineVegSpecies {
     float tint_jitter;
     float tint[3];
     float max_distance_m;
-    int32_t procedural;
+    int32_t procedural;          /* 0 only what is placed by hand, 1 grows everywhere its rules allow, 2 grows only where painted (v39) */
     int32_t visible;
     uint32_t rule_count;         /* at most CAFFEINE_VEG_RULES_MAX */
     CaffeineVegRule rules[CAFFEINE_VEG_RULES_MAX];
@@ -1440,13 +1440,15 @@ typedef enum CaffeineVegTool {
     CAFFEINE_VEG_ROTATE = 3,
     CAFFEINE_VEG_TINT = 4,
     CAFFEINE_VEG_REPLACE = 5,
-    CAFFEINE_VEG_THIN = 6
+    CAFFEINE_VEG_THIN = 6,
+    CAFFEINE_VEG_COVER = 7,      /* v39: paints where `species` lives; its plants grow there by the seed, none overlapping */
+    CAFFEINE_VEG_UNCOVER = 8     /* v39: takes the paint away (`only_species`, or -1 for every species) */
 } CaffeineVegTool;
 
 typedef struct CaffeineVegBrush {
     CaffeineBrushPreset shape;   /* radius, strength, spacing, falloff, stamp, jitter, symmetry, protection */
     int32_t tool;                /* CaffeineVegTool */
-    uint32_t species;            /* Paint, Replace: the species placed (palette index) */
+    uint32_t species;            /* Paint, Replace, Cover: the species placed (palette index) */
     int32_t only_species;        /* the other tools: act on this species only; -1 for all */
     float per_100m2;             /* Paint: candidate instances per 100 m2 per stamp */
     float amount;                /* Scale: share added; Rotate: degrees */
@@ -1506,6 +1508,17 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_bake(CaffeineSessi
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_rederive(CaffeineSession* session, CaffeineEntity entity, uint32_t species, uint32_t* out_record);
 /** A new world seed for the procedural source. Undoable. */
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_reseed(CaffeineSession* session, CaffeineEntity entity, uint64_t seed, uint32_t* out_record);
+/**
+ * Painted vegetation (v39). A species with `procedural` 2 grows only where a Cover stroke painted it: what is stored is
+ * where it lives (2 m cells, only in the chunks that were painted), and the plants come from the seed, so a large world
+ * costs no more than what was painted. `..._paint_also` adds one more species to the Cover stroke that is open, so a mixed
+ * wood is one drag; NOT_FOUND without an open Cover stroke. `..._coverage` reads the paint of a species, 0..1, at (x, z)
+ * metres from the terrain's corner.
+ */
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_paint_also(CaffeineSession* session, uint32_t species);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_coverage(const CaffeineSession* session, CaffeineEntity entity, uint32_t species,
+                                                                       float x, float z, float* out);
+
 /** The instances within `radius` metres of a world-space point, nearest chunks first (up to `capacity`; `*count` is how many were found in all). */
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_terrain_veg_instances(const CaffeineSession* session, CaffeineEntity entity, double x, double z,
                                                                         float radius, CaffeineVegInstance* out, uint32_t capacity, uint32_t* count);
