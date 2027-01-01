@@ -85,6 +85,12 @@ pub struct UiMeta {
 // ── Editor chrome ─────────────────────────────────────────────────────────
 pub const LAYOUT_DEFAULT: UiId = UiId::fixed("editor.layout.default");
 pub const LAYOUT_VIEWPORT: UiId = UiId::fixed("editor.layout.viewport");
+pub const WORKSPACE_SCENE: UiId = UiId::fixed("editor.workspace.scene");
+pub const WORKSPACE_TERRAIN: UiId = UiId::fixed("editor.workspace.terrain");
+pub const WORKSPACE_NATURE: UiId = UiId::fixed("editor.workspace.nature");
+pub const WORKSPACE_MATERIALS: UiId = UiId::fixed("editor.workspace.materials");
+pub const WORKSPACE_WORLD: UiId = UiId::fixed("editor.workspace.world");
+pub const WORKSPACE_CODE: UiId = UiId::fixed("editor.workspace.code");
 pub const MENU_PROJECT: UiId = UiId::fixed("editor.menu.project");
 pub const PROJECT_MANAGER_MENU: UiId = UiId::fixed("editor.menu.project.manager");
 pub const PROJECT_REFRESH_ASSETS: UiId = UiId::fixed("editor.menu.project.refresh_assets");
@@ -3645,13 +3651,43 @@ pub const CATALOG: &[UiMeta] = &[
     },
     UiMeta {
         id: LAYOUT_DEFAULT,
-        description: "Restores the default panel layout.",
+        description: "Opens the Scene workspace, as it starts.",
         kind: "menu_item",
     },
     UiMeta {
         id: LAYOUT_VIEWPORT,
-        description: "Gives the viewport most of the workspace.",
+        description: "Opens the Scene workspace with most of the window for the viewport.",
         kind: "menu_item",
+    },
+    UiMeta {
+        id: WORKSPACE_SCENE,
+        description: "Scene workspace: the viewport, the game and camera views, with the Inspector, Environment, Photon and Color Grading.",
+        kind: "button",
+    },
+    UiMeta {
+        id: WORKSPACE_TERRAIN,
+        description: "Terrain workspace: the viewport and the Terrain generator, with the brush, paint, vegetation and path tools.",
+        kind: "button",
+    },
+    UiMeta {
+        id: WORKSPACE_NATURE,
+        description: "Nature workspace: the Nature generator and the viewport, with Terrain Vegetation to paint what was built.",
+        kind: "button",
+    },
+    UiMeta {
+        id: WORKSPACE_MATERIALS,
+        description: "Materials workspace: the viewport, the material and texture generators and the texture set, with the Material tab.",
+        kind: "button",
+    },
+    UiMeta {
+        id: WORKSPACE_WORLD,
+        description: "World workspace: the World Composer, the viewport and the Water generator, with the Inspector and Environment.",
+        kind: "button",
+    },
+    UiMeta {
+        id: WORKSPACE_CODE,
+        description: "Code workspace: the script editor and the Dryad node graphs, with the viewport and the Inspector.",
+        kind: "button",
     },
     UiMeta {
         id: MENU_PROJECT,

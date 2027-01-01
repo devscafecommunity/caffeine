@@ -1061,65 +1061,112 @@ fn transform_card_edits_position_with_one_undo_step() {
     assert_eq!(harness.app().entities[0].position[0], 2.0);
 }
 
-#[test]
-fn layout_presets_keep_every_page() {
-    for preset in [LayoutPreset::Default, LayoutPreset::Viewport] {
-        let state = pane_grid::State::with_configuration(App::layout_configuration(preset));
-        assert_eq!(state.len(), 4);
-        let pages: usize = state.iter().map(|(_, group)| group.pages.len()).sum();
-        assert_eq!(
-            pages, 27,
-            "the Gameplay, Camera, World, Terrain Brush, Terrain Paint, Terrain Vegetation, Terrain Path and Color Grading tabs joined the workspace"
-        );
-    }
-    let mut harness = Harness::with_entities();
-    harness.dispatch(Message::Layout(LayoutPreset::Viewport));
-    assert_eq!(harness.app().panes.len(), 4);
+/// Every workspace and the large-viewport layout.
+fn every_layout() -> Vec<LayoutPreset> {
+    let mut all = LayoutPreset::WORKSPACES.to_vec();
+    all.push(LayoutPreset::Viewport);
+    all
 }
 
-/// The right column holds what stays open while working (and nothing else); the editors share the workspace with
-/// the viewport; Assets and the Console share the bottom dock.
+/// A workspace opens what one kind of work needs, not every panel: no strip is long enough to cut its tabs off.
 #[test]
-fn layouts_keep_the_right_column_for_inspector_profiler_photon_and_environment() {
-    for preset in [LayoutPreset::Default, LayoutPreset::Viewport] {
+fn a_workspace_opens_a_few_panels_in_four_panes() {
+    for preset in every_layout() {
         let state = pane_grid::State::with_configuration(App::layout_configuration(preset));
+        assert_eq!(state.len(), 4, "{preset:?}");
         let groups: Vec<Vec<PaneKind>> =
             state.iter().map(|(_, group)| group.pages.clone()).collect();
-        let with = |kind: PaneKind| groups.iter().find(|pages| pages.contains(&kind)).unwrap();
-        assert_eq!(
-            with(PaneKind::Inspector),
-            &vec![
-                PaneKind::Inspector,
-                PaneKind::Profiler,
-                PaneKind::Performance,
-                PaneKind::Grading,
-                PaneKind::TerrainBrush,
-                PaneKind::TerrainPaint,
-                PaneKind::TerrainVegetation,
-                PaneKind::TerrainPath,
-                PaneKind::Photon,
-                PaneKind::Environment,
-                PaneKind::Audio
-            ]
-        );
-        for editor in [
-            PaneKind::Material,
-            PaneKind::NatureGenerator,
-            PaneKind::WaterGenerator,
-            PaneKind::TerrainGenerator,
-        ] {
-            assert_eq!(
-                with(editor)[0],
-                PaneKind::Viewport,
-                "{editor:?} is a workspace editor"
-            );
+        let with = |kind: PaneKind| groups.iter().find(|pages| pages.contains(&kind));
+        for pages in &groups {
+            assert!(pages.len() <= 5, "{preset:?} opens {pages:?} in one strip");
         }
-        assert_eq!(with(PaneKind::Hierarchy), &vec![PaneKind::Hierarchy]);
+        // The shape they share, and the two panels a tab opened later is docked beside.
+        assert_eq!(with(PaneKind::Hierarchy), Some(&vec![PaneKind::Hierarchy]));
         assert_eq!(
             with(PaneKind::Assets),
-            &vec![PaneKind::Assets, PaneKind::Console]
+            Some(&vec![PaneKind::Assets, PaneKind::Console])
+        );
+        let centre = with(PaneKind::Viewport).expect("a viewport");
+        let right = with(PaneKind::Inspector).expect("an inspector");
+        assert_ne!(centre, right, "{preset:?}");
+        // No panel is open twice.
+        let mut seen = std::collections::HashSet::new();
+        for kind in groups.iter().flatten() {
+            assert!(seen.insert(kind.key()), "{preset:?} opens {kind:?} twice");
+        }
+    }
+    // The names and ids of the top bar's buttons are all different.
+    let mut labels = std::collections::HashSet::new();
+    for preset in LayoutPreset::WORKSPACES {
+        let workspace = preset.workspace();
+        assert!(labels.insert(workspace.label));
+        assert!(
+            id::description(workspace.id.key()).is_some(),
+            "{}",
+            workspace.label
         );
     }
+    assert_eq!(labels.len(), 6);
+}
+
+/// The top bar switches workspace, the button in use is lit by the state, and every panel of the editor can still be
+/// brought to the front from any of them.
+#[test]
+fn any_panel_opens_from_any_workspace() {
+    let mut harness = Harness::with_entities();
+    assert_eq!(harness.app().workspace, LayoutPreset::Default);
+    for preset in LayoutPreset::WORKSPACES {
+        let workspace = preset.workspace();
+        harness.click(workspace.id.clone());
+        assert_eq!(harness.app().workspace, preset);
+        assert_eq!(harness.app().panes.len(), 4);
+        let showing = |harness: &Harness| -> Vec<PaneKind> {
+            harness
+                .app()
+                .panes
+                .iter()
+                .map(|(_, group)| group.active_kind())
+                .collect()
+        };
+        // What the workspace is for is in front.
+        for front in [workspace.centre[0], workspace.right[0]] {
+            assert!(
+                showing(&harness).contains(&front),
+                "{front:?} in {preset:?}"
+            );
+        }
+        for kind in PaneKind::ALL {
+            harness.dispatch(Message::GoToPane(kind));
+            assert!(
+                showing(&harness).contains(&kind),
+                "{kind:?} from {preset:?}"
+            );
+            let open = harness
+                .app()
+                .panes
+                .iter()
+                .filter(|(_, group)| group.pages.contains(&kind))
+                .count();
+            assert_eq!(open, 1, "{kind:?} from {preset:?}");
+        }
+        // Asking again adds nothing.
+        let pages = |harness: &Harness| -> usize {
+            harness
+                .app()
+                .panes
+                .iter()
+                .map(|(_, group)| group.pages.len())
+                .sum()
+        };
+        let before = pages(&harness);
+        for kind in PaneKind::ALL {
+            harness.dispatch(Message::GoToPane(kind));
+        }
+        assert_eq!(pages(&harness), before);
+    }
+    harness.dispatch(Message::Layout(LayoutPreset::Viewport));
+    assert_eq!(harness.app().panes.len(), 4);
+    assert_eq!(harness.app().workspace, LayoutPreset::Viewport);
 }
 
 #[test]
@@ -3256,6 +3303,7 @@ fn script_editor_opens_saves_and_attaches_to_selected_entity() {
     let Some(mut harness) = engine_harness() else {
         return;
     };
+    harness.dispatch(Message::Layout(LayoutPreset::Code));
     let root = test_temp_root("script-editor");
     std::fs::create_dir_all(&root).expect("temp dir");
     let path = root.join("player.dyd");
@@ -3826,6 +3874,7 @@ fn show_page(harness: &mut Harness, kind: PaneKind) {
 #[test]
 fn dragging_a_generator_node_with_the_mouse_moves_it_on_the_snap_grid() {
     let mut harness = Harness::with_entities();
+    harness.dispatch(Message::Layout(LayoutPreset::Materials));
     harness.dispatch(Message::Material(material::Edit::New));
     show_page(&mut harness, PaneKind::Generator);
     harness.app.panes.restore();
@@ -14608,6 +14657,23 @@ mod detach {
     }
 
     #[test]
+    fn a_panel_the_workspace_does_not_hold_gets_a_window_too() {
+        let mut harness = Harness::empty();
+        harness.app.detach.supported = true;
+        assert!(!docked(&harness, PaneKind::Profiler));
+        let before = groups(&harness);
+        let _ = harness
+            .app
+            .update_windowed(Message::DetachTab(PaneKind::Profiler));
+        assert_eq!(harness.app.detach.windows.len(), 1);
+        assert_eq!(groups(&harness), before, "the dock is as it was");
+        // Its window closes: the tab joins the Inspector's column.
+        let window = harness.app.detach.window_of(PaneKind::Profiler).unwrap();
+        let _ = harness.app.update_windowed(Message::WindowClosed(window));
+        assert!(docked(&harness, PaneKind::Profiler));
+    }
+
+    #[test]
     fn a_show_command_cannot_dock_a_detached_tab_a_second_time() {
         let mut harness = Harness::empty();
         harness.app.detach.supported = true;
@@ -15829,10 +15895,21 @@ mod performance_panel {
     }
 
     #[test]
-    fn the_tab_is_in_the_right_column_and_the_view_menu_opens_it() {
+    fn the_view_menu_opens_the_tab_in_the_right_column() {
         let mut harness = Harness::empty();
+        // No workspace opens it: it comes from the View menu and joins the Inspector's column.
+        assert!(!harness.has(Id::from(id::PANE_TAB_PERFORMANCE)));
+        harness.click(id::MENU_VIEW);
+        harness.click(id::SHOW_PERFORMANCE);
         assert!(harness.has(Id::from(id::PANE_TAB_PERFORMANCE)));
-        harness.click(id::PANE_TAB_PERFORMANCE);
+        let column = harness
+            .app()
+            .panes
+            .iter()
+            .find(|(_, group)| group.pages.contains(&PaneKind::Performance))
+            .map(|(_, group)| group.pages.clone())
+            .unwrap();
+        assert!(column.contains(&PaneKind::Inspector), "{column:?}");
         assert!(
             harness.has(Id::from(id::PERF_RENDER_SCALE)),
             "the editor viewport options are always there"

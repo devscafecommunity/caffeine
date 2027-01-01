@@ -331,10 +331,15 @@ fn keyboard_event_message(event: iced::keyboard::Event) -> Option<Message> {
                     Some(Message::RenderViewport)
                 }
                 iced::keyboard::Key::Character("0") => Some(Message::ResetCamera),
-                iced::keyboard::Key::Character("1") => Some(Message::Layout(LayoutPreset::Default)),
-                iced::keyboard::Key::Character("2") => {
+                iced::keyboard::Key::Character("7") => {
                     Some(Message::Layout(LayoutPreset::Viewport))
                 }
+                // Ctrl+1 to Ctrl+6: the workspaces, in the order of the top bar.
+                iced::keyboard::Key::Character(character) => character
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|digit| LayoutPreset::WORKSPACES.get(digit.wrapping_sub(1)))
+                    .map(|preset| Message::Layout(*preset)),
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter) => {
                     Some(Message::TogglePlay)
                 }
@@ -428,8 +433,15 @@ enum MenuId {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LayoutPreset {
+    /// The Scene workspace.
     Default,
+    /// The Scene workspace with most of the window for the viewport.
     Viewport,
+    Terrain,
+    Nature,
+    Materials,
+    World,
+    Code,
 }
 
 #[derive(Debug, Clone)]
@@ -993,6 +1005,8 @@ struct App {
     behaviour_picker: bool,
     /// The Go to panel list: the search text while it is open.
     panel_palette: Option<String>,
+    /// The workspace the dock was last set to (the lit button of the top bar).
+    workspace: LayoutPreset,
     behaviour_search: String,
     material_asset_picker: bool,
     material_asset_search: String,
@@ -1150,64 +1164,6 @@ impl PaneKind {
 }
 
 impl App {
-    /// The two layouts share a shape: Hierarchy on the left, the workspace (the viewport and every editor, tabbed)
-    /// in the middle, and on the right only what stays open while working: Inspector, Profiler, Photon and
-    /// Environment. Material, Nature, Water and Terrain are editors, so they live with the other editors. The
-    /// bottom dock (Assets next to the Console) spans the whole width and takes a good part of the height, which
-    /// keeps the Hierarchy short instead of an empty column.
-    fn layout_configuration(preset: LayoutPreset) -> pane_grid::Configuration<PaneGroup> {
-        use pane_grid::{Axis, Configuration};
-        let (top, left, right) = match preset {
-            LayoutPreset::Default => (0.60, 0.19, 0.76),
-            LayoutPreset::Viewport => (0.80, 0.14, 0.83),
-        };
-        Configuration::Split {
-            axis: Axis::Horizontal,
-            ratio: top,
-            a: Box::new(Configuration::Split {
-                axis: Axis::Vertical,
-                ratio: left,
-                a: Box::new(Configuration::Pane(PaneGroup::new(&[PaneKind::Hierarchy]))),
-                b: Box::new(Configuration::Split {
-                    axis: Axis::Vertical,
-                    ratio: right,
-                    a: Box::new(Configuration::Pane(PaneGroup::new(&[
-                        PaneKind::Viewport,
-                        PaneKind::Gameplay,
-                        PaneKind::CameraPreview,
-                        PaneKind::Material,
-                        PaneKind::Generator,
-                        PaneKind::TextureGenerator,
-                        PaneKind::TextureSet,
-                        PaneKind::TerrainGenerator,
-                        PaneKind::WaterGenerator,
-                        PaneKind::NatureGenerator,
-                        PaneKind::World,
-                        PaneKind::Script,
-                        PaneKind::DryadNodes,
-                    ]))),
-                    b: Box::new(Configuration::Pane(PaneGroup::new(&[
-                        PaneKind::Inspector,
-                        PaneKind::Profiler,
-                        PaneKind::Performance,
-                        PaneKind::Grading,
-                        PaneKind::TerrainBrush,
-                        PaneKind::TerrainPaint,
-                        PaneKind::TerrainVegetation,
-                        PaneKind::TerrainPath,
-                        PaneKind::Photon,
-                        PaneKind::Environment,
-                        PaneKind::Audio,
-                    ]))),
-                }),
-            }),
-            b: Box::new(Configuration::Pane(PaneGroup::new(&[
-                PaneKind::Assets,
-                PaneKind::Console,
-            ]))),
-        }
-    }
-
     fn new() -> Self {
         let project_arg = projectloader::project_from_args();
         let loaded = projectloader::load_from_args();
@@ -1416,6 +1372,7 @@ impl App {
             material_environment_search: String::new(),
             behaviour_picker: false,
             panel_palette: None,
+            workspace: LayoutPreset::Default,
             behaviour_search: String::new(),
             material_asset_picker: false,
             material_asset_search: String::new(),
@@ -8489,12 +8446,7 @@ impl App {
                     self.console_filters.insert(level);
                 }
             }
-            Message::Layout(preset) => {
-                self.panes =
-                    pane_grid::State::with_configuration(Self::layout_configuration(preset));
-                self.viewport_hovered = false;
-                self.fly_keys.clear();
-            }
+            Message::Layout(preset) => self.open_workspace(preset),
         }
     }
 
@@ -8822,14 +8774,14 @@ impl App {
                     },
                     menu::Item {
                         id: id::LAYOUT_DEFAULT,
-                        label: "Default Layout",
+                        label: "Scene Workspace",
                         shortcut: Some("Ctrl+1"),
                         message: Message::Layout(LayoutPreset::Default),
                     },
                     menu::Item {
                         id: id::LAYOUT_VIEWPORT,
-                        label: "Viewport Layout",
-                        shortcut: Some("Ctrl+2"),
+                        label: "Large Viewport",
+                        shortcut: Some("Ctrl+7"),
                         message: Message::Layout(LayoutPreset::Viewport),
                     },
                 ],
@@ -8930,7 +8882,7 @@ impl App {
         );
         let bar = toolbar::view(
             brand.into(),
-            vec![menu_group],
+            vec![menu_group, self.workspace_bar()],
             Some(transport_bar),
             status_row.into(),
         );
@@ -11128,6 +11080,7 @@ mod environment;
 mod examples;
 mod filebrowser;
 mod grading;
+mod layouts;
 mod naturegen;
 mod panelpalette;
 mod performance;

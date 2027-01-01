@@ -83,6 +83,13 @@ Vulkan / D3D12 / Metal
   UDIM/layer/mask painter (`uikit/texture_set.rs`, `uikit/components/uv_canvas.rs`),
   with 3D painting through `caffeine_session_pick_uv`, mesh-map bakes and
   `.texset` save/load.
+- **Workspaces, not every panel at once.** `windows/main/layouts.rs` holds the six workspaces of the top bar (Scene,
+  Terrain, Nature, Materials, World, Code; `Ctrl+1` to `Ctrl+6`). Each opens only the panels one kind of work needs, always
+  with the Viewport in the centre and the Inspector on the right; any other panel opens from the View menu or `Ctrl+P` and
+  docks beside one of those two. A new panel joins the workspace it belongs to, or none: do not add it to all of them.
+- **No tutorials in panels.** A tool is made clear by its layout (controls in the order of the work, one primary button,
+  sections that are seldom touched closed at first), not by paragraphs of instructions, guide strips or numbered steps.
+  How to use a tool is explained in its guide on the website.
 - **Window → Panel → Component.** Windows own state, subscriptions and `Message`s; panels
   are pure `view(...) -> Element` functions; components (`uikit/components/`) are reusable
   primitives (button, slider, text field, field editor, tree view, component card/picker,

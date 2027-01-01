@@ -78,18 +78,14 @@ impl PaneKind {
 }
 
 impl App {
-    /// Brings a panel to the front of its group (the menu entries' own message when there is one).
+    /// Brings a panel to the front of its group (the menu entries' own message when there is one), docking it first
+    /// when the workspace does not hold it.
     pub(super) fn go_to_pane(&mut self, kind: PaneKind) {
         if let Some(message) = kind.show_message() {
             self.update(message);
             return;
         }
-        self.panes.restore();
-        for (_, group) in self.panes.iter_mut() {
-            if let Some(index) = group.pages.iter().position(|page| *page == kind) {
-                group.active = index;
-            }
-        }
+        self.reveal_page(kind);
     }
 
     /// The panels that match `search` (by name, group or purpose), grouped.

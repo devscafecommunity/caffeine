@@ -208,7 +208,12 @@ impl App {
             self.detach.pending_focus.push(window);
             return;
         }
-        if !self.take_page_out_of_layout(kind) {
+        // A panel the workspace does not hold can have a window of its own as well: there is nothing to take out.
+        let docked = self
+            .panes
+            .iter()
+            .any(|(_, group)| group.pages.contains(&kind));
+        if docked && !self.take_page_out_of_layout(kind) {
             self.log(
                 LogLevel::Ui,
                 format!(

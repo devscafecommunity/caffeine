@@ -269,8 +269,8 @@ pub fn view<'a, Message: Clone + 'a>(
     // The model, then editing the graph, then what leaves the panel: files first, the scene last.
     let header = container(
         row![
-            container(preset).width(Length::Fixed(240.0)),
-            container(quality).width(Length::Fixed(200.0)),
+            container(preset).width(Length::Fixed(190.0)),
+            container(quality).width(Length::Fixed(160.0)),
             toolbar::divider(),
             button::compact(id::NATUREGEN_UNDO, "↶", emit(Edit::Undo)),
             button::compact(id::NATUREGEN_REDO, "↷", emit(Edit::Redo)),

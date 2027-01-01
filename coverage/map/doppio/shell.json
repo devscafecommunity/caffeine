@@ -57,12 +57,13 @@
         "pt": "Ancoragem e separadores"
       },
       "summary": {
-        "en": "Tab strips, dock guides while dragging, detached pane windows and the Go to panel list.",
-        "pt": "Barras de separadores, guias de ancoragem ao arrastar, janelas de painéis destacados e a lista Ir para painel."
+        "en": "Workspaces, tab strips, dock guides while dragging, detached pane windows and the Go to panel list.",
+        "pt": "Espaços de trabalho, barras de separadores, guias de ancoragem ao arrastar, janelas de painéis destacados e a lista Ir para painel."
       },
       "status": "done",
       "paths": [
         "doppio/crates/ui/src/windows/main/detach.rs",
+        "doppio/crates/ui/src/windows/main/layouts.rs",
         "doppio/crates/ui/src/windows/main/panelpalette.rs",
         "doppio/crates/ui/src/uikit/components/dock_overlay.rs",
         "doppio/crates/ui/src/uikit/components/panel_palette.rs",
