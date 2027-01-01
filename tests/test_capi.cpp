@@ -5,6 +5,7 @@
 #include "../src/caffeine/math/Quat.hpp"
 #include "caffeine/capi/EngineAPI.h"
 #include "../src/caffeine/animation/Rig2DAsset.hpp"
+#include <limits>
 #include <stb/stb_image_write.h>
 
 #include <chrono>
@@ -1040,6 +1041,36 @@ TEST_CASE("C API authors a water surface with explicit waves", "[capi][water]") 
     REQUIRE(caffeine_session_water_height(session, entity, 3.0f, 2.0f, &height) == CAFFEINE_OK);
     CHECK(std::abs(height) <= 0.41f);
     CHECK(caffeine_session_set_water(session, 9999u, &water) == CAFFEINE_NOT_FOUND);
+
+    // Water as a volume (v40): off until set, kept in range, and not a thing of an entity without water.
+    CaffeineWaterDepth depth{};
+    REQUIRE(caffeine_session_water_depth(session, entity, &depth) == CAFFEINE_OK);
+    CHECK(depth.clarity_m == 0.0f);
+    CHECK(depth.shore_foam_m == 0.0f);
+    depth.clarity_m = 6.0f;
+    depth.shore_foam_m = 0.4f;
+    REQUIRE(caffeine_session_set_water_depth(session, entity, &depth) == CAFFEINE_OK);
+    CaffeineWaterDepth read{};
+    REQUIRE(caffeine_session_water_depth(session, entity, &read) == CAFFEINE_OK);
+    CHECK(read.clarity_m == Approx(6.0f));
+    CHECK(read.shore_foam_m == Approx(0.4f));
+    // Setting the waves again leaves the depth settings alone.
+    REQUIRE(caffeine_session_set_water(session, entity, &water) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_water_depth(session, entity, &read) == CAFFEINE_OK);
+    CHECK(read.clarity_m == Approx(6.0f));
+    depth.clarity_m = -3.0f;
+    depth.shore_foam_m = 900.0f;
+    REQUIRE(caffeine_session_set_water_depth(session, entity, &depth) == CAFFEINE_OK);
+    REQUIRE(caffeine_session_water_depth(session, entity, &read) == CAFFEINE_OK);
+    CHECK(read.clarity_m == 0.0f);
+    CHECK(read.shore_foam_m == Approx(10.0f));
+    depth.clarity_m = std::numeric_limits<float>::quiet_NaN();
+    CHECK(caffeine_session_set_water_depth(session, entity, &depth) == CAFFEINE_INVALID_ARGUMENT);
+    CHECK(caffeine_session_set_water_depth(session, entity, nullptr) == CAFFEINE_INVALID_ARGUMENT);
+    const CaffeineEntity dry = caffeine_session_create_entity(session, "Dry");
+    depth.clarity_m = 1.0f;
+    CHECK(caffeine_session_set_water_depth(session, dry, &depth) == CAFFEINE_NOT_FOUND);
+    CHECK(caffeine_session_water_depth(session, dry, &read) == CAFFEINE_NOT_FOUND);
     caffeine_session_destroy(session);
 }
 

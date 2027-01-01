@@ -24,7 +24,7 @@ use material::{RawMaterial, RawMaterialPresetInfo};
 use terrain::RawTerrain;
 pub use terrain::{ScatterClass, ScatterInstance, ScatterResult, Terrain, TerrainMaskInfo};
 use water::RawWater;
-pub use water::{Water, WaterWave, MAX_WATER_WAVES};
+pub use water::{Water, WaterDepth, WaterWave, MAX_WATER_WAVES};
 pub use world::{
     WaterSurfaceGrid, WorldBuild, WorldBuildDesc, WorldBuilder, WorldClass, WorldInstance,
     WorldMask, WorldRecipe, WorldRecipeKind, WorldWaterBody,
@@ -2472,6 +2472,8 @@ struct Functions {
     simulating: Option<SimulatingFn>,
     set_water: Option<SetWaterFn>,
     set_water_surface: Option<water::SetWaterSurfaceFn>,
+    set_water_depth: Option<water::SetWaterDepthFn>,
+    water_depth: Option<water::GetWaterDepthFn>,
     set_terrain: Option<SetTerrainFn>,
     veg_enable: Option<VegEnableFn>,
     veg_info: Option<VegInfoFn>,
@@ -2895,6 +2897,8 @@ impl Engine {
             },
             get_water: unsafe { load_symbol(library, b"caffeine_session_water\0") },
             water_height: unsafe { load_symbol(library, b"caffeine_session_water_height\0") },
+            set_water_depth: unsafe { load_symbol(library, b"caffeine_session_set_water_depth\0") },
+            water_depth: unsafe { load_symbol(library, b"caffeine_session_water_depth\0") },
             phase_shift_counts: unsafe {
                 load_symbol(library, b"caffeine_session_phase_shift_counts\0")
             },
@@ -4711,14 +4715,46 @@ impl Engine {
     pub fn set_water(&mut self, entity: u32, water: &Water) -> EngineResult<()> {
         let set = self.functions.set_water.ok_or(EngineError::Error)?;
         let raw = water.to_raw();
-        result(unsafe { set(self.session, entity, &raw) })
+        result(unsafe { set(self.session, entity, &raw) })?;
+        // An older library has no depth settings: the water is drawn as it always was.
+        if let Some(set_depth) = self.functions.set_water_depth {
+            let depth = WaterDepth {
+                clarity_m: water.clarity,
+                shore_foam_m: water.shore_foam,
+            };
+            result(unsafe { set_depth(self.session, entity, &depth) })?;
+        }
+        Ok(())
+    }
+
+    /// Whether the library shades water by the ground under it (C ABI v40).
+    pub fn has_water_depth(&self) -> bool {
+        self.functions.set_water_depth.is_some() && self.functions.water_depth.is_some()
+    }
+
+    /// How far one sees into a water surface and how wide its shore foam is (needs a C ABI v40 library).
+    pub fn set_water_depth(&mut self, entity: u32, depth: WaterDepth) -> EngineResult<()> {
+        let set = self.functions.set_water_depth.ok_or(EngineError::Error)?;
+        result(unsafe { set(self.session, entity, &depth) })
+    }
+
+    pub fn water_depth(&self, entity: u32) -> EngineResult<WaterDepth> {
+        let get = self.functions.water_depth.ok_or(EngineError::Error)?;
+        let mut depth = WaterDepth::default();
+        result(unsafe { get(self.session, entity, &mut depth) })?;
+        Ok(depth)
     }
 
     pub fn water(&self, entity: u32) -> EngineResult<Water> {
         let get = self.functions.get_water.ok_or(EngineError::Error)?;
         let mut raw = RawWater::default();
         result(unsafe { get(self.session, entity, &mut raw) })?;
-        Ok(Water::from_raw(&raw))
+        let mut water = Water::from_raw(&raw);
+        if let Ok(depth) = self.water_depth(entity) {
+            water.clarity = depth.clarity_m;
+            water.shore_foam = depth.shore_foam_m;
+        }
+        Ok(water)
     }
 
     /// Surface height of a water entity at a rest position, as the engine simulates it.
@@ -6253,6 +6289,195 @@ mod tests {
         engine.terrain_stroke_reapply(record).expect("redo");
         let again = engine.terrain_height(entity, 148.0, 128.0).unwrap();
         assert!((again - after).abs() < 1e-3);
+    }
+
+    /// A lake over ground that slopes: seen from above, the shallows show the ground and the deep water does not,
+    /// and the shore carries foam. With both settings at 0 the water looks as it did.
+    #[test]
+    fn water_shows_the_ground_in_the_shallows_and_foam_at_the_shore() {
+        let _guard = test_lock();
+        let Some(mut engine) = Engine::load_default() else {
+            return;
+        };
+        if !engine.has_water_depth() {
+            return; // a libcaffeine-capi from before C ABI 40
+        }
+        let sun = engine.create_entity("Sun").expect("sun");
+        for name in ["Light", "Directional Light"] {
+            let type_id = engine
+                .component_types()
+                .iter()
+                .find(|kind| kind.name == name)
+                .unwrap_or_else(|| panic!("a {name} component"))
+                .id;
+            engine.add_component(sun, type_id).expect("light component");
+        }
+        engine.set_rotation(sun, [-60.0, 30.0, 0.0]).unwrap();
+
+        // 256 m of ground that rises along x from 8 m to 40 m, and water at 24 m: the shore runs down the middle.
+        let ground = engine.create_entity("Ground").expect("entity");
+        let heights: Vec<f32> = (0..129 * 129)
+            .map(|i| 0.1 + 0.4 * (i % 129) as f32 / 128.0)
+            .collect();
+        engine
+            .set_terrain(
+                ground,
+                &Terrain {
+                    resolution: [129, 129],
+                    size: [256.0, 256.0],
+                    max_height: 80.0,
+                    ..Terrain::default()
+                },
+                &heights,
+                None,
+            )
+            .expect("terrain");
+        let lake = engine.create_entity("Lake").expect("lake");
+        engine.set_position(lake, [0.0, 24.0, 0.0]).unwrap();
+        engine
+            .set_water(
+                lake,
+                &Water {
+                    size: [256.0, 256.0],
+                    depth: 30.0,
+                    // Nearly still, so a patch of the picture is the water and not a wave.
+                    waves: vec![WaterWave {
+                        direction: [1.0, 0.0],
+                        wavelength: 9.0,
+                        amplitude: 0.01,
+                        steepness: 0.05,
+                        phase: 0.0,
+                    }],
+                    ..Water::default()
+                },
+            )
+            .expect("water");
+        assert_eq!(engine.water_depth(lake).unwrap(), WaterDepth::default());
+        // The settings travel with the water: setting it sets them, reading it reads them.
+        let mut whole = engine.water(lake).expect("the water");
+        assert_eq!((whole.clarity, whole.shore_foam), (0.0, 0.0));
+        whole.clarity = 5.0;
+        whole.shore_foam = 0.25;
+        engine.set_water(lake, &whole).expect("water with depth");
+        let read = engine.water(lake).expect("the water");
+        assert_eq!((read.clarity, read.shore_foam), (5.0, 0.25));
+        whole.clarity = 0.0;
+        whole.shore_foam = 0.0;
+        engine.set_water(lake, &whole).expect("plain water");
+        engine
+            .set_camera(Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: 150.0,
+                focus: [0.0, 24.0, 0.0],
+            })
+            .unwrap();
+
+        const W: u32 = 320;
+        const H: u32 = 240;
+        // DOPPIO_WATER_DEPTH_DUMP names a folder for the three pictures, as raw RGBA.
+        let frame = |engine: &mut Engine, name: &str, depth: WaterDepth| -> Vec<u8> {
+            engine.set_water_depth(lake, depth).expect("depth settings");
+            let mut pixels = Vec::new();
+            for _ in 0..6 {
+                // The tick builds the water's surface and moves its waves.
+                engine.tick(0.016);
+                pixels = engine.render(W, H).expect("a frame").to_vec();
+            }
+            if let Ok(dir) = std::env::var("DOPPIO_WATER_DEPTH_DUMP") {
+                let path = std::path::Path::new(&dir).join(format!("water-{name}.rgba"));
+                std::fs::write(path, &pixels).unwrap();
+            }
+            pixels
+        };
+        // The mean colour of a column of the picture, 12 pixels wide, over the middle rows.
+        let column = |pixels: &[u8], x: u32| -> [f32; 3] {
+            let mut sum = [0.0f32; 3];
+            let mut count = 0.0;
+            for y in H / 3..2 * H / 3 {
+                for dx in 0..12 {
+                    let at = ((y * W + x + dx) * 4) as usize;
+                    for c in 0..3 {
+                        sum[c] += f32::from(pixels[at + c]);
+                    }
+                    count += 1.0;
+                }
+            }
+            sum.map(|s| s / count)
+        };
+        let distance =
+            |a: [f32; 3], b: [f32; 3]| -> f32 { (0..3).map(|c| (a[c] - b[c]).abs()).sum() };
+        // The shore is the first column from the left where the picture stops being water: find it on the plain
+        // water, as the place where the colour changes most from one column to the next.
+        let plain = frame(&mut engine, "plain", WaterDepth::default());
+        let shore = (8..W - 20)
+            .step_by(4)
+            .max_by(|a, b| {
+                let jump = |x: u32| distance(column(&plain, x), column(&plain, x + 8));
+                jump(*a).total_cmp(&jump(*b))
+            })
+            .unwrap();
+        // Water is the side that is more blue than red.
+        let left = column(&plain, 4);
+        let water_side = if left[2] > left[0] { -1i32 } else { 1 };
+        // `steps` columns into the water from the shore (negative: onto dry ground); a column is 12 pixels wide.
+        let at = |steps: i32| {
+            let x = shore as i32 + 8 + water_side * steps - if water_side < 0 { 12 } else { 0 };
+            x.clamp(0, W as i32 - 13) as u32
+        };
+        let (dry, shallow, deep) = (at(-40), at(3), at(110));
+
+        // Plain water hides the ground: shallow and deep water look alike, and unlike the dry ground.
+        let unlike_ground = distance(column(&plain, shallow), column(&plain, dry));
+        let alike = distance(column(&plain, shallow), column(&plain, deep));
+        assert!(
+            alike * 3.0 < unlike_ground,
+            "plain water: shallow to deep {alike}, shallow to ground {unlike_ground} (shore at column {shore})"
+        );
+
+        // Clear water: the shallows move toward the ground's colour, the deep water stays the water's.
+        let clear = frame(
+            &mut engine,
+            "clear",
+            WaterDepth {
+                clarity_m: 8.0,
+                shore_foam_m: 0.0,
+            },
+        );
+        let shallow_moved = distance(column(&clear, shallow), column(&plain, shallow));
+        let toward_ground = distance(column(&clear, shallow), column(&clear, dry));
+        let graded = distance(column(&clear, shallow), column(&clear, deep));
+        assert!(
+            toward_ground * 1.4 < unlike_ground,
+            "the shallows show the ground: {unlike_ground} -> {toward_ground}"
+        );
+        assert!(
+            graded > alike * 2.0 + 12.0 && shallow_moved > 12.0,
+            "the colour changes with the depth: {alike} -> {graded}, the shallows moved {shallow_moved}"
+        );
+
+        // Foam: a band at the shore gets brighter, and the deep water does not.
+        let foamy = frame(
+            &mut engine,
+            "foam",
+            WaterDepth {
+                clarity_m: 8.0,
+                shore_foam_m: 3.0,
+            },
+        );
+        let luma = |c: [f32; 3]| c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+        let band = at(5);
+        let brighter = luma(column(&foamy, band)) - luma(column(&clear, band));
+        let far = (luma(column(&foamy, deep)) - luma(column(&clear, deep))).abs();
+        assert!(
+            brighter > 6.0 && far < brighter / 3.0,
+            "foam at the shore: {brighter} brighter there, {far} in the deep"
+        );
+
+        // Off again: the picture is the plain one (waves move, so it is compared loosely).
+        let back = frame(&mut engine, "off", WaterDepth::default());
+        let same = distance(column(&back, shallow), column(&plain, shallow));
+        assert!(same < shallow_moved / 3.0, "off again: {same}");
     }
 
     #[test]

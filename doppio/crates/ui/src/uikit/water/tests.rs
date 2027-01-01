@@ -22,6 +22,68 @@ fn peak(water: &Water) -> f32 {
     peak
 }
 
+/// Water over ground one can see is shaded by its depth; the open sea keeps the look it has without it.
+#[test]
+fn presets_over_visible_ground_are_clear_and_older_graphs_stay_as_they_were() {
+    let built = |name: &str| {
+        let preset = presets().into_iter().find(|p| p.name == name).unwrap();
+        preset.graph().build().unwrap()
+    };
+    for name in [
+        "Calm Lake",
+        "Pond",
+        "Swimming Pool",
+        "Tropical Lagoon",
+        "River",
+        "Swamp",
+    ] {
+        assert!(built(name).clarity > 0.0, "{name}");
+    }
+    for name in ["Open Sea", "Storm"] {
+        assert_eq!(
+            (built(name).clarity, built(name).shore_foam),
+            (0.0, 0.0),
+            "{name}"
+        );
+    }
+    assert!(built("Swimming Pool").clarity > built("Calm Lake").clarity);
+    assert!(built("Calm Lake").clarity > built("Swamp").clarity);
+    assert!(built("Tropical Lagoon").shore_foam > 0.0 && built("Calm Lake").shore_foam == 0.0);
+
+    // A graph saved before the two settings existed has seven numbers on its Output: it loads, and is not clear.
+    let lake = presets()
+        .into_iter()
+        .find(|p| p.name == "Calm Lake")
+        .unwrap()
+        .graph();
+    let text = lake.to_text();
+    let old: String = text
+        .lines()
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if words.first() == Some(&"node") && words.get(4) == Some(&"output") {
+                assert_eq!(words[5], "9", "{line}");
+                let mut kept: Vec<&str> = words[..5].to_vec();
+                kept.push("7");
+                kept.extend(&words[6..13]);
+                kept.extend(&words[15..]);
+                kept.join(" ")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(old, text);
+    let loaded = WaterGraph::from_text(&old).expect("an older graph loads");
+    let water = loaded.build().unwrap();
+    assert_eq!((water.clarity, water.shore_foam), (0.0, 0.0));
+    assert_eq!(water.size, lake.build().unwrap().size);
+    // And what is saved now comes back whole.
+    let back = WaterGraph::from_text(&text).unwrap().build().unwrap();
+    assert_eq!(back.clarity, lake.build().unwrap().clarity);
+}
+
 #[test]
 fn every_preset_builds_valid_water() {
     for p in presets() {

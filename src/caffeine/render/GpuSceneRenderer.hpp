@@ -298,6 +298,8 @@ private:
         u32  waveCount = 0;
         f32  waterTime = 0.0f;
         f32  waterFoamThreshold = 0.72f;
+        f32  waterClarity = 0.0f;    ///< metres one sees into the water (0 = colour by view angle only)
+        f32  waterShoreFoam = 0.0f;  ///< metres of water depth that carry foam at the shore
         f32  waveData[16 * 8] = {};  ///< (dirX, dirZ, k, omega, amplitude, steepness, phase, 0) per wave
         f32  modWetness = 0.0f;
         f32  modSnow = 0.0f;
@@ -358,6 +360,8 @@ private:
         RHI::Texture* color[2] = {nullptr, nullptr};
         RHI::Texture* depth[2] = {nullptr, nullptr};
         RHI::Texture* opaqueCopy = nullptr;
+        /// The depth of the opaque scene, for water that is shaded by what lies under it.
+        RHI::Texture* opaqueDepth = nullptr;
         GBufferTargets gbuffer;
         /// P5 multi-bounce feedback: S(t) and S(t-1), RGBA16F (alpha = validity).
         RHI::Texture* sBuffer[2] = {nullptr, nullptr};
@@ -402,6 +406,7 @@ private:
         f32 ssrMaxDistance = 0.0f;
         bool photonReflects = false;  ///< the post stack traces the reflections (PhotonGIComponent::reflections)
         bool opaqueCopyBound = false;
+        bool opaqueDepthBound = false;
         /// Cube faces must not cycle: that would discard the faces already rendered.
         bool cycleTargets = true;
         u64 sceneHash = 0;

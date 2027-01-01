@@ -76,6 +76,7 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uAreaRight[4];   // half axes
     vec4 uAreaUp[4];
     vec4 uAreaColor[4];   // rgb radiance
+    vec4 uWaterDepth;     // x clarity (m, 0 = off), y shore foam (m), zw projection terms of the scene depth
 } lights;
 
 #include "area_light.glsl"
@@ -921,6 +922,50 @@ void writePhotonGBuffer(vec3 albedo, vec3 normal, float roughness, float metalli
     gDirect = vec4(max(direct, vec3(0.0)), gReflectShare);
 }
 
+// ---- water as a volume: what lies under the surface, seen through the water above it
+// The depth of this frame's opaque scene is bound in place of last frame's (water takes no screen-space reflection).
+float waterSceneDist(vec2 uv) {
+    return lights.uWaterDepth.w / (textureLod(uPrevDepth, uv, 0.0).r + lights.uWaterDepth.z);
+}
+
+struct WaterBelow {
+    float path;   // metres of water the view ray crosses before it reaches the ground
+    float depth;  // metres of water standing over that ground
+    vec2 uv;      // where that ground is on screen, bent by refraction
+};
+
+WaterBelow waterBelow(vec3 n, vec3 v) {
+    WaterBelow below;
+    vec3 viewPos = (shadows.uCameraView * vec4(v_worldPos, 1.0)).xyz;
+    float surfaceDist = max(-viewPos.z, 1e-3);
+    float stretch = length(viewPos) / surfaceDist; // from view depth to distance along the ray
+    below.uv = gl_FragCoord.xy * lights.uScreen.xy;
+    below.path = max(waterSceneDist(below.uv) - surfaceDist, 0.0) * stretch;
+    // Refraction bends the ray down toward the ground: it meets a level bed after `sink / -T.y` metres, which is more
+    // over deep water and nothing at the shore.
+    vec3 T = refract(-v, n, 1.0 / 1.333);
+    if (dot(T, T) < 1e-6) T = -v;
+    float sink = below.path * clamp(v.y, 0.05, 1.0);
+    vec4 clip = lights.uViewProj * vec4(v_worldPos + T * min(sink / max(-T.y, 0.2), 3.0), 1.0);
+    if (clip.w > 0.01) {
+        // Nothing is known of what lies off the screen: the bend is shortened to half the way to its edge, so the last
+        // row of pixels is never smeared over the water.
+        vec2 bend = vec2(clip.x / clip.w * 0.5 + 0.5, 1.0 - (clip.y / clip.w * 0.5 + 0.5)) - below.uv;
+        vec2 room = min(below.uv, 1.0 - below.uv);
+        vec2 reach = abs(bend) + 1e-5;
+        bend *= min(1.0, 0.5 * min(room.x / reach.x, room.y / reach.y));
+        vec2 bent = below.uv + bend;
+        float bentPath = (waterSceneDist(bent) - surfaceDist) * stretch;
+        // What stands in front of the water (a rock that rises out of it) is not seen through it.
+        if (bentPath > 0.0) {
+            below.uv = bent;
+            below.path = bentPath;
+        }
+    }
+    below.depth = below.path * clamp(v.y, 0.05, 1.0);
+    return below;
+}
+
 // ---- water look: procedural ripple detail and foam breakup (no textures)
 float waterHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -1022,6 +1067,10 @@ void main() {
         s.n = normalize(s.n + vec3(g.x, 0.0, g.y) * lights.uWater.z * fade);
     }
     s.v = normalize(lights.uCameraPos.xyz - v_worldPos);
+    bool waterClear = isWater && lights.uWaterDepth.x > 0.0;
+    bool waterShore = isWater && lights.uWaterDepth.y > 0.0;
+    WaterBelow below = WaterBelow(0.0, 0.0, vec2(0.0));
+    if (waterClear || waterShore) below = waterBelow(s.n, s.v);
     s.metallic = clamp(lights.uMetallic, 0.0, 1.0);
     s.roughness = clamp(lights.uRoughness, 0.0, 1.0);
     s.ao = 1.0;
@@ -1061,16 +1110,29 @@ void main() {
         s.roughness = mix(s.roughness, 0.65, cover);
         s.metallic *= 1.0 - cover;
     }
+    vec3 waterBody = s.albedo;
     if (isWater) {
-        // Depth colour: looking down shows the lit, turquoise shallows, grazing views the deep
-        // blue; crests facing the sun let light through.
-        float facing = clamp(dot(s.n, s.v), 0.0, 1.0);
-        vec3 deepColor = s.albedo * vec3(0.30, 0.45, 0.65);
-        vec3 shallowColor = s.albedo * vec3(0.9, 1.9, 1.7);
-        s.albedo = mix(deepColor, shallowColor, pow(facing, 1.6));
+        if (!waterClear) {
+            // Depth colour without the depth: looking down shows the lit, turquoise shallows, grazing views the
+            // deep blue; crests facing the sun let light through. With clarity on the real depth does this, and
+            // the colour of deep water is the one that was authored.
+            float facing = clamp(dot(s.n, s.v), 0.0, 1.0);
+            vec3 deepColor = s.albedo * vec3(0.30, 0.45, 0.65);
+            vec3 shallowColor = s.albedo * vec3(0.9, 1.9, 1.7);
+            s.albedo = mix(deepColor, shallowColor, pow(facing, 1.6));
+        }
         // Whitecaps where crests compress, broken up by noise.
         float breakup = smoothstep(0.52, 0.8, waterFbm(v_worldPos.xz * 1.3 + lights.uWater.w * 0.1) + 0.22);
         waterFoam = clamp(v_foam * lights.uWater.y, 0.0, 1.0) * breakup;
+        if (waterShore) {
+            // Foam where the water meets the ground. It laps: the band reaches further out and draws back along the
+            // shore, is whole at the waterline and breaks into lace toward the open water.
+            float band = 1.0 - smoothstep(0.0, lights.uWaterDepth.y, below.depth);
+            float lap = 0.5 + 0.5 * sin(lights.uWater.w * 0.8 + waterFbm(v_worldPos.xz * 0.11) * 12.0);
+            float reach = band * mix(0.6, 1.0, lap);
+            float cells = waterFbm(v_worldPos.xz * 3.1 - lights.uWater.w * 0.1);
+            waterFoam = max(waterFoam, 0.9 * smoothstep(1.0 - reach, 1.2 - reach, cells));
+        }
         s.albedo = mix(s.albedo, vec3(0.92, 0.96, 1.0), waterFoam);
         s.roughness = mix(s.roughness, 0.9, waterFoam);
     }
@@ -1091,6 +1153,8 @@ void main() {
     bool sheet = lights.uFoliage.x > 0.0 || int(lights.uMaterialFlags.x + 0.5) == 1;
     if (sheet && dot(s.n, s.v) < 0.0) s.n = -s.n;
     s.transmission *= 1.0 - waterFoam;
+    // Seen through its depth, the water is lit as its own colour and the ground is added after the lighting.
+    if (waterClear) s.transmission = 0.0;
     s.sheen = max(lights.uSheen.rgb, vec3(0.0));
     s.sheenRoughness = clamp(lights.uSheen.a, 0.0, 1.0);
     s.iridescence = clamp(lights.uIridescence.x, 0.0, 1.0);
@@ -1104,6 +1168,9 @@ void main() {
         float f0 = (ior - 1.0) / (ior + 1.0);
         s.F0 = mix(s.F0, vec3(f0 * f0), s.transmission);
     }
+    // Water mirrors 2% of what is above it when seen from above and nearly all of it at a grazing angle: with the
+    // ground in view under it, the mirror must not hide the shallows.
+    if (waterClear) s.F0 = vec3(0.02);
 
     // Ambient is tracked separately: D_t (the Photon G-buffer) is direct
     // diffuse + emissive only, so IBL/ambient/SSR are not double counted.
@@ -1216,7 +1283,22 @@ void main() {
         diffuse += transmittedLight(s) * s.albedo * through * s.transmission;
     }
 
-    if (alphaMode == 2 && s.transmission <= 0.0) {
+    if (waterClear) {
+        // The ground under the water, dimmed and coloured by the water the light crossed (red goes first, the
+        // water's own colour last); what is lost is replaced by the water's colour, lit.
+        vec3 keeps = waterBody / max(max(waterBody.r, waterBody.g), max(waterBody.b, 1e-3));
+        vec3 absorb = (2.3 / lights.uWaterDepth.x) * mix(vec3(2.0), vec3(1.0), keeps);
+        vec3 clear = exp(-absorb * below.path) * (1.0 - waterFoam);
+        float NoV = max(dot(s.n, s.v), 1e-4);
+        vec3 through = 1.0 - envBrdfApprox(s.F0, s.roughness, NoV);
+        diffuse = mix(diffuse, textureLod(uOpaqueScene, below.uv, 0.0).rgb * through, clear);
+    }
+    if (waterClear || waterShore) {
+        // The mirror starts a few centimetres out, so the shore is a soft line and not a cut.
+        specular *= smoothstep(0.0, 0.04, below.depth);
+    }
+
+    if (alphaMode == 2 && s.transmission <= 0.0 && !waterClear) {
         // Premultiplied: highlights and reflections stay visible on faint surfaces.
         vec3 color = diffuse * opacity + specular + emission;
         color = applyVolumetrics(color);

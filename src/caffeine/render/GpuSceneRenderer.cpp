@@ -160,6 +160,7 @@ struct LightingUBO {
     float areaRight[16];    // half axes
     float areaUp[16];
     float areaColor[16];    // rgb radiance
+    float waterDepth[4];    // x clarity (m, 0 = off), y shore foam (m), zw projection terms of the bound scene depth
 };
 
 static_assert(offsetof(LightingUBO, iblColor) == 608, "LightingUBO.iblColor must match GLSL std140");
@@ -1460,6 +1461,8 @@ u64 GpuSceneRenderer::sunShadowSceneKey(ECS::World& world, const std::vector<Mes
         add(draw.alphaCutoff);
         add(draw.windStrength);
         add(draw.displacementScale);
+        add(draw.waterClarity);
+        add(draw.waterShoreFoam);
         mix(draw.customTexturePath.data(), draw.customTexturePath.size());
         // A character or waves move with the time.
         if (draw.skinnedVertices || draw.gpuWater) add(m_simTime);
@@ -2219,6 +2222,10 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
             setVec4(lights.modTint, draw.modTint.x, draw.modTint.y, draw.modTint.z, 1.0f);
             setVec4(lights.water, draw.isWater ? 1.0f : 0.0f, draw.gpuWater ? 1.0f : 0.0f, 0.4f,
                     draw.waterTime);
+            // Water shaded by what lies under it needs this frame's opaque depth; without it, the old look.
+            const bool waterVolume = draw.isWater && pass.opaqueDepthBound && pass.opaqueCopyBound;
+            setVec4(lights.waterDepth, waterVolume ? draw.waterClarity : 0.0f,
+                    waterVolume ? draw.waterShoreFoam : 0.0f, camera.proj(2, 2), camera.proj(2, 3));
             setVec4(lights.sheen, draw.sheenColor.x, draw.sheenColor.y, draw.sheenColor.z,
                     draw.sheenRoughness);
             // iridescence.w is free: it carries the parallax depth (needs a normal map whose
@@ -2412,7 +2419,10 @@ void GpuSceneRenderer::drawMeshList(RHI::CommandBuffer* cmd,
         if (probeTex) cmd->bindTexture(probeTex, 9, m_sampler);
         if (envTex) cmd->bindTexture(envTex, 11, m_repeatSampler);
         if (prevColor) cmd->bindTexture(prevColor, 12, m_sampler);
-        if (prevDepth) cmd->bindTexture(prevDepth, 13, m_pointSampler);
+        // Water takes no screen-space reflection, so the slot of last frame's depth is free for this frame's.
+        RHI::Texture* sceneDepth =
+            (draw.isWater && pass.opaqueDepthBound && view && view->opaqueDepth) ? view->opaqueDepth : prevDepth;
+        if (sceneDepth) cmd->bindTexture(sceneDepth, 13, m_pointSampler);
         if (opaqueScene) cmd->bindTexture(opaqueScene, 15, m_sampler);
 
         RHI::Texture* normalTex = whiteTex;
@@ -2836,11 +2846,13 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
     std::vector<const MeshDraw*> translucent;
     opaque.reserve(draws.size());
     bool anyTransmission = false;
+    bool anyWaterVolume = false;
     for (const MeshDraw& draw : draws) {
         if (draw.skipColorDraw) continue;
         if (!wireframe && draw.isTranslucent()) {
             translucent.push_back(&draw);
             anyTransmission = anyTransmission || draw.transmission > 0.0f;
+            anyWaterVolume = anyWaterVolume || draw.waterClarity > 0.0f || draw.waterShoreFoam > 0.0f;
         } else {
             opaque.push_back(&draw);
         }
@@ -2894,6 +2906,11 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
             colorTarget == pass.view->color[pass.view->current]) {
             cmd->copyTexture(colorTarget, pass.view->opaqueCopy, width, height);
             pass.opaqueCopyBound = true;
+            if (anyWaterVolume && pass.view->opaqueDepth &&
+                depthTarget == pass.view->depth[pass.view->current]) {
+                cmd->copyTexture(depthTarget, pass.view->opaqueDepth, width, height);
+                pass.opaqueDepthBound = true;
+            }
         }
 
         RHI::RenderPassDesc rp2 = rp;
@@ -2923,6 +2940,7 @@ u32 GpuSceneRenderer::renderMeshes(RHI::CommandBuffer* cmd, const std::vector<Me
         flush();
         cmd->endRenderPass();
         pass.opaqueCopyBound = false;
+        pass.opaqueDepthBound = false;
     }
 
     if (!wireframe && m_effectPipeline && m_effectMesh.vertexBuffer && m_effectMesh.indexBuffer &&
@@ -3278,6 +3296,14 @@ std::vector<GpuSceneRenderer::MeshDraw> GpuSceneRenderer::gatherMeshDraws(
                     draw.alphaMode = 2;
                     draw.castShadows = false;
                     draw.hasAuthoredMaterial = true;
+                }
+                if (draw.isWater) {
+                    // Water as a volume reads the opaque scene behind it, so it takes the pass that has it.
+                    draw.waterClarity = std::max(fluid->clarity, 0.0f);
+                    draw.waterShoreFoam = std::max(fluid->shoreFoam, 0.0f);
+                    if (draw.waterClarity > 0.0f || draw.waterShoreFoam > 0.0f) {
+                        draw.transmission = std::max(draw.transmission, 0.01f);
+                    }
                 }
             }
         }
@@ -4605,6 +4631,9 @@ GpuSceneRenderer::ViewTargets* GpuSceneRenderer::acquireViewTargets(u64 viewId, 
             view.depth[i] = m_device->createTexture(depthDesc);
         }
         view.opaqueCopy = m_device->createTexture(colorDesc);
+        RHI::TextureDesc opaqueDepthDesc = depthDesc;
+        opaqueDepthDesc.usage = RHI::TextureUsage::Sampler;
+        view.opaqueDepth = m_device->createTexture(opaqueDepthDesc);
         RHI::TextureDesc sDesc = colorDesc;
         sDesc.format = RHI::TextureFormat::R16G16B16A16_FLOAT;
         view.sBuffer[0] = m_device->createTexture(sDesc);
@@ -4650,6 +4679,7 @@ void GpuSceneRenderer::releaseViewTargets(ViewTargets& view) {
             if (view.depth[i]) m_device->destroyTexture(view.depth[i]);
         }
         if (view.opaqueCopy) m_device->destroyTexture(view.opaqueCopy);
+        if (view.opaqueDepth) m_device->destroyTexture(view.opaqueDepth);
         if (view.sBuffer[0]) m_device->destroyTexture(view.sBuffer[0]);
         if (view.sBuffer[1]) m_device->destroyTexture(view.sBuffer[1]);
         destroyGBufferTargets(m_device, view.gbuffer);

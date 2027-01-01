@@ -64,6 +64,7 @@ layout(set = 3, binding = 0) uniform LightingUBO {
     vec4 uAreaRight[4];   // half axes
     vec4 uAreaUp[4];
     vec4 uAreaColor[4];   // rgb radiance
+    vec4 uWaterDepth;     // x clarity (m, 0 = off), y shore foam (m), zw projection terms of the scene depth
 } lights;
 
 #include "area_light.glsl"

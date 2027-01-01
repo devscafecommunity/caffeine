@@ -88,6 +88,13 @@ struct NaturalFluidComponent {
     /// amplitude, steepness, phase.
     u32 customWaveCount = 0;
     f32 customWaves[16][6] = {};
+
+    /// Water as a volume (C ABI v40), appended so older scenes keep loading; both off at 0.
+    /// How far one sees into the water, in metres: the ground under it shows through the shallows and is lost in
+    /// the deep, and the water's colour takes over. At 0 the colour depends on the view angle only.
+    f32 clarity = 0.0f;
+    /// Width of the foam where the water meets the ground, in metres of water depth.
+    f32 shoreFoam = 0.0f;
 };
 
 }  // namespace Caffeine::ECS

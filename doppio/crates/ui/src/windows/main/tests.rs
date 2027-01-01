@@ -5730,6 +5730,162 @@ fn water_presets_write_their_material_and_keep_your_edits() {
     assert_eq!(back.look_asset(), harness.app().watergen.graph.look_asset());
 }
 
+/// Baking a material shows it on the selected entity; with the water selected that would turn the lake to stone.
+#[test]
+fn baking_a_material_leaves_the_selected_water_its_own() {
+    use crate::uikit::panels::water_generator as wg;
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    let root = test_temp_root("water-keeps-its-material");
+    std::fs::create_dir_all(&root).unwrap();
+    harness.app.project_recent_file = root.join("recent.txt");
+    harness.dispatch(Message::Project(project_manager::Edit::CreateAt {
+        name: "Pond".to_owned(),
+        location: root.display().to_string(),
+        template: "3D".to_owned(),
+    }));
+    harness.dispatch(Message::WaterGen(wg::Edit::Place));
+    let status = harness.app().watergen.status.clone().unwrap_or_default();
+    assert!(status.starts_with("Placed"), "{status}");
+    let water = harness.app().entities[harness.app().selected].id;
+    let own = harness
+        .app
+        .engine
+        .as_ref()
+        .unwrap()
+        .entity_material(water)
+        .expect("the water has a material");
+    assert!(own.contains("Water/"), "{own}");
+
+    // A material for something else is made and baked while the water is still the selection.
+    harness.dispatch(Message::Material(material::Edit::New));
+    harness.dispatch(Message::Material(material::Edit::Name("Stone".to_owned())));
+    harness.dispatch(Message::Generator(material_generator::Edit::SetResolution(
+        128,
+    )));
+    harness.dispatch(Message::Material(material::Edit::Save));
+    harness.dispatch(Message::Generator(material_generator::Edit::Bake));
+    wait_for_bake(&mut harness);
+    let engine = harness.app.engine.as_ref().unwrap();
+    assert_eq!(engine.entity_material(water).unwrap(), own);
+
+    // Apply is the way to give the water another material on purpose.
+    harness.dispatch(Message::Material(material::Edit::Apply));
+    let engine = harness.app.engine.as_ref().unwrap();
+    let given = engine.entity_material(water).unwrap();
+    assert!(given.ends_with("Stone.mat"), "{given}");
+}
+
+/// Clarity and shore foam are set on the Output node of the water graph and reach the water that is placed.
+#[test]
+fn the_clarity_and_shore_foam_of_the_graph_reach_the_placed_water() {
+    use crate::uikit::panels::water_generator as wg;
+    let Some(mut harness) = engine_harness() else {
+        return;
+    };
+    if !harness
+        .app
+        .engine
+        .as_ref()
+        .expect("engine")
+        .has_water_depth()
+    {
+        return;
+    }
+    let root = test_temp_root("water-depth");
+    harness.app.asset_root_override = Some(root.clone());
+    let lagoon = harness
+        .app()
+        .watergen
+        .presets
+        .iter()
+        .position(|p| p.name == "Tropical Lagoon")
+        .unwrap();
+    harness.dispatch(Message::WaterGen(wg::Edit::ApplyPreset(lagoon)));
+    let built = harness.app().watergen.water.clone().expect("the water");
+    assert!(built.clarity > 0.0 && built.shore_foam > 0.0);
+
+    // The developer changes both on the Output node, as with any other number of the graph.
+    let (output, clarity, foam) = {
+        let graph = &harness.app().watergen.graph;
+        let output = graph.output_node().expect("an output");
+        let def = crate::uikit::water::find("output").unwrap();
+        let index = |id: &str| def.params.iter().position(|p| p.key == id).unwrap();
+        (output, index("clarity"), index("shore_foam"))
+    };
+    harness.dispatch(Message::WaterGen(wg::Edit::SetParam(output, clarity, 9.5)));
+    harness.dispatch(Message::WaterGen(wg::Edit::SetParam(output, foam, 0.4)));
+    harness.dispatch(Message::WaterGen(wg::Edit::Place));
+    let status = harness.app().watergen.status.clone().unwrap_or_default();
+    assert!(status.starts_with("Placed Tropical Lagoon"), "{status}");
+    let id = harness.app().entities[harness.app().selected].id;
+    let water = harness
+        .app
+        .engine
+        .as_ref()
+        .unwrap()
+        .water(id)
+        .expect("water");
+    assert_eq!((water.clarity, water.shore_foam), (9.5, 0.4));
+
+    // Water that is already in the scene is changed in the Inspector: its water component has the two numbers.
+    let (component, fields) = {
+        let app = harness.app();
+        let at = |name: &str| {
+            app.components.iter().enumerate().find_map(|(index, data)| {
+                let kind = app
+                    .component_types
+                    .iter()
+                    .find(|kind| kind.id == data.info.type_id)?;
+                let field = kind.fields.iter().position(|f| f.name == name)?;
+                Some((index, field))
+            })
+        };
+        let (component, clarity) = at("Clarity").expect("a Clarity field in the Inspector");
+        let (_, foam) = at("Shore Foam").expect("a Shore Foam field in the Inspector");
+        (component, [clarity, foam])
+    };
+    for (field, value) in fields.into_iter().zip([3.0, 0.1]) {
+        harness.dispatch(Message::SetComponentField {
+            component,
+            field,
+            value: doppio_engine::FieldValue::F32(value),
+        });
+    }
+    let water = harness
+        .app
+        .engine
+        .as_ref()
+        .unwrap()
+        .water(id)
+        .expect("water");
+    assert_eq!((water.clarity, water.shore_foam), (3.0, 0.1));
+    harness.dispatch(Message::Undo);
+    harness.dispatch(Message::Undo);
+    let water = harness
+        .app
+        .engine
+        .as_ref()
+        .unwrap()
+        .water(id)
+        .expect("water");
+    assert_eq!((water.clarity, water.shore_foam), (9.5, 0.4));
+
+    // The scene keeps them: saved and opened again, the water is as clear as it was.
+    let scene = root.join("depth.caf");
+    let engine = harness.app.engine.as_mut().unwrap();
+    engine.save_scene(&scene.to_string_lossy()).expect("saves");
+    engine.load_scene(&scene.to_string_lossy()).expect("loads");
+    let entities = super::projectloader::read_entities(engine);
+    let lake = entities
+        .iter()
+        .find(|entity| entity.name == "Tropical Lagoon")
+        .expect("the water is in the scene");
+    let water = engine.water(lake.id).expect("water");
+    assert_eq!((water.clarity, water.shore_foam), (9.5, 0.4));
+}
+
 #[test]
 fn placing_water_creates_an_animated_engine_surface() {
     use crate::uikit::panels::water_generator as wg;
@@ -5775,6 +5931,8 @@ fn placing_water_creates_an_animated_engine_surface() {
     let water = engine.water(id).expect("a water component");
     assert_eq!(water.size, [300.0, 300.0]);
     assert!(water.waves.len() >= 8);
+    // The open sea keeps its look: no ground to see under it.
+    assert_eq!((water.clarity, water.shore_foam), (0.0, 0.0));
     // The water's material is a real project asset assigned to the entity, written from the
     // Water Material node: it is not hidden in the surface.
     let material = engine.entity_material(id).expect("a material");
@@ -5815,6 +5973,9 @@ fn placing_water_creates_an_animated_engine_surface() {
     std::fs::remove_dir_all(root).ok();
 }
 
+/// The tilt of the bed the water presets are pictured over.
+const BED_SLOPE_DEGREES: f32 = 6.0;
+
 /// Renders every water preset in the engine to `DOPPIO_WATER_DUMP` (documentation images).
 #[test]
 fn water_presets_render_in_the_engine() {
@@ -5840,6 +6001,39 @@ fn water_presets_render_in_the_engine() {
         let engine = harness.app.engine.as_mut().expect("engine");
         engine.set_position(id, [0.0, 8.0, 0.0]).unwrap();
         engine.set_rotation(id, [-35.0, 140.0, 0.0]).unwrap();
+    }
+    // A sky to mirror and a bed of sand that shelves away from the near side: what each water does over ground.
+    for label in ["Sky", "Cube"] {
+        let prefab = crate::uikit::prefabs::PREFABS
+            .iter()
+            .position(|p| p.label == label)
+            .unwrap();
+        harness.dispatch(Message::CreatePrefab(prefab));
+    }
+    {
+        let bed = harness.app().entities[harness.app().selected].id;
+        let engine = harness.app.engine.as_mut().expect("engine");
+        // Its top meets the water (at 1 m) in the middle of the picture and is 1 m under it every 9.5 m after: the
+        // near half of each water is a shore, whatever its size.
+        let slope = BED_SLOPE_DEGREES.to_radians();
+        let top = 1.0;
+        engine
+            .set_position(bed, [0.0, top - 0.5 / slope.cos(), 0.0])
+            .unwrap();
+        engine.set_scale(bed, [600.0, 1.0, 600.0]).unwrap();
+        engine
+            .set_rotation(bed, [BED_SLOPE_DEGREES, 0.0, 0.0])
+            .unwrap();
+        let mut sand = engine.new_material().unwrap();
+        sand.name = "Bed sand".to_owned();
+        sand.albedo = [0.74, 0.66, 0.5, 1.0];
+        sand.roughness = 0.9;
+        let file = root.join("bed_sand.mat");
+        std::fs::create_dir_all(&root).unwrap();
+        engine
+            .save_material(&file.to_string_lossy(), &sand)
+            .unwrap();
+        engine.apply_material(bed, &file.to_string_lossy()).unwrap();
     }
     let count = harness.app().watergen.presets.len();
     for index in 0..count {

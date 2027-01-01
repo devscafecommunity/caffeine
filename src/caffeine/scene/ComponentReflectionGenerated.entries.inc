@@ -244,7 +244,9 @@
             ref<T>("Fluid Source Radius", [](T& c) -> auto& { return c.fluidSourceRadius; }),
             ref<T>("Fluid Source Temperature", [](T& c) -> auto& { return c.fluidSourceTemperature; }),
             ref<T>("Fluid Emission", [](T& c) -> auto& { return c.fluidEmission; }),
-            ref<T>("Custom Wave Count", [](T& c) -> auto& { return c.customWaveCount; })
+            ref<T>("Custom Wave Count", [](T& c) -> auto& { return c.customWaveCount; }),
+            ref<T>("Clarity", [](T& c) -> auto& { return c.clarity; }),
+            ref<T>("Shore Foam", [](T& c) -> auto& { return c.shoreFoam; })
             });
         }(),
         [] {

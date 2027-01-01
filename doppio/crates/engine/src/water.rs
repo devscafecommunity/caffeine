@@ -26,6 +26,10 @@ pub struct Water {
     pub seed: u32,
     /// With no waves the engine uses its wind spectrum.
     pub waves: Vec<WaterWave>,
+    /// How far one sees into the water, in metres; 0 leaves the colour to the view angle (C ABI v40).
+    pub clarity: f32,
+    /// The depth of water, in metres, that carries foam where it meets the ground; 0 is none (C ABI v40).
+    pub shore_foam: f32,
 }
 
 impl Default for Water {
@@ -42,6 +46,8 @@ impl Default for Water {
             foam_threshold: 0.72,
             seed: 1,
             waves: Vec::new(),
+            clarity: 0.0,
+            shore_foam: 0.0,
         }
     }
 }
@@ -129,9 +135,28 @@ impl Water {
                     phase: w.phase,
                 })
                 .collect(),
+            // Not in the raw struct: the engine reads them with their own call.
+            clarity: 0.0,
+            shore_foam: 0.0,
         }
     }
 }
+
+/// Water as a volume (C ABI v40): the ground under the surface colours the water and draws foam at the shore. Both
+/// are metres, and 0 turns the effect off.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WaterDepth {
+    /// How far one sees into the water.
+    pub clarity_m: f32,
+    /// The depth of water that carries foam where it meets the ground.
+    pub shore_foam_m: f32,
+}
+
+pub(crate) type SetWaterDepthFn =
+    unsafe extern "C" fn(*mut std::ffi::c_void, u32, *const WaterDepth) -> i32;
+pub(crate) type GetWaterDepthFn =
+    unsafe extern "C" fn(*const std::ffi::c_void, u32, *mut WaterDepth) -> i32;
 
 /// `caffeine_session_set_water_surface` (heights, coverage, flow over the water's grid).
 pub(crate) type SetWaterSurfaceFn = unsafe extern "C" fn(

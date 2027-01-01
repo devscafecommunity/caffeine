@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define CAFFEINE_CAPI_VERSION 39
+#define CAFFEINE_CAPI_VERSION 40
 #define CAFFEINE_ENTITY_NONE UINT32_MAX
 
 typedef struct CaffeineSession CaffeineSession;
@@ -597,6 +597,22 @@ CAFFEINE_CAPI_API CaffeineResult caffeine_session_water(const CaffeineSession* s
 CAFFEINE_CAPI_API CaffeineResult caffeine_session_water_height(const CaffeineSession* session,
                                                                CaffeineEntity entity, float x,
                                                                float z, float* out_height);
+
+/**
+ * Water as a volume (C ABI v40): the depth of the ground under the surface colours the water and draws foam at the
+ * shore. Both values are metres and 0 turns the effect off. A separate struct, so CaffeineWater keeps its size.
+ */
+typedef struct CaffeineWaterDepth {
+    float clarity_m;     /* how far one sees into the water */
+    float shore_foam_m;  /* depth of water that carries foam where it meets the ground */
+} CaffeineWaterDepth;
+
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_set_water_depth(CaffeineSession* session,
+                                                                  CaffeineEntity entity,
+                                                                  const CaffeineWaterDepth* depth);
+CAFFEINE_CAPI_API CaffeineResult caffeine_session_water_depth(const CaffeineSession* session,
+                                                              CaffeineEntity entity,
+                                                              CaffeineWaterDepth* out);
 
 /**
  * Animation (C ABI v22). The PhaseShift is the entity's state machine (formerly

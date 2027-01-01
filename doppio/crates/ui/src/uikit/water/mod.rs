@@ -351,6 +351,9 @@ const OUTPUT_P: &[ParamSpec] = &[
     choice("resolution", "Mesh resolution", RESOLUTIONS, 2),
     float("time_scale", "Time scale", 0.0, 4.0, 1.0, 0.05),
     int("seed", "Seed", 0, 9999, 1),
+    // Both are off at 0, so a graph saved before they existed builds the water it always built.
+    float("clarity", "Clarity (m)", 0.0, 60.0, 0.0, 0.1),
+    float("shore_foam", "Shore foam (m)", 0.0, 2.0, 0.0, 0.01),
 ];
 fn eval_output(_: &Args) -> Vec<Value> {
     Vec::new()
@@ -713,6 +716,8 @@ impl WaterGraph {
             foam_threshold: look.foam_threshold,
             seed: p[6].round().max(0.0) as u32,
             waves,
+            clarity: p.get(7).copied().unwrap_or(0.0).max(0.0),
+            shore_foam: p.get(8).copied().unwrap_or(0.0).max(0.0),
         };
         Ok((water, dropped))
     }
@@ -916,6 +921,7 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 64.0),
                         ("size_z", 64.0),
                         ("depth", 8.0),
+                        ("clarity", 6.0),
                         ("resolution", 5.0),
                     ],
                 )
@@ -947,6 +953,7 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 24.0),
                         ("size_z", 24.0),
                         ("depth", 1.5),
+                        ("clarity", 0.8),
                         ("resolution", 4.0),
                     ],
                 )
@@ -973,6 +980,7 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 12.0),
                         ("size_z", 25.0),
                         ("depth", 2.0),
+                        ("clarity", 25.0),
                         ("resolution", 4.0),
                     ],
                 )
@@ -1012,6 +1020,8 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 200.0),
                         ("size_z", 200.0),
                         ("depth", 6.0),
+                        ("clarity", 14.0),
+                        ("shore_foam", 0.25),
                         ("resolution", 5.0),
                     ],
                 )
@@ -1065,6 +1075,8 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 80.0),
                         ("size_z", 20.0),
                         ("depth", 3.0),
+                        ("clarity", 2.5),
+                        ("shore_foam", 0.12),
                         ("resolution", 5.0),
                     ],
                 )
@@ -1164,6 +1176,7 @@ pub fn presets() -> Vec<WaterPreset> {
                         ("size_x", 40.0),
                         ("size_z", 40.0),
                         ("depth", 1.0),
+                        ("clarity", 0.4),
                         ("resolution", 5.0),
                     ],
                 )

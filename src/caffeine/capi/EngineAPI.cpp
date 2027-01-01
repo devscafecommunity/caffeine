@@ -76,6 +76,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -2833,6 +2834,35 @@ CaffeineResult caffeine_session_water_height(const CaffeineSession* session,
         const_cast<Caffeine::ECS::World&>(session->world), entityId);
     if (!world) return CAFFEINE_NOT_FOUND;
     *out_height = world->surfaceHeight(x, z);
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_set_water_depth(CaffeineSession* session, CaffeineEntity entityId,
+                                                const CaffeineWaterDepth* depth) {
+    if (!session || !depth) return CAFFEINE_INVALID_ARGUMENT;
+    if (!std::isfinite(depth->clarity_m) || !std::isfinite(depth->shore_foam_m)) {
+        return CAFFEINE_INVALID_ARGUMENT;
+    }
+    if (!entityAlive(*session, entityId)) return CAFFEINE_NOT_FOUND;
+    auto* fluid =
+        session->world.get<Caffeine::ECS::NaturalFluidComponent>(entityOf(*session, entityId));
+    if (!fluid) return CAFFEINE_NOT_FOUND;
+    fluid->clarity = std::clamp(depth->clarity_m, 0.0f, 200.0f);
+    fluid->shoreFoam = std::clamp(depth->shore_foam_m, 0.0f, 10.0f);
+    session->context.markDirty();
+    return CAFFEINE_OK;
+}
+
+CaffeineResult caffeine_session_water_depth(const CaffeineSession* session, CaffeineEntity entityId,
+                                            CaffeineWaterDepth* out) {
+    if (!session || !out) return CAFFEINE_INVALID_ARGUMENT;
+    auto& mutableSession = const_cast<CaffeineSession&>(*session);
+    if (!entityAlive(mutableSession, entityId)) return CAFFEINE_NOT_FOUND;
+    const auto* fluid = mutableSession.world.get<Caffeine::ECS::NaturalFluidComponent>(
+        entityOf(mutableSession, entityId));
+    if (!fluid) return CAFFEINE_NOT_FOUND;
+    out->clarity_m = fluid->clarity;
+    out->shore_foam_m = fluid->shoreFoam;
     return CAFFEINE_OK;
 }
 

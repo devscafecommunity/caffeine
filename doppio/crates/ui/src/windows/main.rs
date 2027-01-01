@@ -5512,8 +5512,14 @@ impl App {
         );
         // A bake is meant to be visible: persist the generated maps and, when
         // an entity is selected, assign the material so the 3D viewport uses
-        // exactly what the node graph produced.
-        if self.entities.get(self.selected).is_some() {
+        // exactly what the node graph produced. Water is the exception: its
+        // material is what makes it water, and only Apply replaces it.
+        let water = self
+            .entities
+            .get(self.selected)
+            .zip(self.engine.as_ref())
+            .is_some_and(|(entity, engine)| engine.water(entity.id).is_ok());
+        if self.entities.get(self.selected).is_some() && !water {
             self.apply_material();
         } else {
             self.save_material();
