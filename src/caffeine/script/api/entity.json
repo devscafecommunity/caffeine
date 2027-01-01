@@ -3,6 +3,7 @@
   "group": "Core",
   "lua": "caffeine.entity",
   "dryad_prefix": "caffeine_entity_",
+  "table": true,
   "title": {
     "en": "Entity",
     "pt": "Entidade"
@@ -20,7 +21,7 @@
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
@@ -42,7 +43,7 @@
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         },
@@ -58,6 +59,7 @@
         "en": "false when the entity is not alive.",
         "pt": "false se a entidade não estiver viva."
       },
+      "acts": true,
       "en": "Names an entity so it can be found later.",
       "pt": "Dá um nome a uma entidade para a poder encontrar depois.",
       "example": "caffeine.entity.setName(eid, \"Boss\")"
@@ -66,7 +68,7 @@
       "name": "find",
       "lua": "caffeine.entity.find",
       "dryad": "caffeine_entity_find",
-      "signature": "find(name) -> number",
+      "signature": "find(name) -> entity",
       "params": [
         {
           "name": "name",
@@ -76,7 +78,7 @@
         }
       ],
       "returns": {
-        "type": "number",
+        "type": "entity",
         "en": "The lowest matching entity id, or 0 when none.",
         "pt": "O menor id que corresponde, ou 0 se nenhum."
       },
@@ -88,7 +90,7 @@
       "name": "findAll",
       "lua": "caffeine.entity.findAll",
       "dryad": "caffeine_entity_find_all",
-      "signature": "findAll(name) -> table",
+      "signature": "findAll(name) -> entities",
       "params": [
         {
           "name": "name",
@@ -98,7 +100,7 @@
         }
       ],
       "returns": {
-        "type": "table",
+        "type": "entities",
         "en": "Array of matching entity ids, ascending (empty when none).",
         "pt": "Array de ids que correspondem, por ordem crescente (vazio se nenhum)."
       },
@@ -109,12 +111,12 @@
     {
       "name": "isAlive",
       "lua": "caffeine.entity.isAlive",
-      "dryad": null,
+      "dryad": "caffeine_entity_is_alive",
       "signature": "isAlive(entity) -> boolean",
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
@@ -124,8 +126,8 @@
         "en": "true when the entity exists.",
         "pt": "true se a entidade existir."
       },
-      "en": "Tells whether an id still refers to a live entity. Dryad: use caffeine_world_is_alive.",
-      "pt": "Indica se um id ainda refere uma entidade viva. Dryad: usar caffeine_world_is_alive.",
+      "en": "Tells whether an id still refers to a live entity.",
+      "pt": "Indica se um id ainda refere uma entidade viva.",
       "example": "if caffeine.entity.isAlive(target) then end"
     }
   ]

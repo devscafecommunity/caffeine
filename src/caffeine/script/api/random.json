@@ -3,6 +3,7 @@
   "group": "Core",
   "lua": "caffeine.random",
   "dryad_prefix": "caffeine_random_",
+  "table": true,
   "title": {
     "en": "Random",
     "pt": "Aleatório"
@@ -20,7 +21,7 @@
       "params": [
         {
           "name": "seed",
-          "type": "number",
+          "type": "integer",
           "en": "Any whole number; 0 is replaced by a fixed value.",
           "pt": "Qualquer inteiro; 0 é substituído por um valor fixo."
         }
@@ -77,23 +78,23 @@
       "name": "int",
       "lua": "caffeine.random.int",
       "dryad": "caffeine_random_int",
-      "signature": "int(min, max) -> number",
+      "signature": "int(min, max) -> integer",
       "params": [
         {
           "name": "min",
-          "type": "number",
+          "type": "integer",
           "en": "Lower bound (inclusive).",
           "pt": "Limite inferior (inclusivo)."
         },
         {
           "name": "max",
-          "type": "number",
+          "type": "integer",
           "en": "Upper bound (inclusive); reversed bounds are swapped.",
           "pt": "Limite superior (inclusivo); limites invertidos são trocados."
         }
       ],
       "returns": {
-        "type": "number",
+        "type": "integer",
         "en": "A whole number in [min, max].",
         "pt": "Um inteiro em [min, max]."
       },

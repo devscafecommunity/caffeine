@@ -1,8 +1,7 @@
 #pragma once
 
-// Language-independent implementations behind `caffeine.entity`, `caffeine.hierarchy` and
-// `caffeine.random`. Lua (WorldApiBindings.cpp) and Dryad (DryadWorldBindings.cpp) both call
-// these, so the two languages cannot disagree about behaviour.
+// What `caffeine.entity`, `caffeine.hierarchy` and `caffeine.random` do. The table of scripted
+// functions (ScriptApiWorld.cpp) calls these for Lua and Dryad alike.
 
 #include "core/Types.hpp"
 #include "ecs/ComponentQuery.hpp"

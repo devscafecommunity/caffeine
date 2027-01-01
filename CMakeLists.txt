@@ -524,7 +524,10 @@ if(CAFFEINE_ENABLE_SCRIPTING)
         src/caffeine/script/RuntimeScriptBindings.cpp
         src/caffeine/script/AssetTextLoader.cpp
         src/caffeine/script/NativeModuleHost.cpp
-        src/caffeine/script/WorldApiBindings.cpp
+        src/caffeine/script/ScriptApi.cpp
+        src/caffeine/script/ScriptApiLua.cpp
+        src/caffeine/script/ScriptApiWorld.cpp
+        src/caffeine/script/ScriptApiClock.cpp
         src/caffeine/script/Physics3DBindings.cpp
         src/caffeine/script/AudioSceneBindings.cpp
     )
@@ -533,7 +536,7 @@ if(CAFFEINE_ENABLE_SCRIPTING)
             src/caffeine/script/DryadHost.cpp
             src/caffeine/script/DryadComponentBindings.cpp
             src/caffeine/script/DryadRuntimeBindings.cpp
-            src/caffeine/script/DryadWorldBindings.cpp
+            src/caffeine/script/ScriptApiDryad.cpp
             src/caffeine/script/DryadPhysics3DBindings.cpp
             src/caffeine/script/DryadAudioSceneBindings.cpp
             src/caffeine/script/nodes/NodeGraph.cpp

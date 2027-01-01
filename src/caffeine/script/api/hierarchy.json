@@ -3,6 +3,7 @@
   "group": "Core",
   "lua": "caffeine.hierarchy",
   "dryad_prefix": "caffeine_hierarchy_",
+  "table": true,
   "title": {
     "en": "Hierarchy",
     "pt": "Hierarquia"
@@ -16,17 +17,17 @@
       "name": "parent",
       "lua": "caffeine.hierarchy.parent",
       "dryad": "caffeine_hierarchy_parent",
-      "signature": "parent(entity) -> number",
+      "signature": "parent(entity) -> entity",
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
       ],
       "returns": {
-        "type": "number",
+        "type": "entity",
         "en": "The parent id, or 0 when it has none.",
         "pt": "O id do pai, ou 0 se não tiver."
       },
@@ -42,13 +43,13 @@
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The child.",
           "pt": "O filho."
         },
         {
           "name": "parent",
-          "type": "number",
+          "type": "entity",
           "en": "The new parent; 0 detaches.",
           "pt": "O novo pai; 0 desliga."
         }
@@ -58,6 +59,7 @@
         "en": "false when either entity is dead, the parent is the entity itself, or the link would create a cycle.",
         "pt": "false se uma das entidades estiver morta, o pai for a própria entidade ou a ligação criar um ciclo."
       },
+      "acts": true,
       "en": "Attaches an entity under another.",
       "pt": "Liga uma entidade por baixo de outra.",
       "example": "caffeine.hierarchy.setParent(wheel, car)"
@@ -70,7 +72,7 @@
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
@@ -80,6 +82,7 @@
         "en": "false when the entity is dead.",
         "pt": "false se a entidade estiver morta."
       },
+      "acts": true,
       "en": "Removes the parent link.",
       "pt": "Remove a ligação ao pai.",
       "example": "caffeine.hierarchy.detach(wheel)"
@@ -88,17 +91,17 @@
       "name": "children",
       "lua": "caffeine.hierarchy.children",
       "dryad": "caffeine_hierarchy_children",
-      "signature": "children(entity) -> table",
+      "signature": "children(entity) -> entities",
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
       ],
       "returns": {
-        "type": "table",
+        "type": "entities",
         "en": "Array of direct child ids, ascending.",
         "pt": "Array de ids dos filhos diretos, por ordem crescente."
       },
@@ -110,17 +113,17 @@
       "name": "childCount",
       "lua": "caffeine.hierarchy.childCount",
       "dryad": "caffeine_hierarchy_child_count",
-      "signature": "childCount(entity) -> number",
+      "signature": "childCount(entity) -> integer",
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
       ],
       "returns": {
-        "type": "number",
+        "type": "integer",
         "en": "Number of direct children.",
         "pt": "Número de filhos diretos."
       },
@@ -132,17 +135,17 @@
       "name": "root",
       "lua": "caffeine.hierarchy.root",
       "dryad": "caffeine_hierarchy_root",
-      "signature": "root(entity) -> number",
+      "signature": "root(entity) -> entity",
       "params": [
         {
           "name": "entity",
-          "type": "number",
+          "type": "entity",
           "en": "The entity id.",
           "pt": "O id da entidade."
         }
       ],
       "returns": {
-        "type": "number",
+        "type": "entity",
         "en": "The topmost ancestor (the entity itself when it has no parent).",
         "pt": "O antepassado de topo (a própria entidade se não tiver pai)."
       },

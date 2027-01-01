@@ -8,6 +8,7 @@
 
 #include "dryad/common/utils.h"
 #include "script/DryadNatives.hpp"
+#include "script/ScriptApi.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "dryad/compiler/interpreter.h"
 #include "dryad/runtime/value.h"
@@ -24,7 +25,7 @@ namespace Caffeine::Script {
 void bindComponentNatives(dryad::Interpreter& interp, ECS::World** worldPtr);
 void bindRuntimeNatives(dryad::Interpreter& interp, ECS::World** worldPtr,
                         Input::InputManager** inputPtr);
-void bindWorldApiNatives(dryad::Interpreter& interp, ECS::World** worldPtr);
+void bindTableNatives(dryad::Interpreter& interp, Api::Host* host);
 void bindPhysics3DNatives(dryad::Interpreter& interp, Physics3D::PhysicsWorld3D** physicsPtr);
 void bindAudioSceneNatives(dryad::Interpreter& interp, Audio::AudioService** audioPtr, SceneRequests* scenes);
 
@@ -125,6 +126,8 @@ struct DryadHost::Impl {
     };
 
     ECS::World* world = nullptr;
+    /// What the functions of the table see; `world` follows the field above.
+    Api::Host api;
     Input::InputManager* input = nullptr;
     Physics3D::PhysicsWorld3D* physics3d = nullptr;
     Audio::AudioService* audio = nullptr;
@@ -208,7 +211,7 @@ struct DryadHost::Impl {
             });
         bindComponentNatives(interp, worldPtr);
         bindRuntimeNatives(interp, worldPtr, &input);
-        bindWorldApiNatives(interp, worldPtr);
+        bindTableNatives(interp, &api);
         bindPhysics3DNatives(interp, &physics3d);
         bindAudioSceneNatives(interp, &audio, scenes);
         interp.set_network_allowed(false);
@@ -227,7 +230,10 @@ DryadHost::DryadHost() : m_impl(new Impl) {}
 
 DryadHost::~DryadHost() { delete m_impl; }
 
-void DryadHost::setWorld(ECS::World* world) { m_impl->world = world; }
+void DryadHost::setWorld(ECS::World* world) {
+    m_impl->world = world;
+    m_impl->api.world = world;
+}
 
 void DryadHost::setInput(Input::InputManager* input) { m_impl->input = input; }
 

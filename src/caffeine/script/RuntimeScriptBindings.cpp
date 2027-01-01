@@ -4,8 +4,6 @@
 #include "ecs/MapComponents.hpp"
 #include "input/InputManager.hpp"
 #include "render/Overlay2D.hpp"
-#include "runtime/GameStateStack.hpp"
-#include "runtime/PlayClock.hpp"
 #include "scene/PickQuery.hpp"
 #include "math/Vec3.hpp"
 #include "scene/PlayMode2D.hpp"
@@ -54,28 +52,6 @@ void registerRuntimeScriptBindings(sol::state& lua, ECS::World** worldPtr, Input
                                    const std::string* searchRoot,
                                    const std::function<bool(const std::string& path, std::string* err)>&
                                        loadModuleFn) {
-    lua["caffeine"]["time"] = lua.create_table();
-    sol::table tt = lua["caffeine"]["time"];
-    tt["delta"] = []() { return Runtime::PlayClock::instance().deltaTime(); };
-    tt["unscaledDelta"] = []() { return Runtime::PlayClock::instance().unscaledDeltaTime(); };
-    tt["time"] = []() { return Runtime::PlayClock::instance().time(); };
-    tt["fixedDelta"] = []() { return Runtime::PlayClock::instance().fixedDeltaTime(); };
-    tt["timeScale"] = []() { return Runtime::PlayClock::instance().timeScale(); };
-    tt["setTimeScale"] = [](f32 s) { Runtime::PlayClock::instance().setTimeScale(s); };
-    tt["paused"] = []() { return Runtime::PlayClock::instance().paused(); };
-    tt["setPaused"] = [](bool p) { Runtime::PlayClock::instance().setPaused(p); };
-    tt["frame"] = []() { return static_cast<double>(Runtime::PlayClock::instance().frame()); };
-    tt["seed"] = []() { return Runtime::PlayClock::instance().randomSeed(); };
-    tt["setSeed"] = [](u32 seed) { Runtime::PlayClock::instance().setRandomSeed(seed); };
-
-    lua["caffeine"]["gameState"] = lua.create_table();
-    sol::table gst = lua["caffeine"]["gameState"];
-    gst["push"] = [](const std::string& id) { Runtime::GameStateStack::instance().push(id); };
-    gst["pop"] = []() { return Runtime::GameStateStack::instance().pop(); };
-    gst["top"] = []() { return Runtime::GameStateStack::instance().top(); };
-    gst["pause"] = []() { return Runtime::GameStateStack::instance().pauseTop(); };
-    gst["resume"] = []() { return Runtime::GameStateStack::instance().resumeTop(); };
-
     lua["caffeine"]["pick"] = lua.create_table();
     sol::table pt = lua["caffeine"]["pick"];
     pt["world"] = [worldPtr](f32 wx, f32 wy) -> u32 {

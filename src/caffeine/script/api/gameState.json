@@ -2,7 +2,8 @@
   "namespace": "gameState",
   "group": "Game",
   "lua": "caffeine.gameState",
-  "dryad_prefix": null,
+  "dryad_prefix": "caffeine_game_state_",
+  "table": true,
   "title": {
     "en": "Game state",
     "pt": "Estado de jogo"
@@ -15,7 +16,7 @@
     {
       "name": "push",
       "lua": "caffeine.gameState.push",
-      "dryad": null,
+      "dryad": "caffeine_game_state_push",
       "signature": "push(id)",
       "params": [
         {
@@ -33,7 +34,7 @@
     {
       "name": "pop",
       "lua": "caffeine.gameState.pop",
-      "dryad": null,
+      "dryad": "caffeine_game_state_pop",
       "signature": "pop() -> boolean",
       "params": [],
       "returns": {
@@ -41,6 +42,7 @@
         "en": "The result of the stack pop (see GameStateStack::pop).",
         "pt": "O resultado da remoção do topo (ver GameStateStack::pop)."
       },
+      "acts": true,
       "en": "Pops the top game state.",
       "pt": "Remove o estado de jogo do topo.",
       "example": "caffeine.gameState.pop()"
@@ -48,7 +50,7 @@
     {
       "name": "top",
       "lua": "caffeine.gameState.top",
-      "dryad": null,
+      "dryad": "caffeine_game_state_top",
       "signature": "top() -> string",
       "params": [],
       "returns": {
@@ -63,7 +65,7 @@
     {
       "name": "pause",
       "lua": "caffeine.gameState.pause",
-      "dryad": null,
+      "dryad": "caffeine_game_state_pause",
       "signature": "pause() -> boolean",
       "params": [],
       "returns": {
@@ -71,6 +73,7 @@
         "en": "Result of pausing the top state.",
         "pt": "Resultado de pausar o estado do topo."
       },
+      "acts": true,
       "en": "Pauses the top game state.",
       "pt": "Pausa o estado de jogo do topo.",
       "example": "caffeine.gameState.pause()"
@@ -78,7 +81,7 @@
     {
       "name": "resume",
       "lua": "caffeine.gameState.resume",
-      "dryad": null,
+      "dryad": "caffeine_game_state_resume",
       "signature": "resume() -> boolean",
       "params": [],
       "returns": {
@@ -86,6 +89,7 @@
         "en": "Result of resuming the top state.",
         "pt": "Resultado de retomar o estado do topo."
       },
+      "acts": true,
       "en": "Resumes the top game state.",
       "pt": "Retoma o estado de jogo do topo.",
       "example": "caffeine.gameState.resume()"

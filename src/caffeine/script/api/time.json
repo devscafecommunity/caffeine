@@ -3,6 +3,7 @@
   "group": "Core",
   "lua": "caffeine.time",
   "dryad_prefix": "caffeine_time_",
+  "table": true,
   "title": {
     "en": "Time",
     "pt": "Tempo"
@@ -142,10 +143,10 @@
       "name": "frame",
       "lua": "caffeine.time.frame",
       "dryad": "caffeine_time_frame",
-      "signature": "frame() -> number",
+      "signature": "frame() -> integer",
       "params": [],
       "returns": {
-        "type": "number",
+        "type": "integer",
         "en": "Frame counter of the play clock.",
         "pt": "Contador de frames do relógio de jogo."
       },
@@ -156,7 +157,7 @@
     {
       "name": "seed",
       "lua": "caffeine.time.seed",
-      "dryad": null,
+      "dryad": "caffeine_time_seed",
       "signature": "seed() -> integer",
       "params": [],
       "returns": {
@@ -171,7 +172,7 @@
     {
       "name": "setSeed",
       "lua": "caffeine.time.setSeed",
-      "dryad": null,
+      "dryad": "caffeine_time_set_seed",
       "signature": "setSeed(seed)",
       "params": [
         {

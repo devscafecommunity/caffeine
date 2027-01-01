@@ -1,4 +1,5 @@
 #include "script/ScriptEngine.hpp"
+#include "script/ScriptApi.hpp"
 #include "script/ScriptInputNames.hpp"
 #include "physics/PhysicsWorld3D.hpp"
 #include "script/NativeModuleHost.hpp"
@@ -33,7 +34,7 @@ void registerAnimationScriptBindings(sol::state& lua, ECS::World** worldPtr);
 void registerEffectScriptBindings(sol::state& lua, ECS::World** worldPtr);
 void registerNavigationScriptBindings(sol::state& lua, ECS::World** worldPtr);
 void registerComponentScriptBindings(sol::state& lua, ECS::World** worldPtr);
-void registerWorldApiBindings(sol::state& lua, ECS::World** worldPtr);
+void registerTableBindings(sol::state& lua, Api::Host* host);
 void registerPhysics3DBindings(sol::state& lua, Physics3D::PhysicsWorld3D** physicsPtr);
 void registerAudioSceneBindings(sol::state& lua, Audio::AudioService** audioPtr, SceneRequests* scenes);
 sol::table makePostProcessScriptHandle(sol::state_view lua, ECS::World** worldPtr, u32 entityId);
@@ -46,6 +47,8 @@ struct ScriptEngine::Impl {
     sol::state m_lua;
 
     ECS::World* m_world = nullptr;
+    /// What the functions of the table see; `world` follows `m_world`.
+    Api::Host m_host;
     Input::InputManager* m_input = nullptr;
     Events::EventBus* m_events = nullptr;
     UI::UISystem* m_ui = nullptr;
@@ -664,6 +667,7 @@ ScriptEngine::~ScriptEngine() = default;
 
 bool ScriptEngine::init(const InitParams& params) {
     m_impl->m_world = params.world;
+    m_impl->m_host.world = params.world;
     m_impl->m_input = params.input;
     m_impl->m_events = params.events;
     m_impl->m_ui = params.ui;
@@ -758,7 +762,6 @@ bool ScriptEngine::init(const InitParams& params) {
     registerEffectScriptBindings(lua, &m_impl->m_world);
     registerNavigationScriptBindings(lua, &m_impl->m_world);
     registerComponentScriptBindings(lua, &m_impl->m_world);
-    registerWorldApiBindings(lua, &m_impl->m_world);
     registerPhysics3DBindings(lua, &m_impl->m_physics3d);
     registerAudioSceneBindings(lua, &m_impl->m_audio, &m_impl->m_scenes);
 
@@ -766,6 +769,9 @@ bool ScriptEngine::init(const InitParams& params) {
         lua, &m_impl->m_world, &m_impl->m_input, &m_impl->m_ui, &m_impl->m_assetText,
         &m_impl->m_searchRoot,
         [this](const std::string& path, std::string* err) { return loadScriptAs(path, path, err); });
+
+    // Last: the hand-written bindings above replace some namespaces' tables when they start.
+    registerTableBindings(lua, &m_impl->m_host);
 
     if (m_impl->m_events) {
         m_impl->m_events->subscribe<Events::OnMapSurfaceChunkRequest>(
@@ -841,6 +847,7 @@ void ScriptEngine::shutdown() {
 
 void ScriptEngine::setWorld(ECS::World* world) {
     m_impl->m_world = world;
+    m_impl->m_host.world = world;
 }
 
 Input::InputManager* ScriptEngine::input() const { return m_impl->m_input; }

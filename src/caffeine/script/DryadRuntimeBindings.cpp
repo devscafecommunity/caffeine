@@ -1,8 +1,7 @@
-// Dryad natives for time, input and world queries. They mirror Lua's `caffeine.time`,
-// `caffeine.input` and `caffeine.world`, so a project can pick either language.
+// Dryad natives for input, math and world queries. They mirror Lua's `caffeine.input`,
+// `caffeine.math` and `caffeine.world`, so a project can pick either language. The time natives
+// come from the table of scripted functions (ScriptApiClock.cpp).
 //
-//   caffeine_time_delta() / _unscaled_delta() / _total() / _fixed_delta() / _scale() / _frame()
-//   caffeine_time_set_scale(s) / caffeine_time_paused() / caffeine_time_set_paused(b)
 //   caffeine_input_key_down(name)           "Space", "W", "LShift" ...
 //   caffeine_input_axis(name)               "Horizontal", "Vertical", "LookX", "LookY"
 //   caffeine_input_action_down(name) / caffeine_input_action_pressed(name)
@@ -19,7 +18,6 @@
 #include "ecs/Components3D.hpp"
 #include "ecs/World.hpp"
 #include "input/InputManager.hpp"
-#include "runtime/PlayClock.hpp"
 #include "script/ScriptInputNames.hpp"
 
 #include "script/DryadNatives.hpp"
@@ -58,27 +56,6 @@ bool positionOf(ECS::World* world, u32 id, Vec3& out) {
 
 void bindRuntimeNatives(dryad::Interpreter& interp, ECS::World** worldPtr,
                         Input::InputManager** inputPtr) {
-    defineNative(interp, "caffeine_time_delta", [](const Args&) {
-        return dryad::Value(static_cast<double>(Runtime::PlayClock::instance().deltaTime())); });
-    defineNative(interp, "caffeine_time_unscaled_delta", [](const Args&) {
-        return dryad::Value(static_cast<double>(Runtime::PlayClock::instance().unscaledDeltaTime())); });
-    defineNative(interp, "caffeine_time_total", [](const Args&) {
-        return dryad::Value(static_cast<double>(Runtime::PlayClock::instance().time())); });
-    defineNative(interp, "caffeine_time_fixed_delta", [](const Args&) {
-        return dryad::Value(static_cast<double>(Runtime::PlayClock::instance().fixedDeltaTime())); });
-    defineNative(interp, "caffeine_time_scale", [](const Args&) {
-        return dryad::Value(static_cast<double>(Runtime::PlayClock::instance().timeScale())); });
-    defineNative(interp, "caffeine_time_frame", [](const Args&) {
-        return dryad::Value(static_cast<int64_t>(Runtime::PlayClock::instance().frame())); });
-    defineNative(interp, "caffeine_time_set_scale", [](const Args& a) {
-        if (!a.empty()) Runtime::PlayClock::instance().setTimeScale(static_cast<f32>(numberOf(a[0])));
-        return dryad::Value(); });
-    defineNative(interp, "caffeine_time_paused", [](const Args&) {
-        return dryad::Value(Runtime::PlayClock::instance().paused()); });
-    defineNative(interp, "caffeine_time_set_paused", [](const Args& a) {
-        if (!a.empty()) Runtime::PlayClock::instance().setPaused(numberOf(a[0]) != 0.0);
-        return dryad::Value(); });
-
     auto input = [inputPtr]() -> Input::InputManager* { return inputPtr ? *inputPtr : nullptr; };
 
     defineNative(interp, "caffeine_input_key_down", [input](const Args& a) {

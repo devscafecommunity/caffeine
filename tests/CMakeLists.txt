@@ -110,7 +110,13 @@ add_test(NAME CaffeineTest COMMAND CaffeineTest)
 
 if(CAFFEINE_ENABLE_SCRIPTING)
     # Appended after add_executable, so it must go through target_sources.
-    target_sources(CaffeineTest PRIVATE test_script.cpp)
+    target_sources(CaffeineTest PRIVATE test_script.cpp test_script_api.cpp)
+    # The table of scripted functions is generated from the registry: it must be the current one.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME ScriptApiTableIsCurrent
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen-script-api.py --check)
+    endif()
 endif()
 
 if(SDL3_FOUND AND WIN32)
