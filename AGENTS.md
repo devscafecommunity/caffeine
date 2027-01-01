@@ -207,8 +207,9 @@ config, or `build/plugins/`) and enabled in the Plugin Manager. Override with
   v8 terrain and its limits). `reference/nerthus` (MIT) is study material only: nothing is copied from it.
   Keep the guide current when the tool or the engine terrain changes.
 - **Water Generator**: `caffeine-website/content/en/docs/doppio/water-generator-guide.md` documents the water tool (node graph of
-  wave sources, modifiers and look; presets; the C ABI v7 water surface and `water_height`; limits and the
-  shader roadmap). Keep it current when that tool or the engine water changes.
+  wave sources, modifiers and look; presets; the C ABI v7 water surface and `water_height`; clarity and shore foam, which
+  shade the water by the ground under it (C ABI v40); limits and the shader roadmap). Keep it current when that tool or the
+  engine water changes. The **Lake** example project is the scene to judge water in.
 - **Texture Generator**: `caffeine-website/content/en/docs/doppio/texture-generator-guide.md` documents the separate texture
   tool (`.texgraph`, Texture Output, VFX & Shapes ops, presets, export, flipbooks). Keep it current
   when that tool changes.
