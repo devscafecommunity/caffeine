@@ -25,6 +25,7 @@ pub mod recipe;
 pub mod recipe_ref;
 pub mod scatter;
 pub mod script;
+pub mod script_api;
 pub mod script_assist;
 pub mod script_reference;
 pub mod terrain;

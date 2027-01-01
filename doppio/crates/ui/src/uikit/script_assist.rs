@@ -1,7 +1,7 @@
 //! Editor assistance for scripts, with no language server: symbols defined in the file,
 //! completion candidates and go-to-definition.
 
-use crate::uikit::script_reference::{Entry, Language, ENTRIES};
+use crate::uikit::script_reference::{entries, Entry, Language};
 
 /// A function or variable declared in the open file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,7 +121,7 @@ pub fn completions(
     if prefix.chars().count() < 2 && !prefix.contains('.') {
         return None;
     }
-    let mut items: Vec<String> = ENTRIES
+    let mut items: Vec<String> = entries()
         .iter()
         .filter(|entry: &&Entry| entry.language == language)
         .map(|entry| entry.name.to_owned())

@@ -54,12 +54,13 @@
         "pt": "Referência da API"
       },
       "summary": {
-        "en": "The scripting API reference shown in the code editor's hover tooltip.",
-        "pt": "A referência da API de scripting mostrada na dica do editor de código."
+        "en": "The scripting API reference shown in the code editor's hover tooltip and used by completion, built from the engine's api/*.json registry.",
+        "pt": "A referência da API de scripting mostrada na dica do editor de código e usada para completar, construída a partir do registo api/*.json do motor."
       },
       "status": "done",
       "paths": [
-        "doppio/crates/ui/src/uikit/script_reference.rs"
+        "doppio/crates/ui/src/uikit/script_reference.rs",
+        "doppio/crates/ui/src/uikit/script_api.rs"
       ],
       "docs": [
         "scripting/README.md"

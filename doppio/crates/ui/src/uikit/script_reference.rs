@@ -1,8 +1,11 @@
 //! Scripting API reference used by the code editor's hover tooltip.
 //!
-//! One table per language (Lua `caffeine.*`, Dryad `caffeine_*`). A test reads the
-//! C++ binding sources and fails when a Dryad native has no entry here, so the
-//! reference cannot drift from the engine.
+//! One entry per function and language (Lua `caffeine.*`, Dryad `caffeine_*`), built from the
+//! engine's registry ([`script_api`]), plus the words of each language and the hooks. The
+//! registry is what the engine binds and documents, so the reference cannot drift from it.
+
+use crate::uikit::script_api;
+use std::sync::OnceLock;
 
 /// The scripting language a document is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,7 +14,7 @@ pub enum Language {
     Dryad,
 }
 
-/// One documented function or constant.
+/// One documented function, constant or word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub language: Language,
@@ -20,6 +23,10 @@ pub struct Entry {
     /// Call shape with argument names and result.
     pub signature: &'static str,
     pub doc: &'static str,
+    /// The registry namespace of a function; empty for a word, a hook or a constant.
+    pub module: &'static str,
+    /// `(name, type)` of each parameter of a function of the registry.
+    pub params: &'static [(&'static str, &'static str)],
 }
 
 const fn lua(name: &'static str, signature: &'static str, doc: &'static str) -> Entry {
@@ -28,6 +35,8 @@ const fn lua(name: &'static str, signature: &'static str, doc: &'static str) -> 
         name,
         signature,
         doc,
+        module: "",
+        params: &[],
     }
 }
 
@@ -37,691 +46,18 @@ const fn dyd(name: &'static str, signature: &'static str, doc: &'static str) -> 
         name,
         signature,
         doc,
+        module: "",
+        params: &[],
     }
 }
 
-pub const ENTRIES: &[Entry] = &[
-    // ── Lua: time ───────────────────────────────────────────────────────
-    lua(
-        "caffeine.time.delta",
-        "caffeine.time.delta() -> number",
-        "Scaled seconds since the previous frame.",
-    ),
-    lua(
-        "caffeine.time.unscaledDelta",
-        "caffeine.time.unscaledDelta() -> number",
-        "Seconds since the previous frame, ignoring the time scale.",
-    ),
-    lua(
-        "caffeine.time.time",
-        "caffeine.time.time() -> number",
-        "Scaled seconds since play started.",
-    ),
-    lua(
-        "caffeine.time.fixedDelta",
-        "caffeine.time.fixedDelta() -> number",
-        "Length of one fixed simulation step.",
-    ),
-    lua(
-        "caffeine.time.timeScale",
-        "caffeine.time.timeScale() -> number",
-        "Current time scale (1 = normal).",
-    ),
-    lua(
-        "caffeine.time.setTimeScale",
-        "caffeine.time.setTimeScale(scale)",
-        "Slow down or speed up the game clock.",
-    ),
-    lua(
-        "caffeine.time.paused",
-        "caffeine.time.paused() -> boolean",
-        "Whether the play clock is paused.",
-    ),
-    lua(
-        "caffeine.time.setPaused",
-        "caffeine.time.setPaused(paused)",
-        "Pause or resume the play clock.",
-    ),
-    lua(
-        "caffeine.time.frame",
-        "caffeine.time.frame() -> number",
-        "Frame counter since play started.",
-    ),
-    lua(
-        "caffeine.time.seed",
-        "caffeine.time.seed() -> number",
-        "The deterministic random seed.",
-    ),
-    lua(
-        "caffeine.time.setSeed",
-        "caffeine.time.setSeed(seed)",
-        "Set the deterministic random seed.",
-    ),
-    // ── Lua: input ──────────────────────────────────────────────────────
-    lua(
-        "caffeine.input.isKeyDown",
-        "caffeine.input.isKeyDown(key) -> boolean",
-        "True while the key is held. Names: `Space`, `W`, `LShift`, `Escape`, arrows…",
-    ),
-    lua(
-        "caffeine.input.getAxis",
-        "caffeine.input.getAxis(axis) -> number",
-        "Axis value in -1..1: `Horizontal`, `Vertical`, `LookX`, `LookY`.",
-    ),
-    lua(
-        "caffeine.input.isActionDown",
-        "caffeine.input.isActionDown(action) -> boolean",
-        "True while the action is held: `Jump`, `Attack`, `Interact`, `MoveUp`…",
-    ),
-    lua(
-        "caffeine.input.isActionPressed",
-        "caffeine.input.isActionPressed(action) -> boolean",
-        "True only on the frame the action was pressed.",
-    ),
-    lua(
-        "caffeine.input.mouseDelta",
-        "caffeine.input.mouseDelta() -> dx, dy",
-        "Mouse movement since the previous frame.",
-    ),
-    lua(
-        "caffeine.input.mousePosition",
-        "caffeine.input.mousePosition() -> x, y",
-        "Mouse position in screen pixels.",
-    ),
-    lua(
-        "caffeine.input.isMouseButtonDown",
-        "caffeine.input.isMouseButtonDown(button) -> boolean",
-        "1 = left, 2 = middle, 3 = right.",
-    ),
-    // ── Lua: world ──────────────────────────────────────────────────────
-    lua(
-        "caffeine.world.create",
-        "caffeine.world.create() -> entityId",
-        "Create an empty entity.",
-    ),
-    lua(
-        "caffeine.world.destroy",
-        "caffeine.world.destroy(entityId)",
-        "Destroy an entity.",
-    ),
-    lua(
-        "caffeine.world.hasComponent",
-        "caffeine.world.hasComponent(entityId, type) -> boolean",
-        "Check for `Transform`, `Sprite`, `RigidBody2D` or `Collider2D`.",
-    ),
-    lua(
-        "caffeine.world.getTransform",
-        "caffeine.world.getTransform(entityId) -> {x, y, z, rotation, scaleX, scaleY}",
-        "Read the entity transform.",
-    ),
-    lua(
-        "caffeine.world.setTransform",
-        "caffeine.world.setTransform(entityId, {x, y, z, rotation, scaleX, scaleY})",
-        "Write the given transform fields.",
-    ),
-    lua(
-        "caffeine.world.addTransform",
-        "caffeine.world.addTransform(entityId, {x, y, z})",
-        "Move the entity by an offset.",
-    ),
-    lua(
-        "caffeine.world.distanceTo",
-        "caffeine.world.distanceTo(a, b) -> number",
-        "Distance between two entities; 1e9 when either has no position.",
-    ),
-    lua(
-        "caffeine.world.findNearest",
-        "caffeine.world.findNearest(entityId, maxDistance) -> entityId",
-        "Closest other entity within the distance, or 0.",
-    ),
-    lua(
-        "caffeine.world.setYawPitch",
-        "caffeine.world.setYawPitch(entityId, yaw, pitch)",
-        "Orient an entity from yaw and pitch (radians).",
-    ),
-    lua(
-        "caffeine.world.getVelocity",
-        "caffeine.world.getVelocity(entityId) -> {x, y}",
-        "2D rigid-body velocity.",
-    ),
-    lua(
-        "caffeine.world.setVelocity",
-        "caffeine.world.setVelocity(entityId, {x, y})",
-        "Set the 2D rigid-body velocity.",
-    ),
-    // ── Lua: math ───────────────────────────────────────────────────────
+/// The words of each language, the hooks and the API's constants. Functions come from the registry.
+const WORDS: &[Entry] = &[
     lua("caffeine.math.pi", "caffeine.math.pi", "The constant pi."),
     lua(
         "caffeine.math.epsilon",
         "caffeine.math.epsilon",
         "A small tolerance for comparisons (1e-5).",
-    ),
-    lua(
-        "caffeine.math.vec2",
-        "caffeine.math.vec2(x, y) -> {x, y}",
-        "Build a 2D vector.",
-    ),
-    lua(
-        "caffeine.math.vec3",
-        "caffeine.math.vec3(x, y, z) -> {x, y, z}",
-        "Build a 3D vector.",
-    ),
-    lua(
-        "caffeine.math.add",
-        "caffeine.math.add(a, b) -> vec",
-        "Component-wise sum; the result has `z` only when an operand does.",
-    ),
-    lua(
-        "caffeine.math.sub",
-        "caffeine.math.sub(a, b) -> vec",
-        "Component-wise difference.",
-    ),
-    lua(
-        "caffeine.math.mul",
-        "caffeine.math.mul(a, b) -> vec",
-        "Component-wise product.",
-    ),
-    lua(
-        "caffeine.math.scale",
-        "caffeine.math.scale(v, s) -> vec",
-        "Multiply every component by a number.",
-    ),
-    lua(
-        "caffeine.math.dot",
-        "caffeine.math.dot(a, b) -> number",
-        "Dot product.",
-    ),
-    lua(
-        "caffeine.math.cross",
-        "caffeine.math.cross(a, b) -> vec3",
-        "Cross product of two 3D vectors.",
-    ),
-    lua(
-        "caffeine.math.length",
-        "caffeine.math.length(v) -> number",
-        "Vector length.",
-    ),
-    lua(
-        "caffeine.math.lengthSquared",
-        "caffeine.math.lengthSquared(v) -> number",
-        "Squared length (no square root).",
-    ),
-    lua(
-        "caffeine.math.distance",
-        "caffeine.math.distance(a, b) -> number",
-        "Distance between two points.",
-    ),
-    lua(
-        "caffeine.math.normalize",
-        "caffeine.math.normalize(v) -> vec",
-        "Unit vector; zero stays zero.",
-    ),
-    lua(
-        "caffeine.math.lerpVec",
-        "caffeine.math.lerpVec(a, b, t) -> vec",
-        "Linear interpolation between two vectors.",
-    ),
-    lua(
-        "caffeine.math.clamp",
-        "caffeine.math.clamp(v, lo, hi) -> number",
-        "Limit a value to a range.",
-    ),
-    lua(
-        "caffeine.math.clamp01",
-        "caffeine.math.clamp01(v) -> number",
-        "Limit a value to 0..1.",
-    ),
-    lua(
-        "caffeine.math.lerp",
-        "caffeine.math.lerp(a, b, t) -> number",
-        "Linear interpolation.",
-    ),
-    lua(
-        "caffeine.math.inverseLerp",
-        "caffeine.math.inverseLerp(a, b, v) -> number",
-        "Where `v` sits between `a` and `b` (0..1 inside).",
-    ),
-    lua(
-        "caffeine.math.remap",
-        "caffeine.math.remap(v, inLo, inHi, outLo, outHi) -> number",
-        "Map a value from one range to another.",
-    ),
-    lua(
-        "caffeine.math.smoothstep",
-        "caffeine.math.smoothstep(edge0, edge1, v) -> number",
-        "Smooth 0..1 ramp between two edges.",
-    ),
-    lua(
-        "caffeine.math.approach",
-        "caffeine.math.approach(current, target, step) -> number",
-        "Move toward a target by at most `step`.",
-    ),
-    lua(
-        "caffeine.math.sign",
-        "caffeine.math.sign(v) -> number",
-        "-1, 0 or 1.",
-    ),
-    lua(
-        "caffeine.math.radians",
-        "caffeine.math.radians(deg) -> number",
-        "Degrees to radians.",
-    ),
-    lua(
-        "caffeine.math.degrees",
-        "caffeine.math.degrees(rad) -> number",
-        "Radians to degrees.",
-    ),
-    // ── Lua: debug, events, components ──────────────────────────────────
-    lua(
-        "caffeine.debug.log",
-        "caffeine.debug.log(message)",
-        "Write an info line to the Console.",
-    ),
-    lua(
-        "caffeine.debug.warn",
-        "caffeine.debug.warn(message)",
-        "Write a warning to the Console.",
-    ),
-    lua(
-        "caffeine.debug.error",
-        "caffeine.debug.error(message)",
-        "Write an error to the Console.",
-    ),
-    lua(
-        "caffeine.events.on",
-        "caffeine.events.on(name, handler) -> handle",
-        "Subscribe to an event; keep the handle to unsubscribe.",
-    ),
-    lua(
-        "caffeine.events.emit",
-        "caffeine.events.emit(name, payload)",
-        "Raise an event for every subscriber.",
-    ),
-    lua(
-        "caffeine.events.off",
-        "caffeine.events.off(handle)",
-        "Remove a subscription.",
-    ),
-    lua(
-        "caffeine.component.list",
-        "caffeine.component.list() -> {names}",
-        "Every component the reflection registry knows.",
-    ),
-    lua(
-        "caffeine.component.names",
-        "caffeine.component.names(entityId) -> {names}",
-        "Components this entity has.",
-    ),
-    lua(
-        "caffeine.component.has",
-        "caffeine.component.has(entityId, name) -> boolean",
-        "Whether the entity has the component.",
-    ),
-    lua(
-        "caffeine.component.add",
-        "caffeine.component.add(entityId, name)",
-        "Add a component with default values.",
-    ),
-    lua(
-        "caffeine.component.remove",
-        "caffeine.component.remove(entityId, name)",
-        "Remove a component.",
-    ),
-    lua(
-        "caffeine.component.get",
-        "caffeine.component.get(entityId, name) -> table",
-        "All fields of a component as a table.",
-    ),
-    lua(
-        "caffeine.component.getField",
-        "caffeine.component.getField(entityId, name, field) -> value",
-        "Read one field.",
-    ),
-    lua(
-        "caffeine.component.setField",
-        "caffeine.component.setField(entityId, name, field, value)",
-        "Write one field.",
-    ),
-    lua(
-        "caffeine.component.set",
-        "caffeine.component.set(entityId, name, table)",
-        "Add the component and write the given fields.",
-    ),
-    // ── Dryad: transform and log ────────────────────────────────────────
-    dyd(
-        "caffeine_set_position",
-        "caffeine_set_position(entity, x, y, z)",
-        "Move the entity to an absolute position.",
-    ),
-    dyd(
-        "caffeine_translate",
-        "caffeine_translate(entity, dx, dy, dz)",
-        "Move the entity by an offset.",
-    ),
-    dyd(
-        "caffeine_get_position_x",
-        "caffeine_get_position_x(entity) -> number",
-        "Entity X position.",
-    ),
-    dyd(
-        "caffeine_get_position_y",
-        "caffeine_get_position_y(entity) -> number",
-        "Entity Y position.",
-    ),
-    dyd(
-        "caffeine_get_position_z",
-        "caffeine_get_position_z(entity) -> number",
-        "Entity Z position.",
-    ),
-    dyd(
-        "caffeine_set_scale",
-        "caffeine_set_scale(entity, x, y, z)",
-        "Set the entity scale.",
-    ),
-    dyd(
-        "caffeine_get_scale_x",
-        "caffeine_get_scale_x(entity) -> number",
-        "Entity X scale.",
-    ),
-    dyd(
-        "caffeine_get_scale_y",
-        "caffeine_get_scale_y(entity) -> number",
-        "Entity Y scale.",
-    ),
-    dyd(
-        "caffeine_get_scale_z",
-        "caffeine_get_scale_z(entity) -> number",
-        "Entity Z scale.",
-    ),
-    dyd(
-        "caffeine_log",
-        "caffeine_log(message)",
-        "Write a message to the Console.",
-    ),
-    // ── Dryad: time ─────────────────────────────────────────────────────
-    dyd(
-        "caffeine_time_delta",
-        "caffeine_time_delta() -> number",
-        "Scaled seconds since the previous frame.",
-    ),
-    dyd(
-        "caffeine_time_unscaled_delta",
-        "caffeine_time_unscaled_delta() -> number",
-        "Seconds since the previous frame, ignoring the time scale.",
-    ),
-    dyd(
-        "caffeine_time_total",
-        "caffeine_time_total() -> number",
-        "Scaled seconds since play started.",
-    ),
-    dyd(
-        "caffeine_time_fixed_delta",
-        "caffeine_time_fixed_delta() -> number",
-        "Length of one fixed simulation step.",
-    ),
-    dyd(
-        "caffeine_time_scale",
-        "caffeine_time_scale() -> number",
-        "Current time scale (1 = normal).",
-    ),
-    dyd(
-        "caffeine_time_frame",
-        "caffeine_time_frame() -> integer",
-        "Frame counter since play started.",
-    ),
-    dyd(
-        "caffeine_time_set_scale",
-        "caffeine_time_set_scale(scale)",
-        "Slow down or speed up the game clock.",
-    ),
-    dyd(
-        "caffeine_time_paused",
-        "caffeine_time_paused() -> bool",
-        "Whether the play clock is paused.",
-    ),
-    dyd(
-        "caffeine_time_set_paused",
-        "caffeine_time_set_paused(paused)",
-        "Pause or resume the play clock.",
-    ),
-    // ── Dryad: input ────────────────────────────────────────────────────
-    dyd(
-        "caffeine_input_key_down",
-        "caffeine_input_key_down(key) -> bool",
-        "True while the key is held. Names: \"Space\", \"W\", \"LShift\"…",
-    ),
-    dyd(
-        "caffeine_input_axis",
-        "caffeine_input_axis(axis) -> number",
-        "Axis in -1..1: \"Horizontal\", \"Vertical\", \"LookX\", \"LookY\".",
-    ),
-    dyd(
-        "caffeine_input_action_down",
-        "caffeine_input_action_down(action) -> bool",
-        "True while the action is held: \"Jump\", \"Attack\"…",
-    ),
-    dyd(
-        "caffeine_input_action_pressed",
-        "caffeine_input_action_pressed(action) -> bool",
-        "True only on the frame the action was pressed.",
-    ),
-    dyd(
-        "caffeine_input_mouse_x",
-        "caffeine_input_mouse_x() -> number",
-        "Mouse X in screen pixels.",
-    ),
-    dyd(
-        "caffeine_input_mouse_y",
-        "caffeine_input_mouse_y() -> number",
-        "Mouse Y in screen pixels.",
-    ),
-    dyd(
-        "caffeine_input_mouse_dx",
-        "caffeine_input_mouse_dx() -> number",
-        "Mouse X movement since the previous frame.",
-    ),
-    dyd(
-        "caffeine_input_mouse_dy",
-        "caffeine_input_mouse_dy() -> number",
-        "Mouse Y movement since the previous frame.",
-    ),
-    dyd(
-        "caffeine_input_mouse_down",
-        "caffeine_input_mouse_down(button) -> bool",
-        "1 = left, 2 = middle, 3 = right.",
-    ),
-    // ── Dryad: world ────────────────────────────────────────────────────
-    dyd(
-        "caffeine_world_create",
-        "caffeine_world_create([name]) -> entity",
-        "Create an entity; returns its id (0 without a world).",
-    ),
-    dyd(
-        "caffeine_world_destroy",
-        "caffeine_world_destroy(entity)",
-        "Destroy an entity.",
-    ),
-    dyd(
-        "caffeine_world_is_alive",
-        "caffeine_world_is_alive(entity) -> bool",
-        "Whether the entity still exists.",
-    ),
-    dyd(
-        "caffeine_world_distance",
-        "caffeine_world_distance(a, b) -> number",
-        "Distance in metres; 1e9 when either has no position.",
-    ),
-    // ── Dryad: math ─────────────────────────────────────────────────────
-    dyd(
-        "caffeine_math_clamp",
-        "caffeine_math_clamp(v, lo, hi) -> number",
-        "Limits a value to a range; swapped bounds are accepted.",
-    ),
-    dyd(
-        "caffeine_math_clamp01",
-        "caffeine_math_clamp01(v) -> number",
-        "Limits a value to 0..1.",
-    ),
-    dyd(
-        "caffeine_math_lerp",
-        "caffeine_math_lerp(a, b, t) -> number",
-        "Linear interpolation between two numbers.",
-    ),
-    dyd(
-        "caffeine_math_inverse_lerp",
-        "caffeine_math_inverse_lerp(a, b, v) -> number",
-        "The inverse of lerp; the result is not clamped.",
-    ),
-    dyd(
-        "caffeine_math_remap",
-        "caffeine_math_remap(v, inLo, inHi, outLo, outHi) -> number",
-        "Maps a value from one range to another.",
-    ),
-    dyd(
-        "caffeine_math_smoothstep",
-        "caffeine_math_smoothstep(e0, e1, v) -> number",
-        "Smooth Hermite interpolation between two edges.",
-    ),
-    dyd(
-        "caffeine_math_approach",
-        "caffeine_math_approach(cur, target, step) -> number",
-        "Moves a value toward a target by at most step.",
-    ),
-    dyd(
-        "caffeine_math_sign",
-        "caffeine_math_sign(v) -> number",
-        "Sign of a number.",
-    ),
-    dyd(
-        "caffeine_math_radians",
-        "caffeine_math_radians(deg) -> number",
-        "Converts degrees to radians.",
-    ),
-    dyd(
-        "caffeine_math_degrees",
-        "caffeine_math_degrees(rad) -> number",
-        "Converts radians to degrees.",
-    ),
-    dyd(
-        "caffeine_math_min",
-        "caffeine_math_min(a, b) -> number",
-        "Smaller of two numbers.",
-    ),
-    dyd(
-        "caffeine_math_max",
-        "caffeine_math_max(a, b) -> number",
-        "Larger of two numbers.",
-    ),
-    dyd(
-        "caffeine_math_abs",
-        "caffeine_math_abs(v) -> number",
-        "Absolute value.",
-    ),
-    dyd(
-        "caffeine_math_floor",
-        "caffeine_math_floor(v) -> number",
-        "Rounds down to a whole number.",
-    ),
-    dyd(
-        "caffeine_math_ceil",
-        "caffeine_math_ceil(v) -> number",
-        "Rounds up to a whole number.",
-    ),
-    dyd(
-        "caffeine_math_round",
-        "caffeine_math_round(v) -> number",
-        "Rounds to the nearest whole number.",
-    ),
-    dyd(
-        "caffeine_math_sqrt",
-        "caffeine_math_sqrt(v) -> number",
-        "Square root; negative input gives 0.",
-    ),
-    dyd(
-        "caffeine_math_sin",
-        "caffeine_math_sin(rad) -> number",
-        "Sine of an angle in radians.",
-    ),
-    dyd(
-        "caffeine_math_cos",
-        "caffeine_math_cos(rad) -> number",
-        "Cosine of an angle in radians.",
-    ),
-    dyd(
-        "caffeine_math_pow",
-        "caffeine_math_pow(base, exponent) -> number",
-        "Raises a number to a power.",
-    ),
-    // ── Dryad: components ───────────────────────────────────────────────
-    dyd(
-        "caffeine_component_list",
-        "caffeine_component_list() -> [names]",
-        "Every component the reflection registry knows.",
-    ),
-    dyd(
-        "caffeine_component_names",
-        "caffeine_component_names(entity) -> [names]",
-        "Components this entity has.",
-    ),
-    dyd(
-        "caffeine_component_has",
-        "caffeine_component_has(entity, name) -> bool",
-        "Whether the entity has the component.",
-    ),
-    dyd(
-        "caffeine_component_add",
-        "caffeine_component_add(entity, name)",
-        "Add a component with default values.",
-    ),
-    dyd(
-        "caffeine_component_remove",
-        "caffeine_component_remove(entity, name)",
-        "Remove a component.",
-    ),
-    dyd(
-        "caffeine_component_get",
-        "caffeine_component_get(entity, name) -> object",
-        "Every field of a component (null when missing).",
-    ),
-    dyd(
-        "caffeine_component_get_field",
-        "caffeine_component_get_field(entity, name, field) -> value",
-        "Read one field.",
-    ),
-    dyd(
-        "caffeine_component_set_field",
-        "caffeine_component_set_field(entity, name, field, value)",
-        "Write one field.",
-    ),
-    dyd(
-        "caffeine_component_set",
-        "caffeine_component_set(entity, name, object)",
-        "Add the component and write the given fields.",
-    ),
-    dyd(
-        "caffeine_component_get_number",
-        "caffeine_component_get_number(entity, name, field[, index]) -> number",
-        "Numbers, bools, enum indices and vector parts.",
-    ),
-    dyd(
-        "caffeine_component_set_number",
-        "caffeine_component_set_number(entity, name, field, value[, index])",
-        "Write a number, bool, enum index or vector part.",
-    ),
-    dyd(
-        "caffeine_component_set_vec",
-        "caffeine_component_set_vec(entity, name, field, x, y[, z[, w]])",
-        "Write a whole vector or colour.",
-    ),
-    dyd(
-        "caffeine_component_get_text",
-        "caffeine_component_get_text(entity, name, field) -> text",
-        "Read a string or enum label.",
-    ),
-    dyd(
-        "caffeine_component_set_text",
-        "caffeine_component_set_text(entity, name, field, text)",
-        "Write a string or enum label.",
     ),
     // ── language words and hooks ─────────────────────────────────────────
     lua(
@@ -911,9 +247,47 @@ pub const ENTRIES: &[Entry] = &[
     ),
 ];
 
+/// Every entry: the words above, then each function of the registry in each language it exists in.
+pub fn entries() -> &'static [Entry] {
+    static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all = WORDS.to_vec();
+        for function in script_api::functions() {
+            let params: &'static [(&'static str, &'static str)] = Vec::leak(
+                function
+                    .params
+                    .iter()
+                    .map(|param| (param.name.as_str(), param.kind.as_str()))
+                    .collect(),
+            );
+            // The call as the registry writes it, from its opening parenthesis on.
+            let call = function
+                .signature
+                .find('(')
+                .map_or("", |open| &function.signature[open..]);
+            let named = [
+                (Language::Lua, &function.lua),
+                (Language::Dryad, &function.dryad),
+            ];
+            for (language, name) in named {
+                let Some(name) = name else { continue };
+                all.push(Entry {
+                    language,
+                    name,
+                    signature: String::leak(format!("{name}{call}")),
+                    doc: &function.doc,
+                    module: &function.namespace,
+                    params,
+                });
+            }
+        }
+        all
+    })
+}
+
 /// Exact lookup by full name.
 pub fn entry(language: Language, name: &str) -> Option<&'static Entry> {
-    ENTRIES
+    entries()
         .iter()
         .find(|entry| entry.language == language && entry.name == name)
 }
@@ -986,7 +360,7 @@ pub fn lookup(language: Language, line: &str, column: usize) -> Option<&'static 
     }
     if language == Language::Lua {
         let suffix = format!(".{token}");
-        let mut matches = ENTRIES
+        let mut matches = entries()
             .iter()
             .filter(|entry| entry.language == Language::Lua && entry.name.ends_with(&suffix));
         let first = matches.next()?;
@@ -999,27 +373,31 @@ pub fn lookup(language: Language, line: &str, column: usize) -> Option<&'static 
 
 /// Module an entry belongs to: `time` for `caffeine.time.delta` and `caffeine_time_delta`.
 pub fn module_of(entry: &Entry) -> &str {
-    if !entry.name.starts_with("caffeine") {
-        let hook = entry.name.starts_with("on")
-            && entry.name[2..]
-                .chars()
-                .next()
-                .is_some_and(char::is_uppercase);
-        return if hook { "lifecycle" } else { "language" };
+    if !entry.module.is_empty() {
+        return entry.module;
     }
-    let rest = match entry.language {
-        Language::Lua => entry.name.strip_prefix("caffeine.").unwrap_or(entry.name),
-        Language::Dryad => entry.name.strip_prefix("caffeine_").unwrap_or(entry.name),
-    };
-    let separator = match entry.language {
-        Language::Lua => '.',
-        Language::Dryad => '_',
-    };
-    rest.split(separator).next().unwrap_or(rest)
+    // A constant of the API (`caffeine.math.pi`) names its table.
+    if let Some(rest) = entry.name.strip_prefix("caffeine.") {
+        return rest.split('.').next().unwrap_or(rest);
+    }
+    let hook = entry.name.starts_with("on")
+        && entry.name[2..]
+            .chars()
+            .next()
+            .is_some_and(char::is_uppercase);
+    if hook {
+        "lifecycle"
+    } else {
+        "language"
+    }
 }
 
-/// Parameters parsed from the signature: `(name, type)`, type empty when not written.
+/// Parameters as `(name, type)`: the registry's for a function, else parsed from the signature
+/// (type empty when not written).
 pub fn parameters(entry: &Entry) -> Vec<(&str, &str)> {
+    if !entry.params.is_empty() {
+        return entry.params.to_vec();
+    }
     let signature = entry.signature;
     let (Some(open), Some(close)) = (signature.find('('), signature.rfind(')')) else {
         return Vec::new();
@@ -1050,7 +428,7 @@ pub fn returns(entry: &Entry) -> Option<&str> {
 /// Other entries of the same module and language, for the "See also" line.
 pub fn related(entry: &Entry) -> Vec<&'static Entry> {
     let module = module_of(entry);
-    ENTRIES
+    entries()
         .iter()
         .filter(|other| {
             other.language == entry.language
@@ -1062,33 +440,13 @@ pub fn related(entry: &Entry) -> Vec<&'static Entry> {
 
 /// Website page documenting an entry, relative to `caffeine-website/content/en/docs/`.
 pub fn reference_page(entry: &Entry) -> String {
-    const API_PAGES: &[&str] = &[
-        "time",
-        "input",
-        "world",
-        "math",
-        "debug",
-        "events",
-        "component",
-        "entity",
-        "random",
-        "physics3d",
-        "scene",
-        "session",
-        "audio",
-        "hierarchy",
-        "animation",
-    ];
     let module = module_of(entry);
     if matches!(module, "language" | "lifecycle") {
         // The language and the hooks are on the section's first page ("How a script runs").
         return "scripting/README.md".to_owned();
     }
-    if API_PAGES.contains(&module) {
-        format!("scripting/api/{module}.md")
-    } else {
-        "scripting/runtime-apis.md".to_owned()
-    }
+    // Every namespace of the registry has its own generated page.
+    format!("scripting/api/{module}.md")
 }
 
 /// Public URL of the same page, for machines without an engine checkout.
@@ -1196,7 +554,7 @@ mod tests {
         if !root.join("caffeine-website/content/en/docs").is_dir() {
             return;
         }
-        for entry in ENTRIES {
+        for entry in entries() {
             assert!(
                 reference_file(entry, &root).is_some(),
                 "{} has no page {}",
@@ -1236,7 +594,7 @@ mod tests {
         assert!(lookup(Language::Lua, "log(1)", 1).is_some());
         let shared = ["destroy", "create"];
         for name in shared {
-            let count = ENTRIES
+            let count = entries()
                 .iter()
                 .filter(|e| e.language == Language::Lua && e.name.ends_with(&format!(".{name}")))
                 .count();
@@ -1245,30 +603,33 @@ mod tests {
     }
 
     #[test]
-    fn every_dryad_native_is_documented() {
-        let sources = [
-            include_str!("../../../../../src/caffeine/script/DryadHost.cpp"),
-            include_str!("../../../../../src/caffeine/script/DryadComponentBindings.cpp"),
-            include_str!("../../../../../src/caffeine/script/DryadRuntimeBindings.cpp"),
-        ];
-        let mut missing = Vec::new();
-        for source in sources {
-            for part in source.split("\"caffeine_").skip(1) {
-                let name = format!("caffeine_{}", part.split('"').next().unwrap_or_default());
-                if !name
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                {
-                    continue;
-                }
-                if entry(Language::Dryad, &name).is_none() {
-                    missing.push(name);
-                }
+    fn every_function_of_the_registry_has_an_entry_in_each_language_it_exists_in() {
+        for function in script_api::functions() {
+            if let Some(name) = &function.lua {
+                assert!(entry(Language::Lua, name).is_some(), "{name} has no entry");
+            }
+            if let Some(name) = &function.dryad {
+                assert!(
+                    entry(Language::Dryad, name).is_some(),
+                    "{name} has no entry"
+                );
             }
         }
-        assert!(
-            missing.is_empty(),
-            "undocumented Dryad natives: {missing:?}"
-        );
+    }
+
+    #[test]
+    fn a_function_the_table_gave_dryad_shows_with_its_namespace_and_types() {
+        let native = entry_dryad("caffeine_game_state_push");
+        assert_eq!(native.signature, "caffeine_game_state_push(id)");
+        assert_eq!(module_of(native), "gameState");
+        assert_eq!(parameters(native), vec![("id", "string")]);
+        assert_eq!(reference_page(native), "scripting/api/gameState.md");
+        assert!(hover_markdown(native).contains("- `id`: string"));
+        // The same function in Lua, from the same declaration.
+        let lua = entry(Language::Lua, "caffeine.gameState.push").expect("in Lua");
+        assert_eq!(lua.doc, native.doc);
+        assert_eq!(parameters(lua), parameters(native));
+        // A native with a name of its own still knows where it belongs.
+        assert_eq!(module_of(entry_dryad("caffeine_set_position")), "world");
     }
 }
