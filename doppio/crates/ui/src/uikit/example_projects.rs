@@ -32,6 +32,15 @@ pub const EXAMPLES: &[ExampleInfo] = &[
     version: 24,
     },
     ExampleInfo {
+        key: "lake",
+        name: "Lake",
+        description: "A mountain basin filled with clear, still water: the bed shows through the shallows and is lost in \
+                      the deep, with boulders at the waterline, reeds on the banks and pines above them.",
+        systems: "Terrain Generator · Terrain Paint · Water Generator · Nature Generator · Terrain Vegetation · Sky · \
+                  Lights · Performance · Cameras",
+        version: 1,
+    },
+    ExampleInfo {
         key: "light_room",
         name: "Light Room",
         description: "Two closed rooms with a glowing panel in the ceiling, one white and one with a red and a green wall: \

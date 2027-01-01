@@ -5,6 +5,7 @@
 //! front of the user, and the first step that fails stops the build and says why.
 
 mod blocks;
+mod lake;
 mod light_room;
 mod sun_hall;
 
@@ -166,6 +167,7 @@ impl App {
         }
         let steps = match example.key {
             "forest" => forest(),
+            "lake" => lake::steps(),
             "light_room" => light_room::steps(),
             "sun_hall" => sun_hall::steps(),
             other => unreachable!("no steps for the example {other}"),

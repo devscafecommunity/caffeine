@@ -138,6 +138,14 @@ fn examples_build_with_the_editor_tools() {
             .map(|(i, e)| (i, e.name.clone()))
             .collect();
         assert!(!cameras.is_empty());
+        let wet = {
+            let engine = harness.app.engine.as_ref().unwrap();
+            harness
+                .app
+                .entities
+                .iter()
+                .any(|e| engine.water(e.id).is_ok())
+        };
         for (index, name) in cameras {
             harness.dispatch(Message::SelectEntity(index));
             harness.dispatch(Message::ViewFromSelection);
@@ -163,13 +171,20 @@ fn examples_build_with_the_editor_tools() {
             // Off by default in the viewport, and a scene judged without them is not the scene.
             settings.shadows = true;
             engine.set_viewport_settings(settings).unwrap();
+            // The editor steps the engine while there is water in the scene: its surface is made by the step.
             let mut pixels = Vec::new();
             for _ in 0..12 {
+                if wet {
+                    engine.tick(1.0 / 60.0);
+                }
                 pixels = render_entity_view_sized(engine, 1920, 1080);
             }
             let mut times: Vec<f32> = (0..15)
                 .map(|_| {
                     let start = std::time::Instant::now();
+                    if wet {
+                        engine.tick(1.0 / 60.0);
+                    }
                     pixels = render_entity_view_sized(engine, 1920, 1080);
                     start.elapsed().as_secs_f32() * 1000.0
                 })
@@ -179,6 +194,26 @@ fn examples_build_with_the_editor_tools() {
             let slug = crate::uikit::nature::slug(&name);
             let file = out.join(format!("{}_{slug}.png", example.key));
             image::save_buffer(file, &pixels, 1920, 1080, image::ColorType::Rgba8).unwrap();
+        }
+        // And the ground from straight above, to judge where things are.
+        if let Some(terrain) = ground {
+            let engine = harness.app.engine.as_ref().unwrap();
+            let size = engine.terrain(terrain).unwrap().size;
+            harness.dispatch(Message::SetCamera(doppio_engine::Camera {
+                yaw: 0.0,
+                pitch: 1.5,
+                distance: size[0].max(size[1]) * 1.1,
+                focus: [0.0; 3],
+            }));
+            let engine = harness.app.engine.as_mut().unwrap();
+            let pixels = (0..6).fold(Vec::new(), |_, _| {
+                if wet {
+                    engine.tick(1.0 / 60.0);
+                }
+                render_entity_view_sized(engine, 1080, 1080)
+            });
+            let file = out.join(format!("{}_from_above.png", example.key));
+            image::save_buffer(file, &pixels, 1080, 1080, image::ColorType::Rgba8).unwrap();
         }
     }
 }
@@ -226,7 +261,10 @@ fn an_area_light_and_a_glowing_material_light_the_light_room() {
     };
     let root = test_temp_root("light-room");
     open_tab(&mut harness, &root);
-    harness.click(id::project_example_build(position_of_example("light_room")));
+    // Its card is further down the list than the test window shows.
+    harness.dispatch(Message::Project(project_manager::Edit::ExampleBuild(
+        position_of_example("light_room"),
+    )));
     while let Some(run) = &harness.app.example_run {
         assert_eq!(run.error, None);
         harness.app.pump_example();
@@ -938,7 +976,10 @@ fn the_color_grading_panel_changes_the_picture_of_the_light_room() {
     };
     let root = test_temp_root("grading");
     open_tab(&mut harness, &root);
-    harness.click(id::project_example_build(position_of_example("light_room")));
+    // Its card is further down the list than the test window shows.
+    harness.dispatch(Message::Project(project_manager::Edit::ExampleBuild(
+        position_of_example("light_room"),
+    )));
     while harness.app.example_run.is_some() {
         harness.app.pump_example();
     }
