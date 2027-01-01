@@ -264,7 +264,11 @@ config, or `build/plugins/`) and enabled in the Plugin Manager. Override with
 11. **Editor vs runtime** — keep play-mode-only code out of editor-only paths unless shared
     APIs are intentional.
 12. **Scripting / native modules** — follow public headers in `include/caffeine/`; document
-    API changes in the website repo, not here.
+    API changes in the website repo, not here. A scripted function is declared once in
+    `src/caffeine/script/api/<namespace>.json` and implemented once as `Api::Impl::<namespace>_<name>`
+    (`src/caffeine/script/ScriptApi*.cpp`); run `python3 scripts/gen-script-api.py`, which binds it to Lua
+    and to Dryad alike. Never add a hand-written binding for one language; Doppio's script editor and
+    the reference read the same registry.
 13. **Commits** — only when the user requests; never commit secrets or local build artifacts.
 
 ## Build and checks

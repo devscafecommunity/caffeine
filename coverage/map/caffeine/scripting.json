@@ -88,16 +88,18 @@
         "pt": "Bindings da API"
       },
       "summary": {
-        "en": "The Lua caffeine.* namespaces (component, world, entity, audio, physics3d, animation, effects, navigation, post-process, forward render) and the language-independent helpers behind them, checked against the api/*.json registry.",
-        "pt": "Os namespaces Lua caffeine.* (component, world, entity, audio, physics3d, animation, effects, navigation, pós-processamento, forward render) e as funções independentes da linguagem por trás deles, validados contra o registo api/*.json."
+        "en": "The table of scripted functions (each declared once in the api/*.json registry and bound to Lua and Dryad alike: entity, hierarchy, random, time, gameState) and the hand-written Lua caffeine.* namespaces that are not in it yet (component, world, audio, physics3d, animation, effects, navigation, post-process, forward render), checked against the registry.",
+        "pt": "A tabela de funções de script (cada uma declarada uma vez no registo api/*.json e ligada ao Lua e ao Dryad da mesma forma: entity, hierarchy, random, time, gameState) e os namespaces Lua caffeine.* escritos à mão que ainda não estão nela (component, world, audio, physics3d, animation, effects, navigation, pós-processamento, forward render), validados contra o registo."
       },
       "status": "done",
       "paths": [
         "src/caffeine/script/*Bindings.cpp",
+        "src/caffeine/script/ScriptApi*",
         "src/caffeine/script/ScriptWorldApi.hpp",
         "src/caffeine/script/ScriptInputNames.hpp"
       ],
       "tests": [
+        "tests/test_script_api.cpp",
         "tests/test_script.cpp#api-docs",
         "tests/test_script.cpp#world",
         "tests/test_script.cpp#math",
@@ -106,6 +108,7 @@
       ],
       "docs": [
         "scripting/api/index.md",
+        "scripting/api-roadmap.md",
         "scripting/runtime-apis.md"
       ]
     },
